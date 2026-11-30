@@ -10,7 +10,7 @@ import { useParams } from "next/navigation";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { setToast } from "@plane/blocks/toast";
 import { EFileAssetType } from "@plane/types";
 import type { TCommentsOperations, TIssueComment } from "@plane/types";
 import { copyTextToClipboard } from "@plane/utils";
@@ -44,7 +44,7 @@ export const PageNavigationPaneClientTabPanel = observer(function PageNavigation
   );
 
   const operations: TCommentsOperations = useMemo(() => {
-    const fail = (message: string) => setToast({ type: TOAST_TYPE.ERROR, title: t("toast.error"), message });
+    const fail = (message: string) => setToast({ type: "error", title: t("toast.error"), message });
     const ready = () => !!workspaceSlug && !!projectId && !!pageId;
     return {
       copyCommentLink: () => void copyTextToClipboard(window.location.href),

@@ -7,9 +7,9 @@
 import { Eye, EyeOff } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { setToast } from "@plane/blocks/toast";
 import type { TIssue } from "@plane/types";
-import type { TContextMenuItem } from "@plane/ui";
+import type { TContextMenuItem } from "@plane/blocks/context-menu";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useLabel } from "@/hooks/store/use-label";
@@ -39,7 +39,7 @@ export const useZilClientVisibilityMenuItem = (
     try {
       await updateIssue(workspaceSlug, issue.project_id, issue.id, { label_ids: next });
     } catch {
-      setToast({ type: TOAST_TYPE.ERROR, title: t("toast.error"), message: t("zil_brand.portal_error") });
+      setToast({ type: "error", title: t("toast.error"), message: t("zil_brand.portal_error") });
     }
   };
 

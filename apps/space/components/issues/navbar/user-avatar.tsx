@@ -13,6 +13,7 @@ import { API_BASE_URL } from "@plane/constants";
 import { Avatar } from "@makeplane/propel/components/avatar";
 import { Button } from "@makeplane/propel/components/button";
 import { Icon } from "@makeplane/propel/components/icon";
+import { Button as ButtonChrome, ButtonLabel } from "@makeplane/propel/elements/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@makeplane/propel/components/menu";
 import { LogOutOutline } from "@makeplane/propel/icons";
 import { AuthService } from "@plane/services";
@@ -90,20 +91,24 @@ export const UserAvatar = observer(function UserAvatar({
           <Menu>
             <MenuTrigger
               render={
-                <Button
+                // The styled button element (what propel's `Button` renders) composed by hand: `Button`
+                // only takes a string label, and `compact` needs that label hidden on phones.
+                <ButtonChrome
                   variant="secondary"
                   size="md"
                   stretch="auto"
-                  icon={
-                    <Avatar
-                      size="2xs"
-                      src={getFileURL(currentUser?.avatar_url)}
-                      alt={currentUser?.display_name}
-                      fallback={currentUser?.display_name?.[0]?.toUpperCase()}
-                    />
-                  }
-                  label={compact ? <span className="hidden sm:inline">{displayName}</span> : displayName}
-                />
+                  aria-label={compact ? displayName : undefined}
+                >
+                  <Avatar
+                    size="2xs"
+                    src={getFileURL(currentUser?.avatar_url)}
+                    alt={currentUser?.display_name}
+                    fallback={currentUser?.display_name?.[0]?.toUpperCase()}
+                  />
+                  <ButtonLabel render={compact ? <span className="hidden sm:inline" /> : undefined}>
+                    {displayName}
+                  </ButtonLabel>
+                </ButtonChrome>
               }
             />
             <MenuContent side="bottom" align="end" sizing="auto">

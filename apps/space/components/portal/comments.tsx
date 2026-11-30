@@ -9,7 +9,7 @@ import { MessageSquare, Play } from "lucide-react";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
+import { Button } from "@makeplane/propel/components/button";
 import { SitesPortalService } from "@plane/services";
 import type { TZilPortalComment, TZilPortalReview } from "@plane/types";
 import { cn, getFileURL } from "@plane/utils";
@@ -187,14 +187,17 @@ export function PortalComments({ projectId, postId, documentId, preview, playbac
           />
           {error && <p className="text-13 text-danger-primary">{error}</p>}
           <div className="flex justify-end">
-            <Button
-              variant="primary"
-              onClick={send}
-              disabled={!text.trim() || sending}
-              className={cn(sending && "opacity-70")}
-            >
-              {sending ? t("zil_portal.sending") : t("zil_portal.send")}
-            </Button>
+            {/* propel's Button takes no className: the "sending" dim goes on a wrapper */}
+            <span className={cn("inline-flex", sending && "opacity-70")}>
+              <Button
+                variant="primary"
+                size="sm"
+                stretch="auto"
+                onClick={send}
+                disabled={!text.trim() || sending}
+                label={sending ? t("zil_portal.sending") : t("zil_portal.send")}
+              />
+            </span>
           </div>
         </div>
       )}

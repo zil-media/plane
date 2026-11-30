@@ -36,8 +36,14 @@ type TCommentCreate = {
 const fileService = new FileService();
 
 export const CommentCreate = observer(function CommentCreate(props: TCommentCreate) {
-  const { workspaceSlug, entityId, activityOperations, projectId, onSubmitCallback, showAccessSpecifier = false } =
-    props;
+  const {
+    workspaceSlug,
+    entityId,
+    activityOperations,
+    projectId,
+    onSubmitCallback,
+    showAccessSpecifier = false,
+  } = props;
   // translation
   const { t } = useTranslation();
   // states

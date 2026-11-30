@@ -9,9 +9,10 @@ import { observer } from "mobx-react";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { AlertModalCore, CustomSelect } from "@plane/ui";
+import { Button } from "@makeplane/propel/components/button";
+import { ConfirmDialog } from "@plane/blocks/dialog";
+import { Select } from "@plane/blocks/select";
+import { setToast } from "@plane/blocks/toast";
 import { renderFormattedDate } from "@plane/utils";
 // services
 import { zilClientStatesService } from "@/services/zil-client-states.service";
@@ -49,7 +50,7 @@ export const ZilClientStatesSettings = observer(function ZilClientStatesSettings
     try {
       const response = await zilClientStatesService.apply(workspaceSlug, projectId);
       setToast({
-        type: TOAST_TYPE.SUCCESS,
+        type: "success",
         title: t("workspace_settings.settings.client_states.success_title"),
         message: t("workspace_settings.settings.client_states.success_message", {
           updated: response.result?.updated ?? 0,
@@ -61,7 +62,7 @@ export const ZilClientStatesSettings = observer(function ZilClientStatesSettings
       await mutateSettings();
     } catch (error) {
       setToast({
-        type: TOAST_TYPE.ERROR,
+        type: "error",
         title: t("toast.error"),
         message:
           (error as { error?: string } | undefined)?.error ?? t("workspace_settings.settings.client_states.error"),
@@ -89,19 +90,22 @@ export const ZilClientStatesSettings = observer(function ZilClientStatesSettings
             <h4 className="text-body-sm-medium text-tertiary">
               {t("workspace_settings.settings.client_states.model_label")}
             </h4>
-            <CustomSelect
-              value={projectId}
+            <Select<(typeof settings.projects)[number]>
+              getValues={() => settings.projects}
+              value={project ?? null}
               onChange={(value: string) => setSelectedId(value)}
-              label={project?.name ?? t("workspace_settings.settings.client_states.select_placeholder")}
-              buttonClassName="border border-subtle bg-layer-2 !shadow-none !rounded-md"
-              input
+              getOptionValue={(option) => option.id}
+              getOptionLabel={(option) => option.name}
+              showSearch={false}
+              pinSelected={false}
+              placeholder={t("workspace_settings.settings.client_states.select_placeholder")}
             >
-              {settings.projects.map((item) => (
-                <CustomSelect.Option key={item.id} value={item.id}>
-                  {item.name}
-                </CustomSelect.Option>
-              ))}
-            </CustomSelect>
+              <Select.Trigger variant="select-md" className="w-full">
+                <span className="truncate">
+                  {project?.name ?? t("workspace_settings.settings.client_states.select_placeholder")}
+                </span>
+              </Select.Trigger>
+            </Select>
           </div>
           {project && (
             <div className="flex flex-col gap-2">
@@ -137,13 +141,18 @@ export const ZilClientStatesSettings = observer(function ZilClientStatesSettings
             </p>
           )}
           <div>
-            <Button variant="primary" size="lg" disabled={!project} onClick={() => setIsConfirmOpen(true)}>
-              {t("workspace_settings.settings.client_states.apply")}
-            </Button>
+            <Button
+              stretch="auto"
+              variant="primary"
+              size="md"
+              disabled={!project}
+              onClick={() => setIsConfirmOpen(true)}
+              label={t("workspace_settings.settings.client_states.apply")}
+            />
           </div>
         </>
       )}
-      <AlertModalCore
+      <ConfirmDialog
         isOpen={isConfirmOpen}
         handleClose={() => setIsConfirmOpen(false)}
         handleSubmit={() => {

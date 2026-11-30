@@ -10,9 +10,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { API_BASE_URL, WEB_URL } from "@plane/constants";
-import { Button } from "@plane/propel/button";
+import { Button } from "@makeplane/propel/components/button";
+import { Input, InputGroup } from "@makeplane/propel/components/input";
 import { AuthService } from "@plane/services";
-import { Input } from "@plane/ui";
 import { isValidNextPath } from "@plane/utils";
 // components
 import { AuthBanner } from "@/components/account/auth-forms/auth-banner";
@@ -103,41 +103,44 @@ const PortalLoginPage = observer(function PortalLoginPage() {
             <label className="text-13 font-medium text-tertiary" htmlFor="email">
               {t("email")}
             </label>
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
-              className="h-10 w-full"
-              required
-            />
+            <InputGroup size="2xl">
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="email"
+                size="2xl"
+                required
+              />
+            </InputGroup>
           </div>
           <div className="space-y-1">
             <label className="text-13 font-medium text-tertiary" htmlFor="password">
               {t("password")}
             </label>
-            <Input
-              id="password"
-              name="password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
-              className="h-10 w-full"
-              required
-            />
+            <InputGroup size="2xl">
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+                size="2xl"
+                required
+              />
+            </InputGroup>
           </div>
           <Button
             type="submit"
             variant="primary"
-            size="xl"
-            className="w-full"
+            size="lg"
+            stretch="full"
             disabled={!email || !password || submitting}
-          >
-            {submitting ? t("zil_portal.login.submitting") : t("zil_portal.login.submit")}
-          </Button>
+            label={submitting ? t("zil_portal.login.submitting") : t("zil_portal.login.submit")}
+          />
         </form>
         <a
           href={`${WEB_URL}/accounts/forgot-password`}

@@ -151,34 +151,44 @@ function ResponsiblesField({ responsibles, team, isEditable, onChange }: TRespon
   const { t } = useTranslation();
 
   if (responsibles.length === 0) return <Empty>{t("zil_brand.unassigned")}</Empty>;
+
+  const toOption = (id: string): MemberOption => {
+    const person = team.get(id);
+    return { id, display_name: person?.display_name ?? "", avatar_url: getFileURL(person?.avatar_url ?? "") };
+  };
+
   return (
     <ul className="flex flex-col gap-2">
       {responsibles.map((unit) => {
         const memberIds = [...team.values()]
           .filter((person) => person.business_unit_ids.includes(unit.workspace_id))
           .map((person) => person.id);
+        const getValues = async ({ search }: { search?: string }) => {
+          const query = search?.trim().toLowerCase();
+          const results = memberIds
+            .map(toOption)
+            .filter((option) => !query || option.display_name.toLowerCase().includes(query));
+          return { results, next_page_results: false };
+        };
         return (
           <li key={unit.workspace_id} className="flex min-w-0 flex-col gap-1">
             <span className="text-11 text-tertiary">{unit.business_unit}</span>
-            <MemberDropdownBase
-              value={unit.member_id}
-              onChange={(memberId) => onChange([{ ...unit, member_id: memberId === unit.member_id ? null : memberId }])}
-              memberIds={memberIds}
-              getUserDetails={(userId) => {
-                const person = team.get(userId);
-                return person ? { ...person, is_bot: false } : undefined;
-              }}
-              multiple={false}
-              disabled={!isEditable}
-              buttonVariant="transparent-with-text"
-              button={
-                <div className="w-full rounded-sm px-1 py-1 text-left hover:bg-layer-1">
-                  <PeopleList memberIds={unit.member_id ? [unit.member_id] : []} team={team} />
-                </div>
-              }
-              className="h-auto w-full"
-              buttonContainerClassName="-mx-1 h-auto w-full"
-            />
+            {isEditable ? (
+              <MemberSelect
+                value={unit.member_id ? toOption(unit.member_id) : null}
+                onChange={(memberId) =>
+                  onChange([{ ...unit, member_id: !memberId || memberId === unit.member_id ? null : memberId }])
+                }
+                getValues={getValues}
+                variant="select-ghost-md"
+                placeholder={t("zil_brand.unassigned")}
+                clearable
+                clearLabel={t("zil_brand.unassigned")}
+                className="w-full"
+              />
+            ) : (
+              <PeopleList memberIds={unit.member_id ? [unit.member_id] : []} team={team} />
+            )}
           </li>
         );
       })}

@@ -9,10 +9,13 @@ import { observer } from "mobx-react";
 import { Copy, ExternalLink, Mail, Send } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { Button } from "@makeplane/propel/components/button";
+import { Icon } from "@makeplane/propel/components/icon";
+import { Input, InputGroup } from "@makeplane/propel/components/input";
+import { Switch } from "@makeplane/propel/components/switch";
+import { Loader } from "@plane/blocks/skeleton";
+import { setToast } from "@plane/blocks/toast";
 import type { TZilPortalClientAccess } from "@plane/types";
-import { Input, Loader, ToggleSwitch } from "@plane/ui";
 import { copyTextToClipboard } from "@plane/utils";
 // hooks
 import { useZilProjectPortal } from "@/hooks/use-zil-brands";
@@ -54,17 +57,21 @@ function ChangeLimit(props: {
   return (
     <label htmlFor={id} className="flex flex-col gap-1 text-13 text-secondary">
       {label}
-      <Input
-        id={id}
-        type="number"
-        min={0}
-        max={max}
-        value={draft}
-        disabled={disabled}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        className="w-28"
-      />
+      <div className="w-28">
+        <InputGroup size="xl">
+          <Input
+            id={id}
+            type="number"
+            size="xl"
+            min={0}
+            max={max}
+            value={draft}
+            disabled={disabled}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+          />
+        </InputGroup>
+      </div>
     </label>
   );
 }
@@ -86,9 +93,9 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
     setBusy(key);
     try {
       await action();
-      if (success) setToast({ type: TOAST_TYPE.SUCCESS, title: success });
+      if (success) setToast({ type: "success", title: success });
     } catch {
-      setToast({ type: TOAST_TYPE.ERROR, title: t("toast.error"), message: t("zil_brand.portal_error") });
+      setToast({ type: "error", title: t("toast.error"), message: t("zil_brand.portal_error") });
     } finally {
       setBusy(null);
     }
@@ -98,10 +105,12 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
     <div className="flex flex-col gap-3 rounded-md border border-subtle p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <ToggleSwitch
-            value={portal.enabled}
+          <Switch
+            size="sm"
+            checked={portal.enabled}
             disabled={!isEditable || busy === "toggle"}
-            onChange={() => void run("toggle", () => setEnabled(!portal.enabled))}
+            onCheckedChange={() => void run("toggle", () => setEnabled(!portal.enabled))}
+            aria-label={portal.enabled ? t("zil_brand.portal_enabled") : t("zil_brand.portal_disabled")}
           />
           <span className="text-13 text-primary">
             {portal.enabled ? t("zil_brand.portal_enabled") : t("zil_brand.portal_disabled")}
@@ -110,26 +119,26 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
         <div className="flex items-center gap-2">
           {isEditable && portal.enabled && !portal.paused && (
             <Button
+              stretch="auto"
               variant="primary"
-              size="sm"
-              prependIcon={<Send className="size-3.5" />}
+              size="xs"
+              icon={<Icon icon={Send} />}
               onClick={() => setPublishing(true)}
-            >
-              {t("zil_brand.publish_open")}
-            </Button>
+              label={t("zil_brand.publish_open")}
+            />
           )}
           <Button
+            stretch="auto"
             variant="secondary"
-            size="sm"
-            prependIcon={<Copy className="size-3.5" />}
+            size="xs"
+            icon={<Icon icon={Copy} />}
             onClick={() =>
               void copyTextToClipboard(portal.url).then(() =>
-                setToast({ type: TOAST_TYPE.SUCCESS, title: t("zil_brand.portal_link_copied") })
+                setToast({ type: "success", title: t("zil_brand.portal_link_copied") })
               )
             }
-          >
-            {t("zil_brand.portal_copy_link")}
-          </Button>
+            label={t("zil_brand.portal_copy_link")}
+          />
           {portal.enabled && (
             <a
               href={portal.url}
@@ -194,14 +203,14 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
               </div>
               {isEditable && portal.enabled && !portal.paused && client.has_account && client.status !== "active" && (
                 <Button
-                  variant="link"
-                  size="sm"
-                  prependIcon={<Mail className="size-3.5" />}
+                  stretch="auto"
+                  variant="ghost"
+                  size="xs"
+                  icon={<Icon icon={Mail} />}
                   disabled={busy === client.id}
                   onClick={() => void run(client.id, () => resendInvite(client.id), t("zil_brand.portal_resent"))}
-                >
-                  {t("zil_brand.portal_resend")}
-                </Button>
+                  label={t("zil_brand.portal_resend")}
+                />
               )}
             </li>
           ))}
