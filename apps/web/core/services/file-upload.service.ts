@@ -5,12 +5,12 @@
  */
 
 import type { AxiosRequestConfig } from "axios";
-import axios from "axios";
+import { isCancel } from "axios";
 // services
 import { APIService } from "@/services/api.service";
 
 export class FileUploadService extends APIService {
-  private cancelSource: any;
+  private abortController: AbortController | undefined;
 
   constructor() {
     super("");
@@ -21,26 +21,27 @@ export class FileUploadService extends APIService {
     data: FormData,
     uploadProgressHandler?: AxiosRequestConfig["onUploadProgress"]
   ): Promise<void> {
-    this.cancelSource = axios.CancelToken.source();
+    this.abortController = new AbortController();
     return this.post(url, data, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
-      cancelToken: this.cancelSource.token,
+      signal: this.abortController.signal,
       withCredentials: false,
       onUploadProgress: uploadProgressHandler,
     })
       .then((response) => response?.data)
       .catch((error) => {
-        if (axios.isCancel(error)) {
+        if (isCancel(error)) {
           console.log(error.message);
         } else {
-          throw error?.response?.data;
+          // a network or CORS failure has no response: keep the original error instead of throwing undefined
+          throw error?.response?.data ?? error;
         }
       });
   }
 
   cancelUpload() {
-    this.cancelSource.cancel("Upload canceled");
+    this.abortController?.abort();
   }
 }

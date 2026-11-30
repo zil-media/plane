@@ -7,6 +7,7 @@
 import { useCallback, useState } from "react";
 import { observer } from "mobx-react";
 import { useDropzone } from "react-dropzone";
+import { useTranslation } from "@plane/i18n";
 // plane web hooks
 import { useFileSize } from "@/hooks/use-file-size";
 // types
@@ -24,6 +25,9 @@ export const IssueAttachmentUpload = observer(function IssueAttachmentUpload(pro
   const { workspaceSlug, disabled = false, attachmentOperations } = props;
   // states
   const [isLoading, setIsLoading] = useState(false);
+  const [uploadFailed, setUploadFailed] = useState(false);
+  // i18n
+  const { t } = useTranslation();
   // file size
   const { maxDropSize, sizeValidator, limitMbFor } = useFileSize();
 
@@ -33,7 +37,11 @@ export const IssueAttachmentUpload = observer(function IssueAttachmentUpload(pro
       if (!currentFile || !workspaceSlug) return;
 
       setIsLoading(true);
-      attachmentOperations.create(currentFile).finally(() => setIsLoading(false));
+      setUploadFailed(false);
+      attachmentOperations
+        .create(currentFile)
+        .catch(() => setUploadFailed(true))
+        .finally(() => setIsLoading(false));
     },
     [attachmentOperations, workspaceSlug]
   );
@@ -49,7 +57,9 @@ export const IssueAttachmentUpload = observer(function IssueAttachmentUpload(pro
   const fileError =
     fileRejections.length > 0
       ? `Invalid file type or size (max ${Math.round(limitMbFor(fileRejections[0]?.file))} MB)`
-      : null;
+      : uploadFailed
+        ? t("attachment.error")
+        : null;
 
   return (
     <div

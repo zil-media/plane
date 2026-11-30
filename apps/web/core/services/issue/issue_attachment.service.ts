@@ -36,7 +36,7 @@ export class IssueAttachmentService extends APIService {
     )
       .then((response) => response?.data)
       .catch((error) => {
-        throw error?.response?.data;
+        throw error?.response?.data ?? error;
       });
   }
 
@@ -64,7 +64,8 @@ export class IssueAttachmentService extends APIService {
         return signedURLResponse.attachment;
       })
       .catch((error) => {
-        throw error?.response?.data;
+        // the upload and status steps already unwrap their errors, so keep the original when there is no response
+        throw error?.response?.data ?? error;
       });
   }
 
