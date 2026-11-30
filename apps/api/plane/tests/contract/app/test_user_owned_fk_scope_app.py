@@ -83,7 +83,7 @@ class TestUserAssetOwner:
         create_user.refresh_from_db()
         assert create_user.avatar_asset_id is None
 
-    def test_patch_links_and_clears_own_asset(self, session_client, create_user):
+    def test_patch_links_own_asset_once(self, session_client, create_user):
         cover = _asset(create_user, FileAsset.EntityTypeContext.USER_COVER)
 
         response = session_client.patch(USER_URL, {"cover_image_asset": str(cover.id)}, format="json")
@@ -91,10 +91,12 @@ class TestUserAssetOwner:
         create_user.refresh_from_db()
         assert create_user.cover_image_asset_id == cover.id
 
+        # Zil Ops: the cover is Zil-synced and write-once (UserSerializer.ZIL_IDENTITY_FIELDS), so
+        # clearing a populated one is ignored (upstream lets the user clear it)
         response = session_client.patch(USER_URL, {"cover_image": None, "cover_image_asset": None}, format="json")
         assert response.status_code == status.HTTP_200_OK
         create_user.refresh_from_db()
-        assert create_user.cover_image_asset_id is None
+        assert create_user.cover_image_asset_id == cover.id
 
     def test_avatar_replacement_respects_asset_owner(self, session_client, create_user, other_user):
         """Replacing the avatar only removes a previous avatar the user owns."""

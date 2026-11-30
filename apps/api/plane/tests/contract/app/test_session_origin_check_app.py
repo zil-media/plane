@@ -30,8 +30,10 @@ class TestSessionWriteOriginCheck:
     @pytest.mark.django_db
     @pytest.mark.parametrize("headers", [{"HTTP_ORIGIN": "http://testserver"}, {}], ids=["own-origin", "no-origin"])
     def test_write_from_own_origin_or_without_origin_succeeds(self, cookie_client, create_user, headers):
-        response = cookie_client.patch(URL, {"first_name": "Changed"}, format="json", **headers)
+        # Zil Ops: the name is Zil-synced and write-once (UserSerializer.ZIL_IDENTITY_FIELDS), so the
+        # write that must go through changes a field the user owns
+        response = cookie_client.patch(URL, {"user_timezone": "America/Santiago"}, format="json", **headers)
 
         assert response.status_code == status.HTTP_200_OK
         create_user.refresh_from_db()
-        assert create_user.first_name == "Changed"
+        assert create_user.user_timezone == "America/Santiago"

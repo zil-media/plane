@@ -141,7 +141,8 @@ class TestAppAPIExpand:
             updated_by=updated_by,
         )
 
-    def test_updated_by_expands_to_a_user_object(self):
+    def test_updated_by_expands_to_a_user_object(self, db):
+        # db: Zil Ops gates target_time behind an AgentFeatureFlag row (IssueSerializer.to_representation)
         user = build_user()
         issue = self.build_issue(created_by=user, updated_by=user)
 
@@ -150,9 +151,10 @@ class TestAppAPIExpand:
         assert isinstance(data["updated_by"], dict), f"not expanded: {data['updated_by']!r}"
         assert data["updated_by"]["id"] == user.id
 
-    def test_null_relation_expands_to_null(self):
+    def test_null_relation_expands_to_null(self, db):
         """The app UserLiteSerializer leaves most fields writable, so a null
         relation used to serialize into a fabricated user with blank names."""
+        # db: Zil Ops gates target_time behind an AgentFeatureFlag row (IssueSerializer.to_representation)
         user = build_user()
         issue = self.build_issue(created_by=user, updated_by=None)
 

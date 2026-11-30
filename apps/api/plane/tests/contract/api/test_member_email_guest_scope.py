@@ -3,8 +3,9 @@
 # See the LICENSE file for details.
 
 """The project member endpoints give workspace guests no member email addresses,
-matching the web app's workspace member list, and the project member list only
-returns active members."""
+matching the web app's workspace member list. Zil Ops: the project member list keeps
+deactivated members, flagged with is_active, so the Ops MCP can filter them (upstream lists
+only active members)."""
 
 from uuid import uuid4
 
@@ -80,9 +81,12 @@ class TestMemberEmailGuestScope:
         assert [member["email"] for member in members] == [create_user.email]
 
     @pytest.mark.parametrize("route", ["members", "project-members"])
-    def test_deactivated_member_is_not_listed(self, api_key_client, project, create_user, route):
-        _project_user(project, role=15, is_active=False)
+    def test_deactivated_member_is_listed_as_inactive(self, api_key_client, project, create_user, route):
+        deactivated = _project_user(project, role=15, is_active=False)
 
         members = _members(api_key_client.get(_url(project, route)))
 
-        assert [member["id"] for member in members] == [create_user.id]
+        assert {member["id"]: member["is_active"] for member in members} == {
+            create_user.id: True,
+            deactivated.id: False,
+        }

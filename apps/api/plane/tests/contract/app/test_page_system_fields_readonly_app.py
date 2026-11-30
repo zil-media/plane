@@ -101,7 +101,9 @@ class TestPageSystemFieldsReadOnly:
         page.refresh_from_db()
         assert page.archived_at is not None
 
+        # Zil Ops: unarchive answers 200 with the restored subtree (the page tree uses it)
         response = session_client.delete(archive_url)
-        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["restored_page_ids"] == [page.id]
         page.refresh_from_db()
         assert page.archived_at is None

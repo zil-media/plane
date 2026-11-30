@@ -101,16 +101,23 @@ class TestAssetUploadEntityBinding:
         assert response.status_code == status.HTTP_400_BAD_REQUEST, response.data
         assert not FileAsset.objects.exists()
 
-    @pytest.mark.parametrize("route", ["workspace", "project"])
-    def test_workspace_logo_upload_stays_in_url_workspace(
-        self, session_client, workspace, project, foreign_issue, route
-    ):
+    def test_workspace_logo_upload_stays_in_url_workspace(self, session_client, workspace, project, foreign_issue):
         response = _upload(
-            session_client, _urls(workspace, project)[route], ENTITY.WORKSPACE_LOGO, foreign_issue.workspace_id
+            session_client, _urls(workspace, project)["workspace"], ENTITY.WORKSPACE_LOGO, foreign_issue.workspace_id
         )
 
         assert response.status_code == status.HTTP_200_OK, response.data
         assert FileAsset.objects.get(id=response.data["asset_id"]).workspace_id == workspace.id
+
+    def test_project_route_refuses_a_workspace_logo(self, session_client, workspace, project, foreign_issue):
+        # Zil Ops: the project asset endpoint only takes description/attachment types; logos and
+        # covers go through their own endpoints (ProjectAssetEndpoint.ALLOWED_ENTITY_TYPES)
+        response = _upload(
+            session_client, _urls(workspace, project)["project"], ENTITY.WORKSPACE_LOGO, foreign_issue.workspace_id
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST, response.data
+        assert not FileAsset.objects.exists()
 
     def test_upload_rejects_another_users_id(self, session_client, workspace, project):
         response = _upload(session_client, _urls(workspace, project)["workspace"], ENTITY.USER_AVATAR, UserFactory().id)
