@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # Same version as requirements/local.txt.
+      # Same version as the dev group in apps/api/pyproject.toml.
       - run: pip install ruff==0.9.7
       - run: bash .github/ci/gate.sh "ruff" ruff check apps/api
 
