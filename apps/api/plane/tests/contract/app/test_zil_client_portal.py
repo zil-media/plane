@@ -1695,6 +1695,34 @@ class TestPublishTime:
 
 
 @pytest.mark.contract
+class TestOpsShowsThePublishTime:
+    @pytest.mark.django_db
+    def test_the_calendar_list_carries_the_time_only_with_the_flag(self, kfc, create_user):
+        from plane.db.models import AgentFeatureFlag
+
+        project = kfc.project
+        ProjectMember.objects.update_or_create(
+            project=project, member=create_user, defaults={"workspace_id": project.workspace_id, "role": 20}
+        )
+        day = timezone.now().date() + timedelta(days=2)
+        item(project, "Reel", target_date=day, target_time=datetime_time(19, 30))
+        url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/"
+        params = {"layout": "calendar", "group_by": "target_date", "per_page": 50, "cursor": "50:0:0"}
+
+        def times():
+            body = as_user(create_user).get(url, params).json()
+            rows = [row for group in body["results"].values() for row in group["results"]]
+            return [row.get("target_time", "absent") for row in rows]
+
+        off = times()
+        AgentFeatureFlag.objects.create(key="issueDueTime", enabled=True)
+        on = times()
+
+        assert off == ["absent"]
+        assert on == ["19:30:00"]
+
+
+@pytest.mark.contract
 class TestWelcomeTour:
     @pytest.mark.django_db
     def test_a_client_sees_the_tour_once_and_its_end_is_kept(self, cliente):

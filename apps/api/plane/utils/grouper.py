@@ -140,6 +140,11 @@ def issue_on_results(
         original_list.append(sub_group_by)
 
     required_fields.extend(original_list)
+    # the optional due time (issueDueTime), as the other issue lists: calendars and boards show it
+    from plane.utils.agent_pipeline.flags import is_feature_enabled
+
+    if is_feature_enabled("issueDueTime"):
+        required_fields.append("target_time")
     return list(issues.values(*required_fields))
 
 
