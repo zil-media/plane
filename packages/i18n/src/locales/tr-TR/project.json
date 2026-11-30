@@ -443,7 +443,7 @@
     "client_intake": {
       "title": "Müşteri Intake",
       "toggle_title": "Müşteri Intake'ini etkinleştir",
-      "toggle_description": "Bağlantıya sahip herkesin Plane hesabı olmadan yeni istek göndermesine izin verin. Gönderimler doğrudan bu projenin Triage'ına düşer.",
+      "toggle_description": "Bağlantıya sahip herkesin Zil Ops hesabı olmadan yeni istek göndermesine izin verin. Gönderimler doğrudan bu projenin Triage'ına düşer.",
       "note": "Yukarıdaki bağlantıdan gönderilen istekler bu projenin Triage'ına düşer."
     },
     "errors": {

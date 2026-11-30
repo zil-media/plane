@@ -281,7 +281,7 @@ class TestMcpOAuth:
         consent_url = authorize(anonymous, client_id, challenge)
         to_login = anonymous.get(consent_url)
         assert to_login.status_code == 302
-        assert f"next_path={consent_url}" in to_login["Location"]
+        assert parse_qs(urlparse(to_login["Location"]).query)["next_path"] == [consent_url]
 
         browser = Client()
         browser.force_login(create_user)

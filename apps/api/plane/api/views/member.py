@@ -20,7 +20,7 @@ from plane.api.serializers import (
     ProjectMemberLiteAPISerializer,
 )
 from plane.db.models import User, Workspace, WorkspaceMember, Project, ProjectMember
-from plane.utils.permissions import ProjectMemberPermission, WorkSpaceAdminPermission, ProjectAdminPermission
+from plane.utils.permissions import ProjectMemberPermission, WorkSpaceAdminPermission, ProjectAdminPermission, ROLE
 from plane.utils.zil_managed import membership_conflict
 from plane.utils.openapi import (
     WORKSPACE_SLUG_PARAMETER,
@@ -46,6 +46,17 @@ def with_membership(user_data, membership):
     user_data["is_active"] = membership.is_active
     user_data["is_bot"] = membership.member.is_bot
     return user_data
+
+
+def member_fields(request, slug, serializer_class):
+    """Fields of a member serializer the caller may see: workspace guests do not get
+    email addresses, as in the web app's workspace member list."""
+    fields = list(serializer_class.Meta.fields)
+    if not WorkspaceMember.objects.filter(
+        workspace__slug=slug, member=request.user, is_active=True, role__gt=ROLE.GUEST.value
+    ).exists():
+        fields = [field for field in fields if field != "email"]
+    return fields
 
 
 class WorkspaceMemberAPIEndpoint(BaseAPIView):
@@ -153,7 +164,8 @@ class ProjectMemberListCreateAPIEndpoint(BaseAPIView):
         project_members = ProjectMember.objects.filter(project_id=project_id, workspace__slug=slug).select_related(
             "member"
         )
-        users = [with_membership(UserLiteSerializer(pm.member).data, pm) for pm in project_members]
+        fields = member_fields(request, slug, UserLiteSerializer)
+        users = [with_membership(UserLiteSerializer(pm.member, fields=fields).data, pm) for pm in project_members]
         return Response(users, status=status.HTTP_200_OK)
 
     @extend_schema(
@@ -207,7 +219,7 @@ class ProjectMemberDetailAPIEndpoint(ProjectMemberListCreateAPIEndpoint):
         # Get the workspace members that are present inside the workspace
         project_members = ProjectMember.objects.get(project_id=project_id, workspace__slug=slug, pk=pk)
         user = User.objects.get(id=project_members.member_id)
-        user = UserLiteSerializer(user).data
+        user = UserLiteSerializer(user, fields=member_fields(request, slug, UserLiteSerializer)).data
         return Response(user, status=status.HTTP_200_OK)
 
     @extend_schema(
@@ -224,6 +236,11 @@ class ProjectMemberDetailAPIEndpoint(ProjectMemberListCreateAPIEndpoint):
         conflict = membership_conflict(project_id, [project_member.member_id])
         if conflict:
             return conflict
+        # A partial update may omit `member`, so check the existing target's workspace membership here.
+        if not WorkspaceMember.objects.filter(
+            workspace__slug=slug, member_id=project_member.member_id, is_active=True
+        ).exists():
+            return Response({"member": ["Member not found in workspace"]}, status=status.HTTP_400_BAD_REQUEST)
         serializer = ProjectMemberSerializer(project_member, data=request.data, partial=True, context={"slug": slug})
         serializer.is_valid(raise_exception=True)
         serializer.save()
@@ -345,5 +362,9 @@ class ProjectMemberLiteAPIEndpoint(BaseAPIView):
         return self.paginate(
             request=request,
             queryset=project_members,
-            on_results=lambda members: ProjectMemberLiteAPISerializer(members, many=True).data,
+            on_results=lambda members: (
+                ProjectMemberLiteAPISerializer(
+                    members, many=True, fields=member_fields(request, slug, ProjectMemberLiteAPISerializer)
+                ).data
+            ),
         )

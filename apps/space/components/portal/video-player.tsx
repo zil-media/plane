@@ -9,7 +9,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Tooltip } from "@plane/propel/tooltip";
+import { Tooltip } from "@makeplane/propel/components/tooltip";
 import { cn } from "@plane/utils";
 // local imports
 import { clock } from "./helpers";
@@ -130,9 +130,9 @@ export function PortalVideoPlayer({ src, name, markers, activeMarker, onPlayer, 
           {markers.map((marker) => (
             <Tooltip
               key={marker.id}
-              position="top"
-              tooltipHeading={`${clock(marker.at)} · ${marker.author}`}
-              tooltipContent={marker.text}
+              side="top"
+              layout="stacked"
+              label={`${clock(marker.at)} · ${marker.author}: ${marker.text}`}
             >
               <button
                 type="button"
