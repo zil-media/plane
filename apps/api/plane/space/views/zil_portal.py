@@ -17,7 +17,6 @@ import re
 from datetime import date
 
 # Django imports
-from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.db.models import F, Q
@@ -29,7 +28,6 @@ from django.utils.html import escape
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from zxcvbn import zxcvbn
 
 # Module imports
 from plane.authentication.utils.login import user_login
@@ -45,6 +43,7 @@ from plane.db.models import (
     ZilPageComment,
     ZilPostReview,
 )
+from plane.authentication.utils.password import is_password_strong
 from plane.settings.storage import S3Storage
 from plane.utils.zil_client_portal import (
     VISIBLE_LABEL,
@@ -771,9 +770,15 @@ class PortalAssetEndpoint(PortalBaseEndpoint):
         asset = FileAsset.objects.filter(pk=asset_id, project_id=project.id, is_uploaded=True, is_deleted=False).first()
         if asset is None or not self._allowed(asset, portal, project):
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        kind = ((asset.attributes or {}).get("type") or "").split(";")[0].strip().lower()
-        disposition = "attachment" if kind in settings.SCRIPT_CAPABLE_MIME_TYPES else "inline"
-        url = S3Storage(request=request).generate_presigned_url(object_name=asset.asset.name, disposition=disposition)
+        # Inline only for an allow-listed image type, which S3Storage pins as the response
+        # Content-Type; any other type downloads (upstream's INLINE_SAFE_MIME_TYPES).
+        attributes = asset.attributes or {}
+        url = S3Storage(request=request).generate_presigned_url(
+            object_name=asset.asset.name,
+            disposition="inline",
+            filename=attributes.get("name"),
+            content_type=attributes.get("type"),
+        )
         return HttpResponseRedirect(url)
 
     def _allowed(self, asset, portal, project):
@@ -824,7 +829,7 @@ class PortalInviteEndpoint(BaseAPIView):
                 return Response({"error": "invalid"}, status=status.HTTP_404_NOT_FOUND)
             return Response({"project_id": project_id, "sign_in": True})
         password = str(request.data.get("password") or "")
-        if len(password) < 8 or zxcvbn(password)["score"] < 3:
+        if len(password) < 8 or not is_password_strong(password):
             return Response({"error": "weak_password"}, status=status.HTTP_400_BAD_REQUEST)
         if not use_invite(client):
             return Response({"error": "invalid"}, status=status.HTTP_404_NOT_FOUND)
