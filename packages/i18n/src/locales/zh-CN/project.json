@@ -443,7 +443,7 @@
     "client_intake": {
       "title": "客户 Intake",
       "toggle_title": "启用客户 Intake",
-      "toggle_description": "让任何拥有该链接的人无需 Plane 账户即可提交新请求。提交的内容会直接进入此项目的 Triage。",
+      "toggle_description": "让任何拥有该链接的人无需 Zil Ops 账户即可提交新请求。提交的内容会直接进入此项目的 Triage。",
       "note": "通过上方链接提交的请求会直接进入此项目的 Triage。"
     },
     "errors": {

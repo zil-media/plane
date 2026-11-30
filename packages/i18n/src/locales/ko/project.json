@@ -443,7 +443,7 @@
     "client_intake": {
       "title": "클라이언트 Intake",
       "toggle_title": "클라이언트 Intake 활성화",
-      "toggle_description": "링크가 있는 사람은 누구나 Plane 계정 없이 새 요청을 제출할 수 있습니다. 제출된 요청은 이 프로젝트의 Triage로 바로 전달됩니다.",
+      "toggle_description": "링크가 있는 사람은 누구나 Zil Ops 계정 없이 새 요청을 제출할 수 있습니다. 제출된 요청은 이 프로젝트의 Triage로 바로 전달됩니다.",
       "note": "위 링크에서 제출된 요청은 이 프로젝트의 Triage로 전달됩니다."
     },
     "errors": {
