@@ -1573,6 +1573,30 @@ class TestChangeRounds:
         emails.assert_called_once()
 
     @pytest.mark.django_db
+    def test_a_brand_without_cms_or_responsable_tells_the_projects_team(self, kfc, cliente, create_user, emails):
+        project = kfc.project
+        assert ProjectMember.objects.filter(project=project, member=create_user, role__gte=15).exists()
+        issue = item(project, "Reel", state_name=REVIEW_STATE)
+        with mock.patch(ACTIVITY) as activity:
+            send_round(as_user(cliente), project, issue, [{"text": "Uno"}])
+        emails.reset_mock()
+        data = json.loads(activity.call_args.kwargs["requested_data"])
+
+        dispatch_portal_events(
+            "comment.activity.created",
+            issue.id,
+            cliente.id,
+            [mock.Mock(field="comment", issue_comment_id=data["id"])],
+            project_id=project.id,
+            requested_data=activity.call_args.kwargs["requested_data"],
+        )
+
+        # the team hears it; the client (a project guest) never gets the team's notice
+        assert Notification.objects.filter(receiver=create_user).count() == 1
+        assert not Notification.objects.filter(receiver=cliente).exists()
+        emails.assert_called_once()
+
+    @pytest.mark.django_db
     def test_the_teams_notice_keeps_the_second_apart_from_the_text(self, kfc, cliente, create_user, emails):
         project = kfc.project
         ops = ZilBrandOps.objects.create(zil_brand_id=KFC)

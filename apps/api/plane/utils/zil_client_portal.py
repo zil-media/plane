@@ -50,6 +50,7 @@ from plane.db.models import (
     ZilClientPortal,
     ZilPostReview,
 )
+from plane.utils.permissions.base import ROLE
 
 logger = logging.getLogger("plane.api")
 
@@ -543,7 +544,6 @@ def client_access(mapping):
 # ---------------------------------------------------------------------------
 
 
-
 def comment_text(comment):
     """A comment as one line of plain text for notices and emails. Its paragraphs stay apart: the
     stored `comment_stripped` glues them ("0:08 · reel.mp4Acá el logo…")."""
@@ -552,7 +552,8 @@ def comment_text(comment):
 
 
 def _team_to_notify(mapping):
-    """The brand's CMs and this unit's Responsable who are on its project."""
+    """The brand's CMs and this unit's Responsable who are on its project. With neither, the project's
+    team (members and admins, never the client guests), so a client's round never reaches nobody."""
     users = {}
     ops = ZilBrandOps.objects.filter(zil_brand_id=mapping.zil_brand_id).first()
     if ops is not None:
@@ -570,7 +571,19 @@ def _team_to_notify(mapping):
             "member_id", flat=True
         )
     )
-    return [user for user_id, user in users.items() if user_id in members]
+    team = [user for user_id, user in users.items() if user_id in members]
+    if team:
+        return team
+    return [
+        pm.member
+        for pm in ProjectMember.objects.filter(
+            project_id=mapping.project_id,
+            is_active=True,
+            role__gte=ROLE.MEMBER.value,
+            member__is_active=True,
+            member__is_bot=False,
+        ).select_related("member")
+    ]
 
 
 def _web_issue_url(project, issue):
