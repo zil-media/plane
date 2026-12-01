@@ -1573,6 +1573,34 @@ class TestChangeRounds:
         emails.assert_called_once()
 
     @pytest.mark.django_db
+    def test_the_teams_notice_keeps_the_second_apart_from_the_text(self, kfc, cliente, create_user, emails):
+        project = kfc.project
+        ops = ZilBrandOps.objects.create(zil_brand_id=KFC)
+        ops.community_managers.add(create_user)
+        issue = item(project, "Reel", state_name=REVIEW_STATE)
+        clip = video(issue, "reel.mp4")
+        with mock.patch(ACTIVITY) as activity:
+            send_round(as_user(cliente), project, issue, [{"text": "Subí el logo", "media": str(clip.id), "at": 8}])
+        emails.reset_mock()
+        data = json.loads(activity.call_args.kwargs["requested_data"])
+
+        with mock.patch("plane.utils.agent_pipeline.notify.send") as send:
+            dispatch_portal_events(
+                "comment.activity.created",
+                issue.id,
+                cliente.id,
+                [mock.Mock(field="comment", issue_comment_id=data["id"])],
+                project_id=project.id,
+                requested_data=activity.call_args.kwargs["requested_data"],
+            )
+
+        # the stored plain text glues the paragraphs ("reel.mp4Subí"); the notice and its email don't
+        assert Notification.objects.get(receiver=create_user).message_stripped == "0:08 · reel.mp4 Subí el logo"
+        lines = send.call_args.args[3]
+        assert "• 0:08 · reel.mp4 Subí el logo" in lines
+        assert any("Público" in line for line in lines)
+
+    @pytest.mark.django_db
     def test_drafts_are_the_clients_own_until_sent(self, kfc, cliente, create_user):
         project = kfc.project
         issue = item(project, "Reel", state_name=REVIEW_STATE)

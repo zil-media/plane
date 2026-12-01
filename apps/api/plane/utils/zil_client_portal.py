@@ -21,6 +21,7 @@ where they choose a password; after that they sign in with email and password.
 # Python imports
 import hashlib
 import logging
+import re
 import secrets
 from datetime import timedelta
 
@@ -28,6 +29,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from django.utils.html import strip_tags
 
 # Module imports
 from plane.db.models import (
@@ -541,6 +543,14 @@ def client_access(mapping):
 # ---------------------------------------------------------------------------
 
 
+
+def comment_text(comment):
+    """A comment as one line of plain text for notices and emails. Its paragraphs stay apart: the
+    stored `comment_stripped` glues them ("0:08 · reel.mp4Acá el logo…")."""
+    html = re.sub(r"<br\s*/?>|</(p|div|li|h[1-6]|blockquote)>", " ", comment.comment_html or "", flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", strip_tags(html)).strip()
+
+
 def _team_to_notify(mapping):
     """The brand's CMs and this unit's Responsable who are on its project."""
     users = {}
@@ -609,7 +619,7 @@ def notify_team_of_client_comment(issue, comment, author):
             entity_name="issue",
             title=title,
             message_html=comment.comment_html or "<p></p>",
-            message_stripped=comment.comment_stripped,
+            message_stripped=comment_text(comment),
             sender="in_app:issue_activities:comment",
             triggered_by=author,
             receiver=user,
@@ -640,8 +650,8 @@ def notify_team_of_client_comment(issue, comment, author):
             [
                 notify.greeting(user),
                 f"{name} dejó un comentario en «{issue.name}»:",
-                (comment.comment_stripped or "").strip()[:600] or "(sin texto)",
-                "Respondele desde Zil Ops marcando el comentario como externo, así le llega.",
+                comment_text(comment)[:600] or "(sin texto)",
+                "Respondele desde Zil Ops con un comentario Público (el globo, no el candado), así le llega.",
             ],
             "Ver la publicación",
             url,
@@ -725,7 +735,7 @@ def notify_clients_reply(issue, comment):
             [
                 "Hola,",
                 f"Hay una respuesta nueva en «{issue.name}»:",
-                (comment.comment_stripped or "").strip()[:600] or "(sin texto)",
+                comment_text(comment)[:600] or "(sin texto)",
             ],
             "Ver la respuesta",
             link,
@@ -748,7 +758,7 @@ def notify_page_comment(page, comment, author):
     if mapping is None:
         return
     project = mapping.project
-    text = (comment.comment_stripped or "").strip()[:600] or "(sin texto)"
+    text = comment_text(comment)[:600] or "(sin texto)"
     is_member = ProjectMember.objects.filter(project_id=project_id, member=author, is_active=True).exists()
     if not is_member:
         name = (author.display_name or author.first_name or author.email).strip()
@@ -854,7 +864,7 @@ def notify_team_of_client_round(issue, comments, author, round_number):
     name = (author.display_name or author.first_name or author.email).strip()
     title = f"{name} (cliente) pidió cambios en {issue.name} (ronda {round_number})"
     url = _web_issue_url(project, issue)
-    lines = [(comment.comment_stripped or "").strip()[:300] for comment in comments]
+    lines = [comment_text(comment)[:300] for comment in comments]
     first = comments[0]
     for user in _team_to_notify(mapping):
         Notification.objects.create(
@@ -897,7 +907,7 @@ def notify_team_of_client_round(issue, comments, author, round_number):
                 f"{name} mandó {len(comments)} {'cambios' if len(comments) != 1 else 'cambio'} en «{issue.name}» "
                 f"(ronda {round_number}):",
                 *[f"• {line or '(sin texto)'}" for line in lines[:20]],
-                "Respondele desde Zil Ops marcando el comentario como externo, así le llega.",
+                "Respondele desde Zil Ops con un comentario Público (el globo, no el candado), así le llega.",
             ],
             "Ver la publicación",
             url,

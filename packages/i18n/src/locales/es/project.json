@@ -625,7 +625,7 @@
     "you": "Vos",
     "team": "Equipo",
     "commented_ago": "comentó {ago}",
-    "preview_answer_from_ops": "Estás viendo lo que ve el cliente. Respondé desde Zil Ops con un comentario externo.",
+    "preview_answer_from_ops": "Estás viendo lo que ve el cliente. Respondé desde Zil Ops con un comentario Público (el globo).",
     "doc_unavailable": "Este documento ya no está disponible.",
     "docs_load_error": "No pudimos cargar los documentos. Probá de nuevo en un momento.",
     "no_docs": "Todavía no hay documentos compartidos.",

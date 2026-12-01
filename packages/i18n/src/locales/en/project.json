@@ -625,7 +625,7 @@
     "you": "You",
     "team": "Team",
     "commented_ago": "commented {ago}",
-    "preview_answer_from_ops": "You're seeing what the client sees. Answer from Zil Ops with an external comment.",
+    "preview_answer_from_ops": "You're seeing what the client sees. Answer from Zil Ops with a Public comment (the globe).",
     "doc_unavailable": "This document is no longer available.",
     "docs_load_error": "We couldn't load the documents. Please try again in a moment.",
     "no_docs": "No shared documents yet.",
