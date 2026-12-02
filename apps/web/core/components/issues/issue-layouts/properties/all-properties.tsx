@@ -44,6 +44,7 @@ import { useFeatureFlag } from "@/hooks/use-feature-flag";
 import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // local components
+import { IssueDueTimeLabel } from "./due-time-label";
 import { IssuePropertyLabels } from "./labels";
 import { WithDisplayPropertiesHOC } from "./with-display-properties-HOC";
 
@@ -240,7 +241,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
         shouldRenderProperty={() => isDateRangeEnabled}
       >
         {/* oxlint-disable-next-line jsx_a11y/click-events-have-key-events oxlint-disable-next-line jsx_a11y/no-static-element-interactions */}
-        <div className="h-5" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
+        <div className="flex h-5 items-center gap-1" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
           <DateRangeDropdown
             value={{
               from: getDate(issue.start_date) || undefined,
@@ -265,6 +266,15 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             showTooltip
             renderPlaceholder={false}
             customTooltipHeading="Date Range"
+          />
+          <IssueDueTimeLabel
+            targetDate={issue.target_date}
+            targetTime={issue.target_time}
+            className={
+              shouldHighlightIssueDueDate(issue.target_date, stateDetails?.group)
+                ? "text-danger-primary"
+                : "text-secondary"
+            }
           />
         </div>
       </WithDisplayPropertiesHOC>
@@ -300,7 +310,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
         shouldRenderProperty={() => !isDateRangeEnabled}
       >
         {/* oxlint-disable-next-line jsx_a11y/click-events-have-key-events oxlint-disable-next-line jsx_a11y/no-static-element-interactions */}
-        <div className="h-5" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
+        <div className="flex h-5 items-center gap-1" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
           <DateDropdown
             value={issue?.target_date ?? null}
             onChange={handleTargetDate}
@@ -317,6 +327,15 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             renderByDefault={isMobile}
             showTooltip
             labelClassName="text-caption-sm-regular"
+          />
+          <IssueDueTimeLabel
+            targetDate={issue.target_date}
+            targetTime={issue.target_time}
+            className={
+              shouldHighlightIssueDueDate(issue.target_date, stateDetails?.group)
+                ? "text-danger-primary"
+                : "text-secondary"
+            }
           />
         </div>
       </WithDisplayPropertiesHOC>

@@ -3,6 +3,7 @@
     "label": "{count, plural, one {Item Kerja} other {Item Kerja}}",
     "all": "Semua Item Kerja",
     "edit": "Edit item kerja",
+    "due_time_label": "Jam tenggat",
     "title": {
       "label": "Judul item kerja",
       "required": "Judul item kerja diperlukan."

@@ -3,6 +3,7 @@
     "label": "{count, plural, one {Elemento de trabajo} other {Elementos de trabajo}}",
     "all": "Todos los elementos de trabajo",
     "edit": "Editar elemento de trabajo",
+    "due_time_label": "Hora de entrega",
     "title": {
       "label": "Título del elemento de trabajo",
       "required": "El título del elemento de trabajo es obligatorio."

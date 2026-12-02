@@ -15,6 +15,7 @@ import { DateDropdown } from "@/components/dropdowns/date";
 // helpers
 // hooks
 import { useProjectState } from "@/hooks/store/use-project-state";
+import { IssueDueTimeLabel } from "../../properties/due-time-label";
 
 type Props = {
   issue: TIssue;
@@ -31,7 +32,7 @@ export const SpreadsheetDueDateColumn = observer(function SpreadsheetDueDateColu
   const stateDetails = getStateById(issue.state_id);
 
   return (
-    <div className="h-11 border-b-[0.5px] border-subtle">
+    <div className="flex h-11 items-center border-b-[0.5px] border-subtle">
       <DateDropdown
         value={issue.target_date}
         minDate={getDate(issue.start_date)}
@@ -46,6 +47,7 @@ export const SpreadsheetDueDateColumn = observer(function SpreadsheetDueDateColu
             }
           );
         }}
+        className="min-w-0 flex-1"
         disabled={disabled}
         placeholder="Due date"
         icon={<DueDatePropertyIcon className="h-3 w-3 flex-shrink-0" />}
@@ -60,6 +62,14 @@ export const SpreadsheetDueDateColumn = observer(function SpreadsheetDueDateColu
         optionsClassName="z-[9]"
         clearIconClassName="!text-primary"
         onClose={onClose}
+      />
+      <IssueDueTimeLabel
+        targetDate={issue.target_date}
+        targetTime={issue.target_time}
+        className={cn("flex h-full items-center pr-page-x group-[.selected-issue-row]:bg-accent-primary/5", {
+          "text-danger-primary": shouldHighlightIssueDueDate(issue.target_date, stateDetails?.group),
+          "text-secondary": !shouldHighlightIssueDueDate(issue.target_date, stateDetails?.group),
+        })}
       />
     </div>
   );

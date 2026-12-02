@@ -3,6 +3,7 @@
     "label": "{count, plural, one {Activitate} other {Activități}}",
     "all": "Toate activitățile",
     "edit": "Editează activitatea",
+    "due_time_label": "Ora limită",
     "title": {
       "label": "Titlul activității",
       "required": "Titlul activității este obligatoriu."

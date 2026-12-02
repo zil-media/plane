@@ -3,6 +3,7 @@
     "label": "{count, plural, one {作業項目} other {作業項目}}",
     "all": "すべての作業項目",
     "edit": "作業項目を編集",
+    "due_time_label": "期限時刻",
     "title": {
       "label": "作業項目のタイトル",
       "required": "作業項目のタイトルは必須です。"

@@ -3,6 +3,7 @@
     "label": "{count, plural, one {Work item} other {Work items}}",
     "all": "All Work items",
     "edit": "Edit work item",
+    "due_time_label": "Due time",
     "title": {
       "label": "Work item title",
       "required": "Work item title is required."

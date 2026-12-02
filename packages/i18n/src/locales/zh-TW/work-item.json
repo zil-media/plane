@@ -3,6 +3,7 @@
     "label": "{count, plural, one {工作事項} other {工作事項}}",
     "all": "所有工作事項",
     "edit": "編輯工作事項",
+    "due_time_label": "截止時間",
     "title": {
       "label": "工作事項標題",
       "required": "工作事項標題為必填。"

@@ -3,6 +3,7 @@
     "label": "{count, plural, one {작업 항목} other {작업 항목}}",
     "all": "모든 작업 항목",
     "edit": "작업 항목 편집",
+    "due_time_label": "마감 시간",
     "title": {
       "label": "작업 항목 제목",
       "required": "작업 항목 제목이 필요합니다."

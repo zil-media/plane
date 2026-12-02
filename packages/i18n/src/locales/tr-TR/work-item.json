@@ -3,6 +3,7 @@
     "label": "{count, plural, one {İş öğesi} other {İş öğeleri}}",
     "all": "Tüm İş Öğeleri",
     "edit": "İş öğesini düzenle",
+    "due_time_label": "Bitiş saati",
     "title": {
       "label": "İş öğesi başlığı",
       "required": "İş öğesi başlığı gereklidir."

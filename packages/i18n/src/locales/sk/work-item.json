@@ -3,6 +3,7 @@
     "label": "{count, plural, one {Pracovná položka} few {Pracovné položky} other {Pracovných položiek}}",
     "all": "Všetky pracovné položky",
     "edit": "Upraviť pracovnú položku",
+    "due_time_label": "Čas termínu",
     "title": {
       "label": "Názov pracovnej položky",
       "required": "Názov pracovnej položky je povinný."
