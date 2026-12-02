@@ -238,7 +238,6 @@ class TestBrandOpsFields:
         assert ops.finals_links == link
         assert ZilBrandResponsible.objects.get(zil_brand_id=KFC, workspace=workspace).member == create_user
 
-
     @pytest.mark.django_db
     def test_a_cm_who_never_signed_in_is_on_the_team_and_can_be_picked(self, session_client, workspace, brands):
         apply_brand_roster(
@@ -449,3 +448,66 @@ class TestBrandPeopleForZil:
         ZilBrandResponsible.objects.create(zil_brand_id=KFC, workspace=meraki_ws, member=meraki_cm)
         ProjectMember.objects.filter(project=meraki_kfc, member=meraki_cm).update(is_active=False)
         assert service_client.get(self.URL).data == {"brands": []}
+
+
+@pytest.mark.contract
+class TestBrandAssets:
+    ASSET = "0123456789abcdef0123a001"
+    RELAY = "plane.app.views.project.zil_brand.zil_brand_relay"
+
+    def url(self, workspace, project, asset=""):
+        return f"/api/workspaces/{workspace.slug}/projects/{project.id}/zil-brand/assets/{asset}"
+
+    @pytest.mark.django_db
+    def test_assets_are_written_in_zil_as_the_person(self, session_client, workspace, brands):
+        saved = {
+            "id": self.ASSET,
+            "type": "link",
+            "kind": "link",
+            "name": "Guía",
+            "url": "https://g.test",
+            "client": "X",
+        }
+        with (
+            mock.patch.dict("os.environ", ZIL_ENV),
+            mock.patch(
+                "plane.utils.zil_client.requests.request", return_value=fake_response(201, {"asset": saved})
+            ) as relay,
+        ):
+            response = session_client.post(
+                self.url(workspace, brands),
+                {"kind": "link", "label": "Guía", "url": "https://g.test", "brandIds": ["x"]},
+                format="json",
+            )
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert response.data["name"] == "Guía" and "client" not in response.data
+        assert relay.call_args.args == ("POST", f"http://zil.test/api/sso/brands/{KFC}/assets")
+        assert relay.call_args.kwargs["params"] == {"workspaceSlug": workspace.slug, "actor": "test@plane.so"}
+        assert relay.call_args.kwargs["json"] == {"kind": "link", "label": "Guía", "url": "https://g.test"}
+
+    @pytest.mark.django_db
+    def test_edit_and_delete_relay_and_zils_no_is_shown(self, session_client, workspace, brands):
+        url = self.url(workspace, brands, f"{self.ASSET}/")
+        with mock.patch.dict("os.environ", ZIL_ENV):
+            with mock.patch(self.RELAY, return_value=(200, {"asset": {"id": self.ASSET, "name": "B"}})) as relay:
+                assert session_client.patch(url, {"label": "B", "kind": "other"}, format="json").data["name"] == "B"
+                assert relay.call_args.kwargs["json"] == {"label": "B"}
+                assert session_client.delete(url).status_code == status.HTTP_204_NO_CONTENT
+            with mock.patch(self.RELAY, return_value=(403, {"message": "No podés"})):
+                refused = session_client.delete(url)
+            with mock.patch(self.RELAY, return_value=(401, {})):
+                down = session_client.delete(url)
+        assert (refused.status_code, refused.data["error"]) == (403, "No podés")
+        assert down.status_code == status.HTTP_502_BAD_GATEWAY
+        assert session_client.delete(self.url(workspace, brands, "nope/")).status_code == status.HTTP_400_BAD_REQUEST
+
+    @pytest.mark.django_db
+    def test_a_guest_or_a_non_member_cannot_write(self, session_client, workspace, brands, create_user):
+        wendys = ZilBrandProject.objects.get(zil_brand_id=WENDYS).project
+        ProjectMember.objects.filter(project=brands, member=create_user).update(role=5)
+        WorkspaceMember.objects.filter(workspace=workspace, member=create_user).update(role=5)
+        with mock.patch.dict("os.environ", ZIL_ENV), mock.patch(self.RELAY) as relay:
+            for project in (brands, wendys):
+                response = session_client.post(self.url(workspace, project), {"kind": "link"}, format="json")
+                assert response.status_code == status.HTTP_403_FORBIDDEN
+        relay.assert_not_called()

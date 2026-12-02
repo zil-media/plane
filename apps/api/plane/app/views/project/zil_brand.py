@@ -34,8 +34,10 @@ from plane.utils.zil_client import (
     ZilUnavailable,
     get_zil_brand,
     invite_brand_client,
+    is_valid_client_id,
     list_brand_client_access,
     revoke_brand_client,
+    zil_brand_relay,
     zil_enabled,
 )
 from ..base import BaseAPIView
@@ -45,7 +47,7 @@ from ..base import BaseAPIView
 BRAND_FIELDS = ("id", "name", "logoUrl", "color", "status")
 SPEC_FIELDS = ("key", "label", "value", "hint")
 LIST_FIELDS = {
-    "assets": ("id", "type", "name", "url"),
+    "assets": ("id", "type", "kind", "name", "url", "externalId", "notes"),
     "files": ("id", "name", "type", "url"),
     "team": ("name", "email", "role"),
     "calls": ("id", "title", "date", "purpose", "summary", "url"),
@@ -409,6 +411,63 @@ class ZilProjectBrandEndpoint(BaseAPIView):
                 for cover in covers:
                     ZilBrandCover.objects.create(zil_brand_id=mapping.zil_brand_id, **cover)
         return Response({"ops": serialize_brand_ops(mapping, ops)}, status=status.HTTP_200_OK)
+
+
+BRAND_ASSET_FIELDS = ("kind", "label", "url", "externalId", "notes")
+ZIL_RELAY_ERRORS = {400, 403, 404, 409}
+
+
+def relay_brand_asset(request, slug, project_id, method, subpath, json=None):
+    """(body, None), or (None, the error response). Zil decides again whether the person may."""
+    mapping = brand_mapping(slug, project_id)
+    if mapping is None:
+        return None, Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        if not zil_enabled():
+            raise ZilUnavailable()
+        code, body = zil_brand_relay(method, mapping.zil_brand_id, subpath, slug, request.user.email, json=json)
+    except ZilUnavailable:
+        return None, Response({"error": "ZIL_UNAVAILABLE"}, status=status.HTTP_502_BAD_GATEWAY)
+    if code in ZIL_RELAY_ERRORS:
+        return None, Response({"error": body.get("message") or "ZIL_ERROR"}, status=code)
+    if code >= 300:
+        return None, Response({"error": "ZIL_UNAVAILABLE"}, status=status.HTTP_502_BAD_GATEWAY)
+    return body, None
+
+
+class ZilProjectBrandAssetsEndpoint(BaseAPIView):
+    """POST → add an asset (link, Drive folder, profile…) to the brand, from the "Marca" tab. Zil owns it."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id):
+        data = {k: request.data[k] for k in BRAND_ASSET_FIELDS if k in request.data}
+        body, error = relay_brand_asset(request, slug, project_id, "POST", "/assets", json=data)
+        if error:
+            return error
+        return Response(_pick(body.get("asset"), LIST_FIELDS["assets"]), status=status.HTTP_201_CREATED)
+
+
+class ZilProjectBrandAssetDetailEndpoint(BaseAPIView):
+    """PATCH / DELETE → change an asset of the brand, or take it off the brand."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def patch(self, request, slug, project_id, asset_id):
+        if not is_valid_client_id(asset_id):
+            return Response({"error": "Invalid asset id"}, status=status.HTTP_400_BAD_REQUEST)
+        data = {k: request.data[k] for k in BRAND_ASSET_FIELDS if k in request.data and k != "kind"}
+        body, error = relay_brand_asset(request, slug, project_id, "PATCH", f"/assets/{asset_id}", json=data)
+        if error:
+            return error
+        return Response(_pick(body.get("asset"), LIST_FIELDS["assets"]), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def delete(self, request, slug, project_id, asset_id):
+        if not is_valid_client_id(asset_id):
+            return Response({"error": "Invalid asset id"}, status=status.HTTP_400_BAD_REQUEST)
+        _, error = relay_brand_asset(request, slug, project_id, "DELETE", f"/assets/{asset_id}")
+        if error:
+            return error
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 def serialize_portal(mapping, portal):

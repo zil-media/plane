@@ -24,6 +24,8 @@ from plane.app.views.project.zil_brand import (
     ZilProjectPublishEndpoint,
     ZilProjectVideoAlertsEndpoint,
     ZilMyBrandsEndpoint,
+    ZilProjectBrandAssetDetailEndpoint,
+    ZilProjectBrandAssetsEndpoint,
     ZilProjectBrandEndpoint,
     ZilProjectPortalEndpoint,
     ZilProjectPostActivityEndpoint,
@@ -182,6 +184,16 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/",
         ZilProjectBrandEndpoint.as_view(),
         name="zil-project-brand",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/assets/",
+        ZilProjectBrandAssetsEndpoint.as_view(),
+        name="zil-project-brand-assets",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/assets/<str:asset_id>/",
+        ZilProjectBrandAssetDetailEndpoint.as_view(),
+        name="zil-project-brand-asset",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/publish/",

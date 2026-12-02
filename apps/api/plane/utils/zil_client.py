@@ -275,9 +275,17 @@ ZIL_RELAY_TIMEOUT_SECONDS = 15
 
 
 def zil_client_relay(method, client_id, subpath, workspace_slug, actor_email, json=None, files=None):
-    """Relay a client-profile call (profile, assets, brand files) to Zil as `actor_email`.
+    """Relay a client-profile call (profile, assets, brand files) to Zil as `actor_email` (see _relay)."""
+    return _relay(method, f"/api/sso/clients/{client_id}{subpath}", workspace_slug, actor_email, json, files)
 
-    Zil re-checks the actor's access to the workspace and the client's scope, so Plane only
+
+def zil_brand_relay(method, brand_id, subpath, workspace_slug, actor_email, json=None):
+    """Relay a brand-sheet call (assets) to Zil as `actor_email` (see _relay)."""
+    return _relay(method, f"/api/sso/brands/{brand_id}{subpath}", workspace_slug, actor_email, json)
+
+
+def _relay(method, path, workspace_slug, actor_email, json=None, files=None):
+    """Zil re-checks the actor's access to the workspace and the record's scope, so Plane only
     forwards. Returns (status_code, body dict). Raises ZilUnavailable when Zil can't be reached.
     """
     base = os.environ.get("ZIL_BASE_URL", "").rstrip("/")
@@ -285,7 +293,7 @@ def zil_client_relay(method, client_id, subpath, workspace_slug, actor_email, js
     try:
         resp = requests.request(
             method,
-            f"{base}/api/sso/clients/{client_id}{subpath}",
+            f"{base}{path}",
             params={"workspaceSlug": workspace_slug, "actor": actor_email},
             json=json,
             files=files,

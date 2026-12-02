@@ -465,10 +465,12 @@ export function ZilClientAssets(props: Props) {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         asset={editing}
-        workspaceSlug={workspaceSlug}
-        projectId={projectId}
-        pageId={pageId}
-        onSaved={handleSaved}
+        onCreate={async (data) =>
+          handleSaved(await projectPageService.createZilClientAsset(workspaceSlug, projectId, pageId, data))
+        }
+        onUpdate={async (assetId, changes) =>
+          handleSaved(await projectPageService.updateZilClientAsset(workspaceSlug, projectId, pageId, assetId, changes))
+        }
       />
       <ConfirmDialog
         isOpen={!!pendingDelete}

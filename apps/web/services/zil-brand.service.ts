@@ -9,6 +9,8 @@ import type {
   TIssueComment,
   TZilClientAccess,
   TZilClientAccessInvite,
+  TZilClientAssetInput,
+  TZilClientAssetKind,
   TZilPortalSettings,
   TZilPostClientActivity,
   TZilPublishablePost,
@@ -34,10 +36,21 @@ export type TZilBrandProject = {
 
 export type TZilBrandSpecItem = { key: string; label: string; value: string; hint?: string | null };
 
+/** An asset of the brand, owned by Zil. `kind` is missing while Zil runs a version that can't edit it from here. */
+export type TZilBrandAsset = {
+  id: string;
+  type: string;
+  kind?: TZilClientAssetKind | null;
+  name: string;
+  url: string | null;
+  externalId?: string | null;
+  notes?: string | null;
+};
+
 export type TZilBrandSheet = {
   brand: { id: string; name: string; logoUrl: string | null; color: string | null; status: string };
   specs: { strip: TZilBrandSpecItem[]; items: TZilBrandSpecItem[] } | null;
-  assets: { id: string; type: string; name: string; url: string | null }[] | null;
+  assets: TZilBrandAsset[] | null;
   /** brand identity files (logo, manual), each with a short-lived signed link */
   files: { id: string; name: string; type: string; url: string | null }[] | null;
   team: { name: string; email: string; role: string | null }[] | null;
@@ -310,6 +323,39 @@ export class ZilBrandService extends APIService {
   ): Promise<{ ops: TZilBrandOps }> {
     return this.patch(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-brand/`, data)
       .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async createBrandAsset(
+    workspaceSlug: string,
+    projectId: string,
+    data: TZilClientAssetInput
+  ): Promise<TZilBrandAsset> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-brand/assets/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async updateBrandAsset(
+    workspaceSlug: string,
+    projectId: string,
+    assetId: string,
+    data: TZilClientAssetInput
+  ): Promise<TZilBrandAsset> {
+    return this.patch(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-brand/assets/${assetId}/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async deleteBrandAsset(workspaceSlug: string, projectId: string, assetId: string): Promise<void> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-brand/assets/${assetId}/`)
+      .then(() => undefined)
       .catch((error) => {
         throw error?.response?.data;
       });

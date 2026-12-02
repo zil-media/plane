@@ -6,8 +6,8 @@
 
 import useSWR from "swr";
 // services
-import type { TZilPortalSettings } from "@plane/types";
-import type { TZilBrandOps, TZilBrandOpsChanges } from "@/services/zil-brand.service";
+import type { TZilClientAssetInput, TZilPortalSettings } from "@plane/types";
+import type { TZilBrandAsset, TZilBrandOps, TZilBrandOpsChanges } from "@/services/zil-brand.service";
 import { ZilBrandService } from "@/services/zil-brand.service";
 
 const zilBrandService = new ZilBrandService();
@@ -60,7 +60,30 @@ export function useZilProjectBrand(workspaceSlug: string | undefined, projectId:
       throw failure;
     }
   };
-  return { data, isLoading, error, updateOps };
+  const setAssets = (update: (assets: TZilBrandAsset[]) => TZilBrandAsset[]) =>
+    mutate(
+      (current) =>
+        current?.sheet
+          ? { ...current, sheet: { ...current.sheet, assets: update(current.sheet.assets ?? []) } }
+          : current,
+      { revalidate: false }
+    );
+  const createAsset = async (input: TZilClientAssetInput) => {
+    if (!workspaceSlug || !projectId) return;
+    const saved = await zilBrandService.createBrandAsset(workspaceSlug, projectId, input);
+    await setAssets((assets) => [...assets, saved]);
+  };
+  const updateAsset = async (assetId: string, changes: TZilClientAssetInput) => {
+    if (!workspaceSlug || !projectId) return;
+    const saved = await zilBrandService.updateBrandAsset(workspaceSlug, projectId, assetId, changes);
+    await setAssets((assets) => assets.map((asset) => (asset.id === assetId ? saved : asset)));
+  };
+  const deleteAsset = async (assetId: string) => {
+    if (!workspaceSlug || !projectId) return;
+    await zilBrandService.deleteBrandAsset(workspaceSlug, projectId, assetId);
+    await setAssets((assets) => assets.filter((asset) => asset.id !== assetId));
+  };
+  return { data, isLoading, error, updateOps, createAsset, updateAsset, deleteAsset };
 }
 
 /** The work items whose Drive video the brand's clients can't open; nothing for other projects. */

@@ -14,10 +14,6 @@ import { TextArea } from "@makeplane/propel/components/text-area";
 import { Select } from "@plane/blocks/select";
 import { setToast } from "@plane/blocks/toast";
 import type { TZilClientAsset, TZilClientAssetInput, TZilClientAssetKind } from "@plane/types";
-// services
-import { ProjectPageService } from "@/services/page";
-
-const projectPageService = new ProjectPageService();
 
 export const ZIL_ASSET_KINDS: TZilClientAssetKind[] = [
   "drive_folder",
@@ -36,11 +32,9 @@ const ASSET_LIMITS = { label: 200, url: 2000, externalId: 200, notes: 2000 } as 
 type Props = {
   isOpen: boolean;
   onClose: () => void;
-  asset: TZilClientAsset | null;
-  workspaceSlug: string;
-  projectId: string;
-  pageId: string;
-  onSaved: (asset: TZilClientAsset) => void;
+  asset: Pick<TZilClientAsset, "id" | "kind" | "label" | "url" | "externalId" | "notes"> | null;
+  onCreate: (data: TZilClientAssetInput) => Promise<void>;
+  onUpdate: (assetId: string, changes: TZilClientAssetInput) => Promise<void>;
 };
 
 /** What to show for a failed Ops to Zil call: Zil's own sentence, never one of Ops's internal codes. */
@@ -58,7 +52,7 @@ const emptyForm = (): Required<TZilClientAssetInput> => ({
 });
 
 export function ZilClientAssetModal(props: Props) {
-  const { isOpen, onClose, asset, workspaceSlug, projectId, pageId, onSaved } = props;
+  const { isOpen, onClose, asset, onCreate, onUpdate } = props;
   const { t } = useTranslation();
   const [form, setForm] = useState<Required<TZilClientAssetInput>>(emptyForm);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -95,9 +89,9 @@ export function ZilClientAssetModal(props: Props) {
           onClose();
           return;
         }
-        onSaved(await projectPageService.updateZilClientAsset(workspaceSlug, projectId, pageId, asset.id, changes));
+        await onUpdate(asset.id, changes);
       } else {
-        onSaved(await projectPageService.createZilClientAsset(workspaceSlug, projectId, pageId, { kind, ...fields }));
+        await onCreate({ kind, ...fields });
       }
       setToast({ type: "success", title: t("page_tree.zil_client.assets.saved") });
       onClose();
