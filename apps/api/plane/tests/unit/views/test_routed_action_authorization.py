@@ -113,7 +113,6 @@ GUARD_REJECTED_ROUTES = frozenset(
         ("NotificationViewSet", "delete", "destroy"),
         ("NotificationViewSet", "get", "retrieve"),
         ("ProjectFavoritesViewSet", "get", "list"),
-        ("ProjectViewSet", "put", "update"),
         ("UserProjectInvitationsViewset", "get", "list"),
         ("WorkspaceStickyViewSet", "get", "retrieve"),
         ("WorkspaceViewViewSet", "put", "update"),
