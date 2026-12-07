@@ -50,7 +50,7 @@ fi
 
 CHANGED=$(git diff --name-only "$BASE" "$SHA")
 { echo "Changed since $BASE:"; echo "$CHANGED"; } >&2
-if echo "$CHANGED" | grep -qE "$BUILD_DEFINITION"; then
+if grep -qE "$BUILD_DEFINITION" <<<"$CHANGED"; then
   echo "The build definition changed: building everything." >&2; all; exit 0
 fi
 
@@ -58,9 +58,9 @@ PICKED=""
 for row in $(echo "$IMAGES" | jq -c '.[] | {image, paths}'); do
   image=$(echo "$row" | jq -r .image)
   paths=$(echo "$row" | jq -r .paths)
-  if echo "$CHANGED" | grep -qE "$paths"; then PICKED="$PICKED $image"; continue; fi
+  if grep -qE "$paths" <<<"$CHANGED"; then PICKED="$PICKED $image"; continue; fi
   case "$FRONTENDS" in
-    *" $image "*) echo "$CHANGED" | grep -qE "$SHARED" && PICKED="$PICKED $image" ;;
+    *" $image "*) grep -qE "$SHARED" <<<"$CHANGED" && PICKED="$PICKED $image" ;;
   esac
 done
 echo "Building:${PICKED:- nothing}" >&2
