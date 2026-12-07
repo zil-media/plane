@@ -47,6 +47,7 @@ class TestAPITokenLogMiddleware:
             HTTP_COOKIE=self.COOKIE,
         )
         request.user = AnonymousUser()
+        request.api_key_authenticated = True
         response = HttpResponse(b"{}")
         with patch("plane.middleware.logger.process_logs") as process_logs:
             middleware.process_request(request, response, request_body=b"")
@@ -79,6 +80,7 @@ class TestAPITokenLogMiddleware:
     def test_streaming_response_is_logged_without_body(self, middleware, request_factory):
         request = request_factory.get("/api/v1/workspaces/", HTTP_X_API_KEY=self.API_KEY)
         request.user = AnonymousUser()
+        request.api_key_authenticated = True
         response = StreamingHttpResponse(iter([b"\x01\x02"]), content_type="application/octet-stream")
         with patch("plane.middleware.logger.process_logs") as process_logs:
             middleware.process_request(request, response, request_body=b"")

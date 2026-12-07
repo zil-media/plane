@@ -443,7 +443,7 @@
     "client_intake": {
       "title": "Intake client",
       "toggle_title": "Activer l'Intake client",
-      "toggle_description": "Permettez à toute personne disposant du lien de soumettre de nouvelles demandes sans compte Plane. Les soumissions arrivent directement dans le Triage de ce projet.",
+      "toggle_description": "Permettez à toute personne disposant du lien de soumettre de nouvelles demandes sans compte Zil Ops. Les soumissions arrivent directement dans le Triage de ce projet.",
       "note": "Les demandes soumises via le lien ci-dessus arrivent dans le Triage de ce projet."
     },
     "errors": {

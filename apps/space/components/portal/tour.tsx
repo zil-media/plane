@@ -9,8 +9,8 @@ import { CalendarDays, Clapperboard, FileText, MessageSquareText, Send } from "l
 import type { LucideIcon } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
-import { CloseIcon } from "@plane/propel/icons";
+import { Button } from "@makeplane/propel/components/button";
+import { CloseOutline } from "@makeplane/propel/icons";
 import type { TZilPortalDocument, TZilPortalFolder, TZilPortalPost, TZilPortalReview } from "@plane/types";
 // assets
 import demoVideo from "@/app/assets/portal-tour/demo.mp4?url";
@@ -123,9 +123,16 @@ export function PortalTour({ brandName, onComplete }: { brandName: string; onCom
           />
         </ul>
         <div className="flex justify-end">
-          <Button variant="primary" size="sm" tabIndex={-1} className="pointer-events-none">
-            {t("zil_portal.send_changes", { count: 1 })}
-          </Button>
+          {/* a picture of the button, not a button: propel's Button takes no className */}
+          <span className="pointer-events-none inline-flex" aria-hidden="true">
+            <Button
+              variant="primary"
+              size="xs"
+              stretch="auto"
+              tabIndex={-1}
+              label={t("zil_portal.send_changes", { count: 1 })}
+            />
+          </span>
         </div>
       </div>
     ),
@@ -147,9 +154,13 @@ export function PortalTour({ brandName, onComplete }: { brandName: string; onCom
             <h3 className="font-semibold sm:text-18">{t("zil_portal.tour.welcome_title", { brand: brandName })}</h3>
             <p className="mt-3 text-13 text-secondary">{t("zil_portal.tour.welcome_text")}</p>
             <div className="mt-12 flex flex-wrap items-center gap-6">
-              <Button variant="primary" onClick={() => setStep("calendar")}>
-                {t("zil_portal.tour.start")}
-              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                stretch="auto"
+                onClick={() => setStep("calendar")}
+                label={t("zil_portal.tour.start")}
+              />
               <button
                 type="button"
                 className="bg-transparent text-11 font-medium text-accent-primary outline-subtle-1"
@@ -174,7 +185,7 @@ export function PortalTour({ brandName, onComplete }: { brandName: string; onCom
         className="absolute top-3 right-3 z-10 cursor-pointer rounded-full border border-strong bg-surface-1 p-1"
         onClick={onComplete}
       >
-        <CloseIcon className="h-3 w-3 text-primary" />
+        <CloseOutline className="h-3 w-3 text-primary" />
       </button>
       {/* steps (Ops' TourSidebar) */}
       <div className="col-span-3 hidden bg-surface-2 p-8 lg:block">
@@ -207,18 +218,30 @@ export function PortalTour({ brandName, onComplete }: { brandName: string; onCom
           <div className="mt-6 flex items-end justify-between gap-4">
             <div className="flex items-center gap-4">
               {previous && (
-                <Button variant="secondary" onClick={() => setStep(previous.key)}>
-                  {t("zil_portal.tour.back")}
-                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  stretch="auto"
+                  onClick={() => setStep(previous.key)}
+                  label={t("zil_portal.tour.back")}
+                />
               )}
               {next ? (
-                <Button variant="primary" onClick={() => setStep(next.key)}>
-                  {t("zil_portal.tour.next")}
-                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  stretch="auto"
+                  onClick={() => setStep(next.key)}
+                  label={t("zil_portal.tour.next")}
+                />
               ) : (
-                <Button variant="primary" onClick={onComplete}>
-                  {t("zil_portal.tour.done")}
-                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  stretch="auto"
+                  onClick={onComplete}
+                  label={t("zil_portal.tour.done")}
+                />
               )}
             </div>
             <span className="text-11 text-tertiary">

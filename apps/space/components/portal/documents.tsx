@@ -9,11 +9,11 @@ import { ArrowLeft, ChevronRight, Folder, FolderOpen } from "lucide-react";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { EmptyStateDetailed } from "@plane/propel/empty-state";
-import { PageIcon } from "@plane/propel/icons";
+import { EmptyStateDetailed } from "@plane/blocks/empty-state";
+import { PagesOutline } from "@makeplane/propel/icons";
 import { SitesPortalService } from "@plane/services";
 import type { TZilPortalDocument, TZilPortalFolder } from "@plane/types";
-import { Loader } from "@plane/ui";
+import { Loader } from "@plane/blocks/skeleton";
 import { cn } from "@plane/utils";
 // local imports
 import { PortalComments } from "./comments";
@@ -91,7 +91,7 @@ export function DocumentTree({ parentId, depth, folders, documents, onOpen }: TT
           >
             <span className="flex items-center gap-1.5" style={{ paddingLeft: depth * INDENT_PER_LEVEL_PX }}>
               <span className="size-3.5" aria-hidden />
-              <PageIcon className="h-4 w-4 text-tertiary" />
+              <PagesOutline className="h-4 w-4 text-tertiary" />
             </span>
             <span className="min-w-0 flex-1 truncate text-13 text-primary">{doc.name || t("zil_portal.untitled")}</span>
             <span className="text-11 text-tertiary">{shortDate(doc.updated_at, dateLocale(currentLocale))}</span>

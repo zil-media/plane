@@ -4,15 +4,15 @@
  * See the LICENSE file for details.
  */
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Dialog, Transition } from "@headlessui/react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Clapperboard, ExternalLink, MoveRight } from "lucide-react";
 import useSWR from "swr";
 // plane imports
+import { DueDateOutline, StateOutline } from "@makeplane/propel/icons";
+import { LabelPropertyIcon, StateGroupIcon } from "@plane/blocks/icons";
+import { Loader } from "@plane/blocks/skeleton";
 import { useTranslation } from "@plane/i18n";
-import { DueDatePropertyIcon, LabelPropertyIcon, StateGroupIcon, StatePropertyIcon } from "@plane/propel/icons";
 import { SitesPortalService } from "@plane/services";
-import { Loader } from "@plane/ui";
 import type { TZilPortalComment, TZilPortalDraft, TZilPortalMedia, TZilPortalPostDetail } from "@plane/types";
 import { getFileURL } from "@plane/utils";
 // local imports
@@ -154,185 +154,232 @@ export function PortalPostDetail({ projectId, postId, preview, onClose }: Props)
     (post?.media ?? []).filter((item) => item.kind !== "unavailable" && isVideo(item.type)).map((item) => item.id)
   );
 
+  // The modal used to be a Headless UI `Dialog` + `Transition`. Propel's `DialogContent` sizes can't
+  // express this geometry (whole screen on a phone, `h-[80%] w-3/5` on a computer), so, as upstream's
+  // own work item peek (components/issues/peek-overview/layout.tsx), it is hand-rolled: Escape and a
+  // press outside close it, Tab stays inside, and focus moves in on open and back on close.
+  const isOpen = !!postId;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const onDismiss = useEffectEvent(() => onClose());
+
+  useEffect(() => {
+    if (!isOpen) return;
+    // popups opened from inside the panel (menus, pickers, tooltips) are portalled outside it
+    const isInsideNestedPopup = (target: EventTarget | null) =>
+      target instanceof Element &&
+      !panelRef.current?.contains(target) &&
+      !!target.closest('[data-prevent-outside-click], [role="menu"], [role="listbox"], [role="dialog"]');
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (event.defaultPrevented || isInsideNestedPopup(event.target)) return;
+        onDismiss();
+        return;
+      }
+      const panel = panelRef.current;
+      if (event.key !== "Tab" || !panel || isInsideNestedPopup(document.activeElement)) return;
+      const focusable = panel.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), video[controls], [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const atBoundary = document.activeElement === panel || !panel.contains(document.activeElement);
+      if (event.shiftKey && (document.activeElement === first || atBoundary)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || atBoundary)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (panelRef.current?.contains(target) || isInsideNestedPopup(target)) return;
+      onDismiss();
+    };
+
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panelRef.current?.focus();
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleOutsideClick);
+      previouslyFocused?.focus();
+    };
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
   return (
-    <Transition.Root appear show={!!postId} as={Fragment}>
-      <Dialog as="div" onClose={onClose}>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-300"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-200"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 z-20 bg-backdrop transition-opacity" />
-        </Transition.Child>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-300"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-200"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <Dialog.Panel>
-            {/* the peek's modal size on a computer; the whole screen on a phone */}
-            <div className="fixed inset-0 z-20 bg-surface-1 transition-all duration-300 md:inset-auto md:top-1/2 md:left-1/2 md:h-[80%] md:w-3/5 md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg">
-              <div className="flex size-full flex-col overflow-hidden">
-                {/* header (PeekOverviewHeader) */}
-                <div className="w-full p-5">
-                  <div className="flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      aria-label={t("zil_portal.close")}
-                      className="text-tertiary hover:text-secondary"
-                    >
-                      <MoveRight className="size-4" />
-                    </button>
-                  </div>
-                </div>
-                {error ? (
-                  <p className="px-6 text-13 text-tertiary">{t("zil_portal.post_unavailable")}</p>
-                ) : post ? (
-                  <div className="size-full overflow-y-auto px-6">
-                    {/* title and copy (PeekOverviewIssueDetails) */}
-                    <div className="w-full space-y-2">
-                      <Dialog.Title as="h4" className="text-20 font-medium break-words">
-                        {post.name}
-                      </Dialog.Title>
-                      {post.media.length > 0 && (
-                        <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto py-2">
-                          {post.media.map((item) => (
-                            <div
-                              key={item.id}
-                              className="w-full flex-shrink-0 snap-center overflow-hidden rounded-md bg-layer-1"
-                            >
-                              <PostMediaItem
-                                item={item}
-                                markers={markersOf(
-                                  conversation?.comments,
-                                  drafted?.drafts,
-                                  item.id,
-                                  t("zil_portal.your_draft")
-                                )}
-                                activeMarker={focused}
-                                onPlayer={(element) => {
-                                  players.current[item.id] = element;
-                                }}
-                                onTime={track(item)}
-                                onMarker={(marker) => {
-                                  seek(item.id, marker.at, false);
-                                  setFocused(marker.id);
-                                }}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <PortalContent id={post.id} projectId={projectId} html={post.description_html} />
-                      {post.links.length > 0 && (
-                        <ul className="space-y-1">
-                          {post.links.map((link) => (
-                            <li key={link.url}>
-                              <a
-                                href={link.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-13 text-accent-primary hover:underline"
-                              >
-                                <ExternalLink className="size-3.5" />
-                                {link.title}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                    {/* properties (PeekOverviewIssueProperties) */}
-                    <div className="mt-6 w-full space-y-2">
-                      <div className="flex h-8 items-center gap-3">
-                        <div className="flex w-2/5 flex-shrink-0 items-center gap-1 text-13 text-tertiary sm:w-1/4">
-                          <StatePropertyIcon className="size-4 flex-shrink-0" />
-                          <span>{t("common.state")}</span>
-                        </div>
-                        <div className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-13">
-                          <StateGroupIcon
-                            stateGroup={post.status === "published" ? "completed" : "started"}
-                            color={post.status_color ?? undefined}
-                          />
-                          {t(`zil_portal.status.${post.status}`)}
-                        </div>
-                      </div>
-                      <div className="flex h-8 items-center gap-3">
-                        <div className="flex w-2/5 flex-shrink-0 items-center gap-1 text-13 text-tertiary sm:w-1/4">
-                          <DueDatePropertyIcon className="size-4 flex-shrink-0" />
-                          <span>{t("zil_portal.publish_date")}</span>
-                        </div>
-                        <div className="min-w-0 flex-1 text-13 first-letter:uppercase">
-                          {post.publish_date ? (
-                            `${dayLabel(post.publish_date, dateLocale(currentLocale))}${post.publish_time ? ` · ${post.publish_time}` : ""}`
-                          ) : (
-                            <span className="text-secondary">{t("zil_portal.to_define")}</span>
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-20 animate-fade-in bg-backdrop motion-reduce:animate-none" />
+      {/* the peek's modal size on a computer; the whole screen on a phone */}
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={post ? titleId : undefined}
+        tabIndex={-1}
+        className="fixed inset-0 z-20 animate-fade-in bg-surface-1 transition-all duration-300 outline-none motion-reduce:animate-none md:inset-auto md:top-1/2 md:left-1/2 md:h-[80%] md:w-3/5 md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg"
+      >
+        <div className="flex size-full flex-col overflow-hidden">
+          {/* header (PeekOverviewHeader) */}
+          <div className="w-full p-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t("zil_portal.close")}
+                className="text-tertiary hover:text-secondary"
+              >
+                <MoveRight className="size-4" />
+              </button>
+            </div>
+          </div>
+          {error ? (
+            <p className="px-6 text-13 text-tertiary">{t("zil_portal.post_unavailable")}</p>
+          ) : post ? (
+            <div className="size-full overflow-y-auto px-6">
+              {/* title and copy (PeekOverviewIssueDetails) */}
+              <div className="w-full space-y-2">
+                <h4 id={titleId} className="text-20 font-medium break-words">
+                  {post.name}
+                </h4>
+                {post.media.length > 0 && (
+                  <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto py-2">
+                    {post.media.map((item) => (
+                      <div
+                        key={item.id}
+                        className="w-full flex-shrink-0 snap-center overflow-hidden rounded-md bg-layer-1"
+                      >
+                        <PostMediaItem
+                          item={item}
+                          markers={markersOf(
+                            conversation?.comments,
+                            drafted?.drafts,
+                            item.id,
+                            t("zil_portal.your_draft")
                           )}
-                        </div>
+                          activeMarker={focused}
+                          onPlayer={(element) => {
+                            players.current[item.id] = element;
+                          }}
+                          onTime={track(item)}
+                          onMarker={(marker) => {
+                            seek(item.id, marker.at, false);
+                            setFocused(marker.id);
+                          }}
+                        />
                       </div>
-                      {post.labels.length > 0 && (
-                        <div className="flex min-h-8 items-start gap-3">
-                          <div className="flex h-8 w-2/5 flex-shrink-0 items-center gap-1 text-13 text-tertiary sm:w-1/4">
-                            <LabelPropertyIcon className="size-4 flex-shrink-0" />
-                            <span>{t("zil_portal.network_format")}</span>
-                          </div>
-                          <div className="flex min-w-0 flex-1 flex-wrap gap-1 py-1.5">
-                            {post.labels.map((label) => (
-                              <span
-                                key={label.name}
-                                className="inline-flex items-center gap-1 rounded-sm border border-subtle px-1.5 py-0.5 text-11 text-secondary"
-                              >
-                                <span className="size-1.5 rounded-full" style={{ backgroundColor: label.color }} />
-                                {label.name}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    {/* divider */}
-                    <div className="my-5 h-[1] w-full border-t border-subtle" />
-                    {/* comments (PeekOverviewIssueActivity) */}
-                    <div className="w-full pb-5">
-                      <PortalComments
-                        key={post.id}
-                        projectId={projectId}
-                        postId={post.id}
-                        preview={preview}
-                        playback={{ current, playable, seek, pause, focused }}
-                        review={post.review}
-                        onReview={(review) =>
-                          void mutatePost((now: TZilPortalPostDetail | undefined) => (now ? { ...now, review } : now), {
-                            revalidate: false,
-                          })
-                        }
-                      />
-                    </div>
+                    ))}
                   </div>
-                ) : (
-                  <Loader className="px-6">
-                    <Loader.Item height="30px" />
-                    <div className="mt-3 space-y-2">
-                      <Loader.Item height="20px" width="70%" />
-                      <Loader.Item height="20px" width="60%" />
-                      <Loader.Item height="20px" width="60%" />
-                    </div>
-                  </Loader>
+                )}
+                <PortalContent id={post.id} projectId={projectId} html={post.description_html} />
+                {post.links.length > 0 && (
+                  <ul className="space-y-1">
+                    {post.links.map((link) => (
+                      <li key={link.url}>
+                        <a
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-13 text-accent-primary hover:underline"
+                        >
+                          <ExternalLink className="size-3.5" />
+                          {link.title}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
+              {/* properties (PeekOverviewIssueProperties) */}
+              <div className="mt-6 w-full space-y-2">
+                <div className="flex h-8 items-center gap-3">
+                  <div className="flex w-2/5 flex-shrink-0 items-center gap-1 text-13 text-tertiary sm:w-1/4">
+                    <StateOutline className="size-4 flex-shrink-0" />
+                    <span>{t("common.state")}</span>
+                  </div>
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-13">
+                    <StateGroupIcon
+                      stateGroup={post.status === "published" ? "completed" : "started"}
+                      color={post.status_color ?? undefined}
+                    />
+                    {t(`zil_portal.status.${post.status}`)}
+                  </div>
+                </div>
+                <div className="flex h-8 items-center gap-3">
+                  <div className="flex w-2/5 flex-shrink-0 items-center gap-1 text-13 text-tertiary sm:w-1/4">
+                    <DueDateOutline className="size-4 flex-shrink-0" />
+                    <span>{t("zil_portal.publish_date")}</span>
+                  </div>
+                  <div className="min-w-0 flex-1 text-13 first-letter:uppercase">
+                    {post.publish_date ? (
+                      `${dayLabel(post.publish_date, dateLocale(currentLocale))}${post.publish_time ? ` · ${post.publish_time}` : ""}`
+                    ) : (
+                      <span className="text-secondary">{t("zil_portal.to_define")}</span>
+                    )}
+                  </div>
+                </div>
+                {post.labels.length > 0 && (
+                  <div className="flex min-h-8 items-start gap-3">
+                    <div className="flex h-8 w-2/5 flex-shrink-0 items-center gap-1 text-13 text-tertiary sm:w-1/4">
+                      <LabelPropertyIcon className="size-4 flex-shrink-0" />
+                      <span>{t("zil_portal.network_format")}</span>
+                    </div>
+                    <div className="flex min-w-0 flex-1 flex-wrap gap-1 py-1.5">
+                      {post.labels.map((label) => (
+                        <span
+                          key={label.name}
+                          className="inline-flex items-center gap-1 rounded-sm border border-subtle px-1.5 py-0.5 text-11 text-secondary"
+                        >
+                          <span className="size-1.5 rounded-full" style={{ backgroundColor: label.color }} />
+                          {label.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* divider */}
+              <div className="my-5 h-[1] w-full border-t border-subtle" />
+              {/* comments (PeekOverviewIssueActivity) */}
+              <div className="w-full pb-5">
+                <PortalComments
+                  key={post.id}
+                  projectId={projectId}
+                  postId={post.id}
+                  preview={preview}
+                  playback={{ current, playable, seek, pause, focused }}
+                  review={post.review}
+                  onReview={(review) =>
+                    void mutatePost((now: TZilPortalPostDetail | undefined) => (now ? { ...now, review } : now), {
+                      revalidate: false,
+                    })
+                  }
+                />
+              </div>
             </div>
-          </Dialog.Panel>
-        </Transition.Child>
-      </Dialog>
-    </Transition.Root>
+          ) : (
+            <Loader className="px-6">
+              <Loader.Item height="30px" />
+              <div className="mt-3 space-y-2">
+                <Loader.Item height="20px" width="70%" />
+                <Loader.Item height="20px" width="60%" />
+                <Loader.Item height="20px" width="60%" />
+              </div>
+            </Loader>
+          )}
+        </div>
+      </div>
+    </>
   );
 }

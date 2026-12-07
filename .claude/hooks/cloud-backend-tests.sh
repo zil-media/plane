@@ -49,20 +49,22 @@ fail() {
     # Redis (Valkey in CI): same protocol.
     redis-cli ping >/dev/null 2>&1 || redis-server --daemonize yes >/dev/null || exit 14
 
-    # Test requirements in their own venv; cached for the next session on the same machine.
-    if [ ! -x "${VENV}/bin/pytest" ] || ! cmp -s "${API}/requirements/base.txt" "${VENV}/.base.txt"; then
-        python3 -m venv "$VENV" || exit 15
-        # psycopg-c compiles from source and needs pg_config/libpq headers, which the cloud image
-        # lacks: its wheel build failed and every session ended without tests (2026-11-09).
-        # psycopg-binary (also in base.txt) ships the same C implementation prebuilt.
-        REQS=/tmp/plane-api-reqs
-        rm -rf "$REQS" && mkdir -p "$REQS" || exit 16
-        grep -viE '^psycopg-c([=<>~ ]|$)' "${API}/requirements/base.txt" > "${REQS}/base.txt"
-        cp "${API}/requirements/test.txt" "${REQS}/test.txt"
+    # Test dependencies in their own venv, from apps/api/uv.lock (upstream Plane v1.5 moved the API
+    # from requirements/*.txt to uv); cached for the next session on the same machine.
+    # The default groups (dev + test) carry psycopg-binary and ruff; psycopg-c, which needs
+    # pg_config/libpq headers the cloud image lacks (2026-11-09), is only in the production group.
+    if [ ! -x "${VENV}/bin/pytest" ] || ! cmp -s "${API}/uv.lock" "${VENV}/.uv.lock"; then
+        PY=$(command -v python3.12 || command -v python3)
+        rm -rf "$VENV" && "$PY" -m venv "$VENV" || exit 15
+        # The uv version pyproject.toml requires ([tool.uv] required-version).
+        UV_VERSION=$(sed -nE 's/^required-version = "==([0-9.]+)"/\1/p' "${API}/pyproject.toml")
         # Twice: a single flaky download must not cost the session its tests.
-        PIP=("${VENV}/bin/pip" install -q --retries 5 --timeout 60 -r "${REQS}/test.txt" ruff==0.9.7)
+        PIP=("${VENV}/bin/pip" install -q --retries 5 --timeout 60 "uv==${UV_VERSION}")
         "${PIP[@]}" || "${PIP[@]}" || exit 16
-        cp "${API}/requirements/base.txt" "${VENV}/.base.txt"
+        SYNC=(env UV_PROJECT_ENVIRONMENT="$VENV" UV_PYTHON="${VENV}/bin/python" UV_PYTHON_DOWNLOADS=never
+            "${VENV}/bin/uv" sync --project "$API" --locked --inexact)
+        "${SYNC[@]}" || "${SYNC[@]}" || exit 16
+        cp "${API}/uv.lock" "${VENV}/.uv.lock"
     fi
     mkdir -p "${API}/plane/static-assets/collected-static"
 
