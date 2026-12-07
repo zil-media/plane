@@ -443,7 +443,7 @@
     "client_intake": {
       "title": "Intake klienta",
       "toggle_title": "Włącz Intake klienta",
-      "toggle_description": "Pozwól każdemu, kto ma link, przesyłać nowe prośby bez konta Plane. Zgłoszenia trafiają bezpośrednio do Triage tego projektu.",
+      "toggle_description": "Pozwól każdemu, kto ma link, przesyłać nowe prośby bez konta Zil Ops. Zgłoszenia trafiają bezpośrednio do Triage tego projektu.",
       "note": "Prośby przesłane za pomocą powyższego linku trafiają do Triage tego projektu."
     },
     "errors": {

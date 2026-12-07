@@ -9,7 +9,7 @@ import { CircleHelp } from "lucide-react";
 import { Link, useLocation } from "react-router";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { EmptyStateDetailed } from "@plane/propel/empty-state";
+import { EmptyStateDetailed } from "@plane/blocks/empty-state";
 import type { TZilPortalBrand } from "@plane/types";
 // components
 import { UserAvatar } from "@/components/issues/navbar/user-avatar";

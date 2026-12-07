@@ -65,7 +65,7 @@ const DENY = [
   { re: /^apps\/api\/bin\//, why: "container entrypoints: they run migrations on every deploy" },
   { re: /^apps\/proxy\//, why: "the public proxy in front of every app" },
   { re: /(^|\/)package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$/, why: "dependencies: supply chain and build" },
-  { re: /^apps\/api\/requirements(\/|\.txt$)/, why: "Python dependencies: supply chain" },
+  { re: /^apps\/api\/(requirements(\/|\.txt$)|pyproject\.toml$|uv\.lock$)/, why: "Python dependencies: supply chain" },
   { re: /(^|\/)\.env[^/]*$/, why: "environment configuration" },
 ];
 

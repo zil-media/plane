@@ -6,7 +6,7 @@
 # .claude/hooks/cloud-backend-tests.sh when a cloud session starts. When that broke (psycopg-c could
 # not compile there) nobody noticed until a routine stopped mid-bug. This runs the same hook on a
 # bare Ubuntu 24.04 like the cloud image (Postgres, Redis, a compiler, no libpq headers) and then
-# runs real tests with the env it exported, so a requirements bump that breaks it fails here first.
+# runs real tests with the env it exported, so a dependency bump that breaks it fails here first.
 name: Cloud test env check
 
 on:
@@ -14,14 +14,16 @@ on:
     branches: [preview]
     paths:
       - ".claude/hooks/**"
-      - "apps/api/requirements/**"
+      - "apps/api/pyproject.toml"
+      - "apps/api/uv.lock"
       - "apps/api/.env.example"
       - ".github/workflows/cloud-hook-check.yml"
   pull_request:
     branches: [preview]
     paths:
       - ".claude/hooks/**"
-      - "apps/api/requirements/**"
+      - "apps/api/pyproject.toml"
+      - "apps/api/uv.lock"
       - "apps/api/.env.example"
       - ".github/workflows/cloud-hook-check.yml"
   schedule:

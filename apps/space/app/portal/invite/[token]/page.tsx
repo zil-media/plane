@@ -11,9 +11,9 @@ import { Link } from "react-router";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
+import { Button } from "@makeplane/propel/components/button";
+import { Input, InputGroup } from "@makeplane/propel/components/input";
 import { SitesPortalService } from "@plane/services";
-import { Input } from "@plane/ui";
 // components
 import { AuthBanner } from "@/components/account/auth-forms/auth-banner";
 import { LogoSpinner } from "@/components/common/logo-spinner";
@@ -107,29 +107,33 @@ const PortalInvitePage = observer(function PortalInvitePage() {
                   <label className="text-13 font-medium text-tertiary" htmlFor="password">
                     {t("password")}
                   </label>
-                  <Input
-                    id="password"
-                    type="password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="new-password"
-                    className="h-10 w-full"
-                    required
-                  />
+                  <InputGroup size="2xl">
+                    <Input
+                      id="password"
+                      type="password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      autoComplete="new-password"
+                      size="2xl"
+                      required
+                    />
+                  </InputGroup>
                 </div>
                 <div className="space-y-1">
                   <label className="text-13 font-medium text-tertiary" htmlFor="confirm">
                     {t("zil_portal.invite.repeat_password")}
                   </label>
-                  <Input
-                    id="confirm"
-                    type="password"
-                    value={confirm}
-                    onChange={(event) => setConfirm(event.target.value)}
-                    autoComplete="new-password"
-                    className="h-10 w-full"
-                    required
-                  />
+                  <InputGroup size="2xl">
+                    <Input
+                      id="confirm"
+                      type="password"
+                      value={confirm}
+                      onChange={(event) => setConfirm(event.target.value)}
+                      autoComplete="new-password"
+                      size="2xl"
+                      required
+                    />
+                  </InputGroup>
                 </div>
               </>
             )}
@@ -147,12 +151,11 @@ const PortalInvitePage = observer(function PortalInvitePage() {
             <Button
               type="submit"
               variant="primary"
-              size="xl"
-              className="w-full"
+              size="lg"
+              stretch="full"
               disabled={submitting || (invite.needs_password && (!password || !confirm))}
-            >
-              {submitting ? t("zil_portal.invite.submitting") : t("zil_portal.invite.submit")}
-            </Button>
+              label={submitting ? t("zil_portal.invite.submitting") : t("zil_portal.invite.submit")}
+            />
           </form>
         )}
       </div>

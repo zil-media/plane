@@ -9,10 +9,11 @@ import { Clock, Pencil, Play, Trash2 } from "lucide-react";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
+import { Button } from "@makeplane/propel/components/button";
+import { Checkbox } from "@makeplane/propel/components/checkbox";
 import { SitesPortalService } from "@plane/services";
 import type { TZilPortalComment, TZilPortalDraft, TZilPortalReview } from "@plane/types";
-import { AlertModalCore, Checkbox } from "@plane/ui";
+import { ConfirmDialog } from "@plane/blocks/dialog";
 import { cn } from "@plane/utils";
 // local imports
 import type { TPortalPlayback } from "./comments";
@@ -116,22 +117,22 @@ export function DraftRow({
             <div className="flex justify-end gap-2">
               <Button
                 variant="secondary"
-                size="sm"
+                size="xs"
+                stretch="auto"
                 onClick={() => {
                   setText(draft.text);
                   setEditing(false);
                 }}
-              >
-                {t("cancel")}
-              </Button>
+                label={t("cancel")}
+              />
               <Button
                 variant="primary"
-                size="sm"
+                size="xs"
+                stretch="auto"
                 disabled={!text.trim() || busy}
                 onClick={() => void run(() => onSave(text.trim()).then(() => setEditing(false)))}
-              >
-                {t("save")}
-              </Button>
+                label={t("save")}
+              />
             </div>
           </div>
         ) : (
@@ -274,26 +275,34 @@ export function PortalChanges({ projectId, postId, review, playback, onSent }: P
         />
         {moment && (
           <label className="flex cursor-pointer items-center gap-2 text-13 text-secondary">
-            <Checkbox checked={atMoment} onChange={(event) => setAtMoment(event.target.checked)} />
+            <Checkbox checked={atMoment} onCheckedChange={(checked) => setAtMoment(checked)} />
             {t("zil_portal.comment_at", { time: clock(moment.at), name: moment.name })}
           </label>
         )}
         {error && <p className="text-13 text-danger-primary">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
+          {/* propel's Button takes no className: the "adding" dim goes on a wrapper */}
+          <span className={cn("inline-flex", adding && "opacity-70")}>
+            <Button
+              variant="secondary"
+              size="sm"
+              stretch="auto"
+              onClick={add}
+              disabled={!text.trim() || adding}
+              label={t("zil_portal.add_change")}
+            />
+          </span>
           <Button
-            variant="secondary"
-            onClick={add}
-            disabled={!text.trim() || adding}
-            className={cn(adding && "opacity-70")}
-          >
-            {t("zil_portal.add_change")}
-          </Button>
-          <Button variant="primary" onClick={() => setConfirming(true)} disabled={drafts.length === 0 || sending}>
-            {t("zil_portal.send_changes", { count: drafts.length })}
-          </Button>
+            variant="primary"
+            size="sm"
+            stretch="auto"
+            onClick={() => setConfirming(true)}
+            disabled={drafts.length === 0 || sending}
+            label={t("zil_portal.send_changes", { count: drafts.length })}
+          />
         </div>
       </div>
-      <AlertModalCore
+      <ConfirmDialog
         isOpen={confirming}
         variant="primary"
         title={t("zil_portal.confirm_title", { count: drafts.length })}

@@ -8,10 +8,10 @@ import { useMemo, useState } from "react";
 import { format } from "date-fns";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { ChevronLeftIcon, ChevronRightIcon } from "@plane/propel/icons";
+import { ChevronLeftOutline, ChevronRightOutline } from "@makeplane/propel/icons";
 import type { ICalendarDate, ICalendarWeek, TZilPortalPost } from "@plane/types";
 import { EStartOfTheWeek } from "@plane/types";
-import { Row } from "@plane/ui";
+import { Row } from "@plane/blocks/layout";
 import { cn, generateCalendarData, getOrderedDays, renderFormattedPayloadDate } from "@plane/utils";
 // local imports
 import { dateLocale, dayLabel } from "../helpers";
@@ -89,7 +89,7 @@ export function PortalCalendar({ month, posts, loading, onMonthChange, onOpen, o
             className="grid place-items-center"
             onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
           >
-            <ChevronLeftIcon height={16} width={16} strokeWidth={2} />
+            <ChevronLeftOutline height={16} width={16} strokeWidth={2} />
           </button>
           <button
             type="button"
@@ -97,7 +97,7 @@ export function PortalCalendar({ month, posts, loading, onMonthChange, onOpen, o
             className="grid place-items-center"
             onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
           >
-            <ChevronRightIcon height={16} width={16} strokeWidth={2} />
+            <ChevronRightOutline height={16} width={16} strokeWidth={2} />
           </button>
           <span className="text-18 font-semibold first-letter:uppercase">{format(month, "MMMM yyyy", { locale })}</span>
         </div>
