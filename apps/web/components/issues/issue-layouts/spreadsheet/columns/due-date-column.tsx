@@ -55,7 +55,10 @@ export const SpreadsheetDueDateColumn = observer(function SpreadsheetDueDateColu
         icon={<DueDateOutline />}
         clearable
         // `.clickable` is what the table's keyboard navigation clicks on Enter / Space in a focused cell.
-        className={cn("clickable h-full min-w-0 flex-1", getIssueDueDateClassName(issue.target_date, stateDetails?.group))}
+        className={cn(
+          "clickable h-full min-w-0 flex-1",
+          getIssueDueDateClassName(issue.target_date, stateDetails?.group)
+        )}
         weekStartsOn={userProfile?.start_of_the_week}
         onClose={onClose}
         variant="table-cell"
