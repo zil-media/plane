@@ -175,9 +175,35 @@ Regla: el cliente nunca ve una lista larga de guiones juntos. Ve uno, decide, pa
 
 | Decisión del cliente | Publicación                                  | Equipo                                                    |
 | -------------------- | -------------------------------------------- | --------------------------------------------------------- |
-| Aprobar              | pasa de Guion al estado siguiente del flujo  | ve «Guion aprobado» y la variante de gancho elegida       |
+| Aprobar              | pasa de Guion a **Producción**               | ve «Guion aprobado» y la variante de gancho elegida       |
 | Pedir cambios        | sigue en Guion, ronda contada                | comentarios externos con la frase citada y las respuestas |
 | Descartar            | vuelve a Idea, con el motivo como comentario | aviso con el motivo                                       |
+
+**Producción** es un estado nuevo entre Guion y Diseño (se suma a `CONTENT_STATES` y al backfill de
+`zil_seed_brand_content`). En un workspace que eligió los estados de sus clientes con un proyecto
+modelo, aprobar lleva al estado que sigue a Guion en ese modelo, y si el modelo no tiene Guion la
+revisión de guiones no se ofrece hasta que el admin lo agregue.
+
+### 4.5 Del guion al video y al calendario: una sola publicación
+
+El guion no es un documento aparte: es la primera etapa de la publicación que después lleva el
+video y sale en el calendario del cliente. Nada se vuelve a cargar.
+
+1. **Calendario**: al crear el lote (en Ops o importado), la fecha sugerida de la ficha queda como
+   fecha de publicación (`target_date`); sin fecha, la publicación espera «A definir» como hoy. El
+   cliente ve la publicación en su calendario desde que le mandan el guion, en estado «Para
+   revisar» y con el ícono de guion en la tarjeta.
+2. **Video**: el equipo pega el link de Drive o sube el video en esa misma publicación, como hoy.
+   Al publicarla de nuevo al cliente, la revisión del video arranca con sus propias rondas y días
+   (`ZilPostReview`); las rondas del guion no se descuentan de las del video.
+3. **Detalle en el portal**: la publicación muestra dos pestañas, **Video** y **Guion aprobado**,
+   para que el cliente compare lo que aprobó con lo que se grabó. Mientras no hay video, abre en el
+   guion.
+4. **En Ops**: la tarjeta del calendario del equipo muestra en qué punto está (guion en revisión,
+   guion aprobado, video en revisión) y el comentario del cliente sobre una frase o sobre un segundo
+   llega al mismo hilo de la publicación.
+5. **Estados para el cliente**: «Para revisar» sirve para guion y para video; la tarjeta dice cuál
+   de los dos espera su opinión.
 
 ## 5. Modelo de datos (borrador)
 
@@ -205,6 +231,6 @@ Regla: el cliente nunca ve una lista larga de guiones juntos. Ve uno, decide, pa
 ## 7. Decisiones abiertas
 
 1. ~~Dónde escribe el equipo~~: resuelto, los dos (4.1).
-2. **Al aprobar**: a qué estado pasa la publicación (¿Diseño? ¿uno nuevo «Producción»?).
+2. ~~Al aprobar~~: resuelto, pasa a Producción y sigue en la misma publicación hasta el video (4.4, 4.5).
 3. **Descartar**: ¿el cliente puede descartar una idea o solo aprobar / pedir cambios?
 4. **Producción**: ¿oculta por defecto (propuesta) o visible?
