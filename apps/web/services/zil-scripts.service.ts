@@ -1,0 +1,135 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import { API_BASE_URL } from "@plane/constants";
+// services
+import { APIService } from "@/services/api.service";
+
+/** One timed part of a script: what is said, what reads on screen, what is shown. */
+export type TZilScriptPart = {
+  id: string;
+  label: string;
+  time: string;
+  voice: string;
+  screen: string;
+  visual: string;
+};
+
+export type TZilScriptBox = "copy" | "references" | "production";
+
+/** The details box: what the client reads as chips, plus the post's publish date. */
+export type TZilScriptDetails = {
+  format: string;
+  network: string;
+  duration: string;
+  kind: "paid" | "organic" | "";
+  speaker: string;
+};
+
+export type TZilScriptReviewStatus = "draft" | "review" | "approved" | "changes" | "discarded";
+
+/** A script as the team writes it: the post it lives on and its boxes. */
+export type TZilScript = {
+  id: string;
+  /** the post (work item) the script is the first stage of */
+  issue_id: string;
+  code: string;
+  title: string;
+  details: TZilScriptDetails;
+  publish_date: string | null;
+  objective: string;
+  parts: TZilScriptPart[];
+  questions: { id: string; text: string }[];
+  boxes: Record<TZilScriptBox, { text: string; client_visible: boolean }>;
+  status: TZilScriptReviewStatus;
+  /** client comments not answered yet */
+  open_comments: number;
+};
+
+export type TZilScriptBatch = {
+  id: string;
+  title: string;
+  created_at: string;
+  scripts: TZilScript[];
+};
+
+export type TZilScriptStructure = "short" | "ad" | "product";
+
+/**
+ * The scripts of a brand (the "Guiones" tab): batches written directly in Ops, one post per script.
+ */
+export class ZilScriptsService extends APIService {
+  constructor() {
+    super(API_BASE_URL);
+  }
+
+  private base(workspaceSlug: string, projectId: string) {
+    return `/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-scripts`;
+  }
+
+  async batches(workspaceSlug: string, projectId: string): Promise<{ batches: TZilScriptBatch[] }> {
+    return this.get(`${this.base(workspaceSlug, projectId)}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async createBatch(
+    workspaceSlug: string,
+    projectId: string,
+    data: { title: string; count: number; structure: TZilScriptStructure }
+  ): Promise<TZilScriptBatch> {
+    return this.post(`${this.base(workspaceSlug, projectId)}/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async addScript(workspaceSlug: string, projectId: string, batchId: string): Promise<TZilScript> {
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/`, {})
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async updateScript(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    script: TZilScript
+  ): Promise<TZilScript> {
+    return this.put(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${script.id}/`, script)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async deleteScript(workspaceSlug: string, projectId: string, batchId: string, scriptId: string): Promise<void> {
+    return this.delete(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/`)
+      .then(() => undefined)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Send the ready scripts of a batch to the brand's clients (one email). */
+  async sendBatch(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    scriptIds: string[]
+  ): Promise<TZilScriptBatch> {
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/send/`, { scripts: scriptIds })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+}

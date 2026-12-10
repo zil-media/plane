@@ -20,7 +20,7 @@ import {
   WorkItemsOutline,
 } from "@makeplane/propel/icons";
 import type { EUserProjectRoles } from "@plane/types";
-import { Store } from "lucide-react";
+import { FileText, Store } from "lucide-react";
 // plane ui
 // components
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
@@ -143,6 +143,17 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         sortOrder: 6,
       },
       {
+        i18n_key: "sidebar.scripts",
+        key: "scripts",
+        name: "Scripts",
+        href: `/${slug}/projects/${id}/scripts`,
+        icon: FileText,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        // a Zil brand's scripts, reviewed by its clients in the portal
+        shouldRender: isBrandProject,
+        sortOrder: 7,
+      },
+      {
         i18n_key: "sidebar.brand",
         key: "brand",
         name: "Brand",
@@ -151,7 +162,7 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
         // only a Zil brand's project has a brand sheet
         shouldRender: isBrandProject,
-        sortOrder: 7,
+        sortOrder: 8,
       },
     ],
     [project, isBrandProject]

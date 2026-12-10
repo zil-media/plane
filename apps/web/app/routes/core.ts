@@ -236,6 +236,13 @@ export const coreRoutes: RouteConfigEntry[] = [
               "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/brand/page.tsx"
             ),
           ]),
+          // Zil scripts ("Guiones" tab of a brand's project, written straight in Ops)
+          layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/script-batches/layout.tsx", [
+            route(
+              ":workspaceSlug/projects/:projectId/scripts",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/script-batches/page.tsx"
+            ),
+          ]),
           // Intake list
           layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/intake/layout.tsx", [
             route(

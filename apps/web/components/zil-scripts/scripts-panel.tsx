@@ -1,0 +1,444 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  ExternalLink,
+  FileText,
+  MessageSquare,
+  Plus,
+  Send,
+} from "lucide-react";
+import useSWR from "swr";
+// plane imports
+import { useTranslation } from "@plane/i18n";
+import { Button } from "@plane/propel/button";
+import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { AlertModalCore, Loader } from "@plane/ui";
+import { cn } from "@plane/utils";
+// hooks
+import { useZilProjectPortal } from "@/hooks/use-zil-brands";
+// services
+import { ZilScriptsService } from "@/services/zil-scripts.service";
+import type { TZilScript, TZilScriptBatch, TZilScriptReviewStatus } from "@/services/zil-scripts.service";
+// local imports
+import { ZilNewBatchModal } from "./new-batch-modal";
+import { ZilScriptEditor, missingOf } from "./script-editor";
+
+const service = new ZilScriptsService();
+
+const STATUS_TONE: Record<TZilScriptReviewStatus, string> = {
+  draft: "text-tertiary",
+  review: "bg-accent-subtle text-accent-primary",
+  approved: "bg-success-subtle text-success-primary",
+  changes: "bg-warning-subtle text-warning-primary",
+  discarded: "bg-layer-3 text-secondary",
+};
+
+/** Waits for typing to stop before saving (and saves right away when leaving the script). */
+function useAutosave(save: (script: TZilScript) => Promise<void>) {
+  const timer = useRef<number | null>(null);
+  const pending = useRef<TZilScript | null>(null);
+  const [state, setState] = useState<"saved" | "saving">("saved");
+  const flush = useCallback(async () => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+    const script = pending.current;
+    pending.current = null;
+    if (!script) return;
+    setState("saving");
+    try {
+      await save(script);
+    } finally {
+      setState("saved");
+    }
+  }, [save]);
+  const queue = useCallback(
+    (script: TZilScript) => {
+      pending.current = script;
+      setState("saving");
+      if (timer.current) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flush(), 800);
+    },
+    [flush]
+  );
+  useEffect(() => () => void flush(), [flush]);
+  return { state, queue, flush };
+}
+
+type Props = {
+  workspaceSlug: string;
+  projectId: string;
+};
+
+/**
+ * The "Guiones" tab of a brand: its batches on the left, the script being written in the middle,
+ * and on top how many are ready, "Ver como el cliente" and "Enviar al cliente". Every script is a
+ * post of the calendar; the client reviews them one at a time in the portal.
+ */
+export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
+  const { t } = useTranslation();
+  const key = `ZIL_SCRIPTS_${projectId}`;
+  const { data, error, mutate } = useSWR(key, () => service.batches(workspaceSlug, projectId));
+  const { portal } = useZilProjectPortal(workspaceSlug, projectId);
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const [scriptId, setScriptId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [confirmingSend, setConfirmingSend] = useState(false);
+  const [sending, setSending] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  const batches = data?.batches ?? [];
+  const batch: TZilScriptBatch | undefined = batches.find((item) => item.id === batchId) ?? batches[0];
+  const scripts = batch?.scripts ?? [];
+  const index = Math.max(
+    0,
+    scripts.findIndex((item) => item.id === scriptId)
+  );
+  const script: TZilScript | undefined = scripts[index];
+  const ready = scripts.filter((item) => item.status === "draft" && missingOf(item).length === 0);
+  const readyTotal = scripts.filter((item) => missingOf(item).length === 0).length;
+
+  const replace = useCallback(
+    (next: TZilScript) =>
+      mutate(
+        (now) =>
+          now && {
+            batches: now.batches.map((item) =>
+              item.id === next.id || !item.scripts.some((s) => s.id === next.id)
+                ? item
+                : { ...item, scripts: item.scripts.map((s) => (s.id === next.id ? next : s)) }
+            ),
+          },
+        { revalidate: false }
+      ),
+    [mutate]
+  );
+  const {
+    state: saveState,
+    queue,
+    flush,
+  } = useAutosave(
+    useCallback(
+      async (next: TZilScript) => {
+        if (!batch) return;
+        try {
+          await service.updateScript(workspaceSlug, projectId, batch.id, next);
+        } catch {
+          setToast({ type: TOAST_TYPE.ERROR, title: t("zil_scripts.load_error") });
+        }
+      },
+      [batch, workspaceSlug, projectId, t]
+    )
+  );
+
+  const go = (at: number) => {
+    void flush();
+    const next = scripts[Math.min(Math.max(at, 0), scripts.length - 1)];
+    if (next) setScriptId(next.id);
+    scroller.current?.scrollTo({ top: 0 });
+  };
+  // ⌘ / Ctrl + Enter: the next script
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        go(index + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const addScript = async () => {
+    if (!batch) return;
+    const added = await service.addScript(workspaceSlug, projectId, batch.id);
+    await mutate(
+      (now) =>
+        now && {
+          batches: now.batches.map((item) =>
+            item.id === batch.id ? { ...item, scripts: [...item.scripts, added] } : item
+          ),
+        },
+      { revalidate: false }
+    );
+    setScriptId(added.id);
+  };
+  const send = async () => {
+    if (!batch) return;
+    setSending(true);
+    try {
+      await flush();
+      const sent = await service.sendBatch(
+        workspaceSlug,
+        projectId,
+        batch.id,
+        ready.map((item) => item.id)
+      );
+      await mutate((now) => now && { batches: now.batches.map((item) => (item.id === sent.id ? sent : item)) }, {
+        revalidate: false,
+      });
+      setConfirmingSend(false);
+      setToast({ type: TOAST_TYPE.SUCCESS, title: t("zil_scripts.sent") });
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: t("zil_scripts.load_error") });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const previewUrl = useMemo(() => {
+    if (!portal?.url || !batch) return null;
+    const url = new URL(portal.url);
+    url.searchParams.set("scripts", batch.id);
+    return url.toString();
+  }, [portal?.url, batch]);
+
+  const newBatch = (
+    <ZilNewBatchModal
+      isOpen={creating}
+      onClose={() => setCreating(false)}
+      onCreate={async (input) => {
+        const created = await service.createBatch(workspaceSlug, projectId, input);
+        await mutate((now) => ({ batches: [created, ...(now?.batches ?? [])] }), { revalidate: false });
+        setBatchId(created.id);
+        setScriptId(created.scripts[0]?.id ?? null);
+      }}
+    />
+  );
+
+  if (error) return <p className="p-6 text-13 text-tertiary">{t("zil_scripts.load_error")}</p>;
+  if (!data)
+    return (
+      <Loader className="space-y-3 p-6">
+        <Loader.Item height="40px" />
+        <Loader.Item height="200px" />
+      </Loader>
+    );
+
+  if (!batch)
+    return (
+      <div className="grid h-full place-items-center p-6">
+        <div className="flex max-w-md flex-col items-center gap-3 text-center">
+          <FileText className="size-8 text-tertiary" aria-hidden="true" />
+          <h2 className="text-18 font-medium text-primary">{t("zil_scripts.empty_title")}</h2>
+          <p className="text-13 text-secondary">{t("zil_scripts.empty_text")}</p>
+          <Button
+            variant="primary"
+            size="lg"
+            prependIcon={<Plus className="size-3.5" />}
+            onClick={() => setCreating(true)}
+          >
+            {t("zil_scripts.new_batch")}
+          </Button>
+        </div>
+        {newBatch}
+      </div>
+    );
+
+  const missing = script ? missingOf(script) : [];
+  return (
+    <div className="flex h-full w-full overflow-hidden">
+      {/* batches and their scripts */}
+      <aside className="flex w-72 flex-shrink-0 flex-col border-r border-subtle">
+        <div className="flex items-center justify-between px-4 pt-4 pb-2">
+          <span className="text-12 font-medium text-tertiary">{t("zil_scripts.batches")}</span>
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-12 text-secondary hover:bg-layer-1"
+          >
+            <Plus className="size-3" />
+            {t("zil_scripts.new_batch")}
+          </button>
+        </div>
+        <div className="space-y-0.5 px-2 pb-2">
+          {batches.map((item) => {
+            const done = item.scripts.filter((s) => missingOf(s).length === 0).length;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  void flush();
+                  setBatchId(item.id);
+                  setScriptId(item.scripts[0]?.id ?? null);
+                }}
+                className={cn(
+                  "w-full rounded-md px-2 py-1.5 text-left",
+                  item.id === batch.id ? "bg-layer-1" : "hover:bg-layer-1"
+                )}
+              >
+                <p className="truncate text-13 font-medium text-primary">{item.title}</p>
+                <p className="text-11 text-tertiary">
+                  {t("zil_scripts.ready_count", { ready: done, total: item.scripts.length })}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex-1 overflow-y-auto border-t border-subtle py-2">
+          {scripts.map((item, at) => {
+            const isReady = missingOf(item).length === 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => go(at)}
+                className={cn(
+                  "flex w-full items-center gap-2 px-4 py-1.5 text-left",
+                  item.id === script?.id ? "bg-layer-1" : "hover:bg-layer-1"
+                )}
+              >
+                <span className="w-8 flex-shrink-0 text-11 text-tertiary">{item.code}</span>
+                <span
+                  className={cn("min-w-0 flex-1 truncate text-13", item.title ? "text-primary" : "text-placeholder")}
+                >
+                  {item.title || t("zil_scripts.untitled")}
+                </span>
+                {item.open_comments > 0 && (
+                  <span className="flex items-center gap-0.5 text-11 text-warning-primary">
+                    <MessageSquare className="size-3" />
+                    {item.open_comments}
+                  </span>
+                )}
+                {item.status !== "draft" ? (
+                  <span className={cn("rounded-sm px-1 py-0.5 text-10 font-medium", STATUS_TONE[item.status])}>
+                    {t(`zil_scripts.status.${item.status}`)}
+                  </span>
+                ) : isReady ? (
+                  <Check className="size-3.5 flex-shrink-0 text-success-primary" aria-label={t("zil_scripts.ready")} />
+                ) : (
+                  <span className="size-1.5 flex-shrink-0 rounded-full bg-layer-3" aria-hidden="true" />
+                )}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => void addScript()}
+            className="mt-1 flex w-full items-center gap-1 px-4 py-1.5 text-13 text-secondary hover:bg-layer-1"
+          >
+            <Plus className="size-3.5" />
+            {t("zil_scripts.add_script")}
+          </button>
+        </div>
+      </aside>
+
+      {/* the batch on top, the script below */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex flex-shrink-0 items-center gap-4 border-b border-subtle px-6 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-14 font-medium text-primary">{batch.title}</p>
+            <div className="mt-1 flex items-center gap-2">
+              <div className="h-1 w-40 overflow-hidden rounded-full bg-layer-3">
+                <div
+                  className="h-full rounded-full bg-success-primary transition-all"
+                  style={{ width: `${scripts.length ? (readyTotal / scripts.length) * 100 : 0}%` }}
+                />
+              </div>
+              <span className="text-12 text-tertiary">
+                {t("zil_scripts.ready_count", { ready: readyTotal, total: scripts.length })}
+              </span>
+            </div>
+          </div>
+          <span className="text-12 text-placeholder">
+            {saveState === "saving" ? t("zil_scripts.saving") : t("zil_scripts.saved")}
+          </span>
+          {previewUrl && (
+            <a
+              href={previewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 text-13 text-secondary hover:text-primary"
+            >
+              <ExternalLink className="size-3.5" />
+              {t("zil_scripts.client_preview")}
+            </a>
+          )}
+          <Button
+            variant="primary"
+            size="lg"
+            prependIcon={<Send className="size-3.5" />}
+            disabled={ready.length === 0}
+            onClick={() => setConfirmingSend(true)}
+          >
+            {ready.length > 0 ? t("zil_scripts.send_count", { count: ready.length }) : t("zil_scripts.send")}
+          </Button>
+        </div>
+
+        {script && (
+          <>
+            <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-3xl px-8 pt-6">
+                {missing.length > 0 ? (
+                  <p className="flex items-center gap-2 rounded-md bg-layer-1 px-3 py-2 text-13 text-secondary">
+                    <CircleAlert className="size-4 flex-shrink-0 text-warning-primary" aria-hidden="true" />
+                    {missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · ")}
+                  </p>
+                ) : (
+                  <p className="flex items-center gap-2 rounded-md bg-success-subtle px-3 py-2 text-13 text-success-primary">
+                    <Check className="size-4 flex-shrink-0" aria-hidden="true" />
+                    {script.status === "draft" ? t("zil_scripts.ready") : t(`zil_scripts.status.${script.status}`)}
+                  </p>
+                )}
+              </div>
+              <ZilScriptEditor
+                key={script.id}
+                script={script}
+                onChange={(next) => {
+                  void replace(next);
+                  queue(next);
+                }}
+              />
+            </div>
+            <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle px-6 py-2.5">
+              <Button
+                variant="ghost"
+                size="lg"
+                prependIcon={<ChevronLeft className="size-3.5" />}
+                disabled={index === 0}
+                onClick={() => go(index - 1)}
+              >
+                {t("zil_scripts.previous_script")}
+              </Button>
+              <span className="text-12 text-placeholder">{t("zil_scripts.shortcut_next")}</span>
+              <Button
+                variant="secondary"
+                size="lg"
+                appendIcon={<ChevronRight className="size-3.5" />}
+                disabled={index >= scripts.length - 1}
+                onClick={() => go(index + 1)}
+              >
+                {t("zil_scripts.next_script")}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {newBatch}
+      <AlertModalCore
+        isOpen={confirmingSend}
+        variant="primary"
+        title={t("zil_scripts.send_confirm_title")}
+        content={t("zil_scripts.send_confirm_text")}
+        primaryButtonText={{
+          default: t("zil_scripts.send_count", { count: ready.length }),
+          loading: t("zil_scripts.saving"),
+        }}
+        secondaryButtonText={t("cancel")}
+        isSubmitting={sending}
+        handleClose={() => !sending && setConfirmingSend(false)}
+        handleSubmit={() => void send()}
+      />
+    </div>
+  );
+}
