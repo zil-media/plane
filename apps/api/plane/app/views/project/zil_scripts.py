@@ -13,6 +13,8 @@ from plane.utils.zil_scripts import (
     ScriptError,
     add_script,
     create_batch,
+    history,
+    restore_version,
     send_scripts,
     team_batch,
     team_script,
@@ -86,7 +88,7 @@ class ZilScriptDetailEndpoint(BaseAPIView):
             ZilScript.objects.filter(
                 project_id=project_id, batch_id=batch_id, pk=script_id, issue__deleted_at__isnull=True
             )
-            .select_related("issue", "batch")
+            .select_related("issue", "batch", "project__workspace")
             .first()
         )
 
@@ -134,3 +136,40 @@ class ZilScriptBatchSendEndpoint(BaseAPIView):
         except ScriptError as exc:
             return _bad(exc)
         return Response(team_batch(batch))
+
+
+class ZilScriptVersionsEndpoint(BaseAPIView):
+    """GET → the script's history, newest first: the copies sent to the client (v1, v2…, with what the
+    client asked for) and the team's stretches of work, each with its author and text.
+    POST {version} → put that copy back as the text being edited (the current one stays in the history)."""
+
+    def _script(self, project_id, batch_id, script_id):
+        return (
+            ZilScript.objects.filter(
+                project_id=project_id, batch_id=batch_id, pk=script_id, issue__deleted_at__isnull=True
+            )
+            .select_related("issue", "batch", "project__workspace")
+            .first()
+        )
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, batch_id, script_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        script = self._script(project_id, batch_id, script_id)
+        if script is None:
+            return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"versions": history(script)})
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, batch_id, script_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        script = self._script(project_id, batch_id, script_id)
+        if script is None:
+            return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            restore_version(script, request.data.get("version"), request.user)
+        except ScriptError as exc:
+            return _bad(exc)
+        return Response(team_script(script))

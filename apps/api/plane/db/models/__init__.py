@@ -111,4 +111,5 @@ from .zil_brand import (
     ZilScript,
     ZilScriptBatch,
     ZilScriptVerdict,
+    ZilScriptVersion,
 )

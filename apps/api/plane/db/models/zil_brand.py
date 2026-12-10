@@ -461,3 +461,37 @@ class ZilScriptVerdict(BaseModel):
 
     def __str__(self):
         return f"{self.actor_id} on {self.script_id}: {self.decision or '-'}"
+
+
+class ZilScriptVersion(BaseModel):
+    """A copy of a script in its history, like a doc's version history.
+
+    "sent": the copy the client got (v1, v2… in `number`); the portal shows the latest one, never the
+    text the team is still editing, and keeps what the client asked for on it (`feedback`).
+    "edit": the team's own saves, one row per person and stretch of work (a person's saves within
+    `EDIT_STRETCH` minutes of their last one update the same row), so any earlier text can be restored.
+    """
+
+    SENT = "sent"
+    EDIT = "edit"
+    EDIT_STRETCH = 10
+
+    script = models.ForeignKey(ZilScript, on_delete=models.CASCADE, related_name="versions")
+    kind = models.CharField(max_length=8, default=EDIT)
+    number = models.PositiveIntegerField(null=True, blank=True)
+    content = models.JSONField(default=dict)
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="zil_script_versions"
+    )
+    # what the client asked for on a sent copy: [{part_id, quote, text}] and {question text: answer}
+    feedback = models.JSONField(default=dict)
+
+    class Meta:
+        verbose_name = "Zil Script Version"
+        verbose_name_plural = "Zil Script Versions"
+        db_table = "zil_script_versions"
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["script", "kind"], name="zil_script_version_kind_idx")]
+
+    def __str__(self):
+        return f"{self.script_id} {self.kind} {self.number or ''}"

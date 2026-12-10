@@ -720,7 +720,14 @@
       "previous_script": "Guion anterior",
       "next_script": "Guion siguiente",
       "discard_need_reason": "Escribí por qué no va para poder descartarlo.",
-      "version": "Versión {version}"
+      "version": "Versión {version}",
+      "asked_title": "Lo que pediste en la v{version}",
+      "changed": "Cambió",
+      "new_part": "Nuevo",
+      "see_before": "Ver cómo estaba",
+      "hide_before": "Ocultar cómo estaba",
+      "before": "Antes:",
+      "no_more_changes": "Ya no podés pedir cambios en este guion: aprobalo o descartalo."
     }
   },
   "zil_scripts": {
@@ -808,6 +815,25 @@
     "portal_off": "Activá el portal del cliente en la pestaña Marca para poder enviarle guiones.",
     "see_comments": "{count, plural, one{Ver el comentario del cliente} other{Ver los # comentarios del cliente}}",
     "changes_hint": "El cliente pidió cambios. Corregí el guion y volvé a enviarlo: le llega como versión nueva.",
-    "version_short": "v{version}"
+    "version_short": "v{version}",
+    "history": {
+      "open": "Historial",
+      "title": "Historial de versiones",
+      "client_said": "Lo que pidió el cliente en la v{version}",
+      "sent_title": "v{version} · enviada",
+      "edit_title": "Cambios de {author}",
+      "sent_item": "v{version} · enviada al cliente",
+      "restore": "Restaurar esta versión",
+      "restore_title": "¿Restaurar esta versión?",
+      "restore_text": "Pasa a ser el texto del guion. El texto de ahora queda guardado en el historial, y el cliente no ve nada hasta que lo envíes.",
+      "restored": "Restauramos la versión. Revisala y enviala cuando esté lista.",
+      "back": "Volver al guion",
+      "empty": "Todavía no hay versiones guardadas.",
+      "show_changes": "Mostrar cambios",
+      "changed": "Cambió en esta versión",
+      "new_part": "Nuevo en esta versión"
+    },
+    "unsent_hint": "Cambiaste el guion desde la v{version} que tiene el cliente. «Enviar» le manda la v{next}.",
+    "unsent": "Sin enviar"
   }
 }

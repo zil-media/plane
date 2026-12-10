@@ -49,16 +49,21 @@ function Marked({ text, quotes }: { text: string; quotes: string[] }) {
 }
 
 /** One timed part: its name and time, what is said (big), the on-screen text and what is shown. */
+type TPartChange = { new?: boolean; voice?: string; screen?: string; visual?: string };
+
 function ScriptPart({
   part,
   comments,
   editable,
+  change,
   onComment,
   onRemoveComment,
 }: {
   part: TZilPortalScriptPart;
   comments: TZilPortalScriptComment[];
   editable: boolean;
+  /** what changed in this part since the copy before (v2 and later) */
+  change?: TPartChange;
   onComment: (comment: Omit<TZilPortalScriptComment, "id">) => void;
   onRemoveComment: (id: string) => void;
 }) {
@@ -66,6 +71,7 @@ function ScriptPart({
   const body = useRef<HTMLDivElement>(null);
   const [quote, setQuote] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [showBefore, setShowBefore] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   // the comment box (right under the selection) takes the focus without scrolling the panel
   useEffect(() => {
@@ -91,11 +97,44 @@ function ScriptPart({
 
   const quotes = comments.map((comment) => comment.quote);
   return (
-    <div className="border-l-2 border-strong py-0.5 pl-4">
-      <p className="text-12 text-tertiary">
-        {part.label}
-        {part.time && ` · ${part.time}`}
+    <div
+      className={cn(
+        "border-l-2 py-0.5 pl-4",
+        change ? "rounded-r-md border-accent-strong bg-accent-subtle/40 py-1 pr-3" : "border-strong"
+      )}
+    >
+      <p className="flex flex-wrap items-center gap-2 text-12 text-tertiary">
+        <span>
+          {part.label}
+          {part.time && ` · ${part.time}`}
+        </span>
+        {change && (
+          <span className="rounded-sm bg-accent-subtle px-1.5 py-0.5 text-11 font-medium text-accent-primary">
+            {change.new ? t("zil_portal.scripts.new_part") : t("zil_portal.scripts.changed")}
+          </span>
+        )}
+        {change && !change.new && (
+          <button
+            type="button"
+            onClick={() => setShowBefore((open) => !open)}
+            className="text-11 text-accent-primary hover:underline"
+          >
+            {showBefore ? t("zil_portal.scripts.hide_before") : t("zil_portal.scripts.see_before")}
+          </button>
+        )}
       </p>
+      {change && !change.new && showBefore && (
+        <div className="mt-1 space-y-1 rounded-md bg-layer-1 px-3 py-2 text-13 text-tertiary">
+          <p className="text-11 font-medium">{t("zil_portal.scripts.before")}</p>
+          {(["voice", "screen", "visual"] as const).map((field) =>
+            change[field] !== undefined ? (
+              <p key={field} className="whitespace-pre-wrap">
+                {change[field] || "—"}
+              </p>
+            ) : null
+          )}
+        </div>
+      )}
       <div
         ref={body}
         role="group"
@@ -178,8 +217,10 @@ function ScriptPart({
 type Props = {
   script: TZilPortalScript;
   verdict: TZilPortalScriptVerdict;
-  /** false once the review was sent or the window closed */
+  /** false once the review was sent (or a team member is previewing) */
   editable: boolean;
+  /** false when the script's window for changes closed: the client can't comment on passages */
+  commentable?: boolean;
   onChange: (verdict: TZilPortalScriptVerdict) => void;
 };
 
@@ -188,7 +229,7 @@ type Props = {
  * and the goal; the script part by part; what the team needs confirmed; and folded under it the
  * copy, the references and, last, how it will be shot.
  */
-export function PortalScriptSheet({ script, verdict, editable, onChange }: Props) {
+export function PortalScriptSheet({ script, verdict, editable, commentable = true, onChange }: Props) {
   const { t } = useTranslation();
   const comment = (value: Omit<TZilPortalScriptComment, "id">) =>
     onChange({ ...verdict, comments: [...verdict.comments, { ...value, id: crypto.randomUUID() }] });
@@ -229,6 +270,28 @@ export function PortalScriptSheet({ script, verdict, editable, onChange }: Props
         )}
       </header>
 
+      {/* on a new version: what the client asked for on the one before */}
+      {script.previous_feedback && (
+        <section className="space-y-2 rounded-md border border-subtle bg-layer-1 p-4">
+          <h5 className="text-13 font-medium text-primary">
+            {t("zil_portal.scripts.asked_title", { version: script.previous_feedback.version })}
+          </h5>
+          {script.previous_feedback.comments?.map((item) => (
+            <p key={`${item.part_id}-${item.quote}-${item.text}`} className="text-13 text-secondary">
+              <span className="font-medium text-primary">«{item.quote}»</span> {item.text}
+            </p>
+          ))}
+          {script.previous_feedback.answers?.map((item) => (
+            <p key={item.question} className="text-13 text-secondary">
+              <span className="font-medium text-primary">{item.question}</span> {item.answer}
+            </p>
+          ))}
+          {script.previous_feedback.reason && (
+            <p className="text-13 text-secondary">{script.previous_feedback.reason}</p>
+          )}
+        </section>
+      )}
+
       {/* the script */}
       <div className="space-y-5">
         {script.parts.map((part) => (
@@ -236,7 +299,8 @@ export function PortalScriptSheet({ script, verdict, editable, onChange }: Props
             key={part.id}
             part={part}
             comments={verdict.comments.filter((item) => item.part_id === part.id)}
-            editable={editable}
+            editable={editable && commentable}
+            change={script.changes?.[part.id]}
             onComment={comment}
             onRemoveComment={removeComment}
           />
@@ -248,7 +312,7 @@ export function PortalScriptSheet({ script, verdict, editable, onChange }: Props
             dangerouslySetInnerHTML={{ __html: script.body_html }}
           />
         )}
-        {editable && script.parts.length > 0 && (
+        {editable && commentable && script.parts.length > 0 && (
           <p className="text-12 text-tertiary">{t("zil_portal.scripts.select_hint")}</p>
         )}
       </div>

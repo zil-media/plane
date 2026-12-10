@@ -71,6 +71,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   // the script on screen; scripts.length is the summary
   const [index, setIndex] = useState(0);
   const [needFeedback, setNeedFeedback] = useState(false);
+  const [noMoreChanges, setNoMoreChanges] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [reason, setReason] = useState("");
   const [needReason, setNeedReason] = useState(false);
@@ -95,13 +96,17 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   }, [batchId]);
   useEffect(() => {
     setNeedFeedback(false);
+    setNoMoreChanges(false);
     scroller.current?.scrollTo({ top: 0 });
   }, [index]);
 
   const review = data?.batch.review ?? null;
   const script: TZilPortalScript | undefined = scripts[index];
-  // a script the client already sent a decision on (or a new version replaced) is read-only
-  const editable = !preview && (review ? review.open : true) && script?.waiting !== false;
+  // each script has its own rounds and time; once they're over, it can still be approved or discarded
+  const scriptReview = script?.review ?? review;
+  const changesAllowed = scriptReview ? scriptReview.open : true;
+  // a script the client already sent a decision on is read-only
+  const editable = !preview && script?.waiting !== false;
   const verdict = (script && verdicts[script.id]) || EMPTY;
   const reviewed = scripts.filter((item) => verdicts[item.id]?.decision).length;
 
@@ -154,6 +159,10 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     });
   };
   const requestChanges = () => {
+    if (!changesAllowed) {
+      setNoMoreChanges(true);
+      return;
+    }
     if (!hasFeedback(verdict)) {
       setNeedFeedback(true);
       return;
@@ -315,7 +324,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                   </div>
                 ) : script ? (
                   <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-6">
-                    {review && <ReviewBanner review={review} />}
+                    {scriptReview && script.waiting !== false && <ReviewBanner review={scriptReview} />}
                     {verdict.decision && (
                       <p className="flex items-center gap-2 text-13 text-secondary">
                         <DecisionTag decision={verdict.decision} />
@@ -327,6 +336,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                       script={script}
                       verdict={verdict}
                       editable={editable}
+                      commentable={changesAllowed}
                       onChange={(next) => {
                         setNeedFeedback(false);
                         save(script.id, next, false);
@@ -338,6 +348,9 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                 {/* the decisions, always at hand */}
                 {data && editable && (
                   <div className="flex-shrink-0 space-y-2 border-t border-subtle px-5 py-3">
+                    {noMoreChanges && (
+                      <p className="text-13 text-danger-primary">{t("zil_portal.scripts.no_more_changes")}</p>
+                    )}
                     {needFeedback && (
                       <p className="text-13 text-danger-primary">{t("zil_portal.scripts.changes_need_comment")}</p>
                     )}

@@ -720,7 +720,14 @@
       "previous_script": "Previous script",
       "next_script": "Next script",
       "discard_need_reason": "Write why it doesn't work to discard it.",
-      "version": "Version {version}"
+      "version": "Version {version}",
+      "asked_title": "What you asked for on v{version}",
+      "changed": "Changed",
+      "new_part": "New",
+      "see_before": "See how it was",
+      "hide_before": "Hide how it was",
+      "before": "Before:",
+      "no_more_changes": "You can't ask for changes on this script any more: approve or discard it."
     }
   },
   "zil_scripts": {
@@ -808,6 +815,25 @@
     "portal_off": "Turn on the client portal in the Brand tab to send scripts.",
     "see_comments": "{count, plural, one{See the client's comment} other{See the client's # comments}}",
     "changes_hint": "The client asked for changes. Fix the script and send it again: they get it as a new version.",
-    "version_short": "v{version}"
+    "version_short": "v{version}",
+    "history": {
+      "open": "History",
+      "title": "Version history",
+      "client_said": "What the client asked for on v{version}",
+      "sent_title": "v{version} · sent",
+      "edit_title": "Changes by {author}",
+      "sent_item": "v{version} · sent to the client",
+      "restore": "Restore this version",
+      "restore_title": "Restore this version?",
+      "restore_text": "It becomes the script's text. The current text stays in the history, and the client sees nothing until you send it.",
+      "restored": "Version restored. Check it and send it when it's ready.",
+      "back": "Back to the script",
+      "empty": "No saved versions yet.",
+      "show_changes": "Show changes",
+      "changed": "Changed in this version",
+      "new_part": "New in this version"
+    },
+    "unsent_hint": "You changed the script since the v{version} the client has. \"Send\" sends them v{next}.",
+    "unsent": "Not sent"
   }
 }

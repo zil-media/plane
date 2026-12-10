@@ -45,12 +45,34 @@ export type TZilScript = {
   questions: { id: string; text: string }[];
   boxes: Record<TZilScriptBox, { text: string; client_visible: boolean }>;
   status: TZilScriptReviewStatus;
-  /** 1, then +1 each time it goes back to the client after changes */
+  /** the copy the client has: 1, then +1 each time the team sends it again */
   version: number;
+  /** edited since the client's copy: "Enviar" sends it as the next version */
+  unsent_changes: boolean;
   /** client comments not answered yet */
   open_comments: number;
   /** the post in Ops ("/slug/browse/ATE-12/"), where the client's comments are */
   issue_path: string;
+};
+
+/** What the client said on a copy they were sent. */
+export type TZilScriptFeedback = {
+  decision?: "approved" | "changes" | "discarded";
+  comments?: { part_id: string; quote: string; text: string }[];
+  answers?: { question: string; answer: string }[];
+  reason?: string;
+};
+
+/** A copy in the script's history: sent to the client (v1, v2…) or a stretch of the team's work. */
+export type TZilScriptVersion = {
+  id: string;
+  kind: "sent" | "edit";
+  number: number | null;
+  author: string | null;
+  created_at: string;
+  updated_at: string;
+  content: Pick<TZilScript, "title" | "details" | "objective" | "parts" | "questions" | "boxes">;
+  feedback: TZilScriptFeedback;
 };
 
 export type TZilScriptBatch = {
@@ -116,6 +138,36 @@ export class ZilScriptsService extends APIService {
   async deleteScript(workspaceSlug: string, projectId: string, batchId: string, scriptId: string): Promise<void> {
     return this.delete(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/`)
       .then(() => undefined)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async versions(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    scriptId: string
+  ): Promise<{ versions: TZilScriptVersion[] }> {
+    return this.get(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/versions/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Put an earlier copy back as the text being edited (the current one stays in the history). */
+  async restoreVersion(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    scriptId: string,
+    versionId: string
+  ): Promise<TZilScript> {
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/versions/`, {
+      version: versionId,
+    })
+      .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
       });

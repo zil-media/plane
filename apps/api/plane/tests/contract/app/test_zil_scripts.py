@@ -258,6 +258,8 @@ class TestPortal:
         a, b, c = batch["scripts"]
         question = {"id": "q1", "text": "¿Qué modelos hay en stock?"}
         save(cm, workspace, kfc.project, batch, {**a, "questions": [question]})
+        # the question was added after sending: it reaches the client as the next version
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [a["id"]]}, format="json")
         base = portal_url(kfc.project, f"{batch['id']}/")
         cliente.put(f"{base}{a['id']}/verdict/", {"decision": "approved", "answers": {"q1": "Dogo 180"}}, format="json")
         comment = {"id": "c1", "part_id": b["parts"][1]["id"], "quote": "lo que se dice", "text": "Más corto"}
@@ -321,7 +323,11 @@ class TestPortal:
         comment = {"id": "c1", "part_id": script["parts"][0]["id"], "quote": "x", "text": "y"}
         cliente.put(f"{base}{script['id']}/verdict/", {"decision": "changes", "comments": [comment]}, format="json")
         cliente.post(f"{base}send/", {"confirm": True}, format="json")
+        # nothing fixed yet: nothing goes back
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+        assert ZilScript.objects.get(pk=script["id"]).status == "changes"
 
+        save(cm, workspace, kfc.project, batch, write(script, title="Corregido"))
         cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
 
         again = ZilScript.objects.get(pk=script["id"])
@@ -341,3 +347,111 @@ class TestPortal:
 
         assert response.status_code == status.HTTP_409_CONFLICT
         assert cliente.get(base).data["verdicts"][script_id]["decision"] == "approved"
+
+
+def versions(cm, workspace, project, batch, script):
+    response = cm.get(team_url(workspace, project, f"{batch['id']}/scripts/{script['id']}/versions/"))
+    assert response.status_code == status.HTTP_200_OK, response.data
+    return response.data["versions"]
+
+
+@pytest.mark.contract
+class TestVersions:
+    @pytest.mark.django_db
+    def test_the_client_keeps_the_copy_they_were_sent_while_the_team_edits(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+
+        saved = save(cm, workspace, kfc.project, batch, {**script, "title": "Otro título"})
+
+        assert saved["unsent_changes"] is True
+        seen = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["batch"]["scripts"][0]
+        assert seen["title"] == "Guion 0" and seen["version"] == 1
+
+    @pytest.mark.django_db
+    def test_sending_the_edit_makes_v2_and_the_client_sees_what_changed_and_what_they_asked(
+        self, workspace, kfc, cm, cliente
+    ):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        hook = script["parts"][0]
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        comment = {"id": "c1", "part_id": hook["id"], "quote": "Hook", "text": "Más directo"}
+        cliente.put(f"{base}{script['id']}/verdict/", {"decision": "changes", "comments": [comment]}, format="json")
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+
+        fixed = {**script, "parts": [{**hook, "voice": "Nuevo hook"}, *script["parts"][1:]]}
+        save(cm, workspace, kfc.project, batch, fixed)
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+
+        seen = cliente.get(base).data["batch"]["scripts"][0]
+        assert seen["version"] == 2 and seen["waiting"]
+        assert seen["changes"] == {hook["id"]: {"voice": hook["voice"]}}
+        assert seen["previous_feedback"]["version"] == 1
+        assert seen["previous_feedback"]["comments"][0]["text"] == "Más directo"
+        sent = [v["number"] for v in versions(cm, workspace, kfc.project, batch, script) if v["kind"] == "sent"]
+        assert sent == [2, 1]
+
+    @pytest.mark.django_db
+    def test_an_approved_script_edited_and_sent_again_goes_back_to_review(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        cliente.put(f"{base}{script['id']}/verdict/", {"decision": "approved"}, format="json")
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+        assert ZilScript.objects.get(pk=script["id"]).issue.state.name == "Producción"
+
+        save(cm, workspace, kfc.project, batch, {**script, "title": "Cambió el producto"})
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+
+        again = ZilScript.objects.select_related("issue__state").get(pk=script["id"])
+        assert again.status == "review" and again.version == 2 and again.issue.state.name == "Guion"
+
+    @pytest.mark.django_db
+    def test_a_persons_saves_group_into_one_stretch_and_restoring_keeps_the_current_text(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        save(cm, workspace, kfc.project, batch, write(script, title="Primera idea"))
+        save(cm, workspace, kfc.project, batch, write(script, title="Primera idea, mejor"))
+        edits = [v for v in versions(cm, workspace, kfc.project, batch, script) if v["kind"] == "edit"]
+        assert len(edits) == 1 and edits[0]["content"]["title"] == "Primera idea, mejor"
+
+        # an hour later, another stretch
+        from plane.db.models import ZilScriptVersion
+
+        ZilScriptVersion.objects.filter(pk=edits[0]["id"]).update(updated_at=timezone.now() - timedelta(hours=1))
+        save(cm, workspace, kfc.project, batch, write(script, title="Segunda idea"))
+        first = edits[0]["id"]
+
+        restored = cm.post(
+            team_url(workspace, kfc.project, f"{batch['id']}/scripts/{script['id']}/versions/"),
+            {"version": first},
+            format="json",
+        )
+
+        assert restored.status_code == status.HTTP_200_OK and restored.data["title"] == "Primera idea, mejor"
+        titles = [v["content"]["title"] for v in versions(cm, workspace, kfc.project, batch, script)]
+        assert "Segunda idea" in titles  # the text before restoring is still there
+        assert ZilScript.objects.get(pk=script["id"]).issue.name == "Primera idea, mejor"
+
+    @pytest.mark.django_db
+    def test_the_team_previews_a_tab_before_sending_anything(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=2)
+        save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Borrador"))
+
+        preview = cm.get(portal_url(kfc.project, f"{batch['id']}/"))
+
+        assert preview.status_code == status.HTTP_200_OK
+        assert [s["title"] for s in preview.data["batch"]["scripts"]][0] == "Borrador"
+        # the client sees nothing until it is sent
+        assert cliente.get(portal_url(kfc.project, f"{batch['id']}/")).status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.django_db
+    def test_each_script_has_its_own_rounds(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=2)
+        ZilScript.objects.filter(pk=batch["scripts"][0]["id"]).update(rounds_used=2)
+
+        seen = {s["id"]: s for s in cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["batch"]["scripts"]}
+
+        assert seen[batch["scripts"][0]["id"]]["review"]["open"] is False
+        assert seen[batch["scripts"][1]["id"]]["review"]["open"] is True

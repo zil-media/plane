@@ -12,6 +12,7 @@ import {
   CircleAlert,
   ExternalLink,
   FileText,
+  History,
   MessageSquare,
   Plus,
   Send,
@@ -32,6 +33,7 @@ import { ZilScriptsService } from "@/services/zil-scripts.service";
 import type { TZilScript, TZilScriptBatch, TZilScriptReviewStatus } from "@/services/zil-scripts.service";
 // local imports
 import { ZilNewBatchModal } from "./new-batch-modal";
+import { ZilScriptHistory } from "./script-history";
 import { ZilScriptEditor, missingOf } from "./script-editor";
 
 const service = new ZilScriptsService();
@@ -117,6 +119,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const [creating, setCreating] = useState(false);
   const [confirmingSend, setConfirmingSend] = useState(false);
   const [sending, setSending] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
 
   const batches = data?.batches ?? [];
@@ -129,7 +132,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const script: TZilScript | undefined = scripts[index];
   // what "Enviar" sends: complete scripts not sent yet, and those the team fixed after the client's changes
   const ready = scripts.filter(
-    (item) => (item.status === "draft" || item.status === "changes") && missingOf(item).length === 0
+    (item) => (item.status === "draft" || item.unsent_changes) && missingOf(item).length === 0
   );
   const readyTotal = scripts.filter((item) => missingOf(item).length === 0).length;
 
@@ -351,7 +354,11 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                       {item.open_comments}
                     </span>
                   )}
-                  {item.status !== "draft" ? (
+                  {item.unsent_changes && item.status !== "draft" ? (
+                    <span className="rounded-sm bg-accent-subtle px-1 py-0.5 text-10 font-medium text-accent-primary">
+                      {t("zil_scripts.unsent")}
+                    </span>
+                  ) : item.status !== "draft" ? (
                     <span className={cn("rounded-sm px-1 py-0.5 text-10 font-medium", STATUS_TONE[item.status])}>
                       {t(`zil_scripts.status.${item.status}`)}
                     </span>
@@ -397,6 +404,22 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             <span className="text-12 text-placeholder">
               {saveState === "saving" ? t("zil_scripts.saving") : t("zil_scripts.saved")}
             </span>
+            {script && (
+              <button
+                type="button"
+                onClick={() => {
+                  void flush();
+                  setHistoryOpen((open) => !open);
+                }}
+                className={cn(
+                  "flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-13 hover:text-primary",
+                  historyOpen ? "bg-layer-1 text-primary" : "text-secondary"
+                )}
+              >
+                <History className="size-3.5" />
+                {t("zil_scripts.history.open")}
+              </button>
+            )}
             {previewUrl && (
               <a
                 href={previewUrl}
@@ -419,7 +442,17 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             </Button>
           </div>
 
-          {script && (
+          {script && historyOpen && batch && (
+            <ZilScriptHistory
+              workspaceSlug={workspaceSlug}
+              projectId={projectId}
+              batchId={batch.id}
+              script={script}
+              onClose={() => setHistoryOpen(false)}
+              onRestored={(restored) => void replace(restored)}
+            />
+          )}
+          {script && !historyOpen && (
             <>
               <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
                 <div className="mx-auto w-full max-w-3xl px-8 pt-6">
@@ -431,6 +464,11 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                         {t("zil_scripts.see_comments", { count: script.open_comments })}
                       </Link>
                     </div>
+                  ) : script.unsent_changes && script.status !== "draft" ? (
+                    <p className="flex items-center gap-2 rounded-md bg-accent-subtle px-3 py-2 text-13 text-accent-primary">
+                      <Send className="size-4 flex-shrink-0" aria-hidden="true" />
+                      {t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 })}
+                    </p>
                   ) : missing.length > 0 ? (
                     <p className="flex items-center gap-2 rounded-md bg-layer-1 px-3 py-2 text-13 text-secondary">
                       <CircleAlert className="size-4 flex-shrink-0 text-warning-primary" aria-hidden="true" />

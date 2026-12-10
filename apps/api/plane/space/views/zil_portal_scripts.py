@@ -21,6 +21,7 @@ from plane.utils.zil_scripts import (
     client_script,
     client_scripts,
     client_verdicts,
+    preview_scripts,
     send_review,
     window,
 )
@@ -77,29 +78,38 @@ class PortalScriptBatchesEndpoint(PortalBaseEndpoint):
 
 
 class PortalScriptBatchEndpoint(PortalBaseEndpoint):
-    """GET: a batch's sent scripts, the client's unsent decisions, and their rounds and time left."""
+    """GET: a batch's sent scripts (the copy each client got), the client's unsent decisions, and each
+    script's rounds and time left. A team member previewing sees every script of the batch, sent or
+    not, with its current text, so the team checks it before sending."""
 
     def get(self, request, project_id, batch_id):
         try:
-            portal, project, _, _ = self.guard(request, project_id)
+            portal, project, _, is_client = self.guard(request, project_id)
         except PortalDenied as exc:
             return _denied(exc)
         batch = ZilScriptBatch.objects.filter(project=project, pk=batch_id).first()
-        scripts = list(client_scripts(project).filter(batch_id=batch_id)) if batch else []
+        if batch is None:
+            return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
+        if is_client:
+            scripts = list(client_scripts(project).filter(batch_id=batch_id))
+            shown = [client_script(script, portal) for script in scripts]
+        else:
+            scripts = list(preview_scripts(project, batch_id))
+            shown = [client_script(script, portal, live=script.status == ZilScript.DRAFT) for script in scripts]
         if not scripts:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        waiting = [script for script in scripts if script.status == ZilScript.REVIEW]
-        # the banner reads the window of the script that has waited the longest
+        waiting = [script for script in scripts if script.status == ZilScript.REVIEW and script.sent_at]
         oldest = min(waiting, key=lambda script: script.sent_at) if waiting else None
         return Response(
             {
                 "batch": {
                     "id": str(batch.id),
                     "title": batch.title,
-                    "scripts": [client_script(script) for script in scripts],
+                    "scripts": shown,
+                    # kept for the header; each script carries its own window ("review")
                     "review": window(portal, oldest) if oldest else None,
                 },
-                "verdicts": client_verdicts(scripts, request.user),
+                "verdicts": client_verdicts(scripts, request.user) if is_client else {},
             }
         )
 

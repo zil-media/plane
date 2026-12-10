@@ -195,6 +195,18 @@ export type TZilPortalScript = {
   waiting?: boolean;
   /** 1, then +1 each time the team sends it again after changes */
   version?: number;
+  /** this script's own rounds of changes left and until when */
+  review?: TZilPortalReview | null;
+  /** on v2 and later: per part, "new" or each field's text before */
+  changes?: Record<string, { new?: boolean; voice?: string; screen?: string; visual?: string }>;
+  /** on v2 and later: what the client asked for on the copy before */
+  previous_feedback?: {
+    version: number;
+    decision?: TZilPortalScriptDecision;
+    comments?: { part_id: string; quote: string; text: string }[];
+    answers?: { question: string; answer: string }[];
+    reason?: string;
+  } | null;
 };
 
 export type TZilPortalScriptDecision = "approved" | "changes" | "discarded";

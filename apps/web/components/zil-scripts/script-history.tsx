@@ -1,0 +1,292 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import { useEffect, useState } from "react";
+import { History, MessageSquare, RotateCcw, Send, X } from "lucide-react";
+import useSWR from "swr";
+// plane imports
+import { useTranslation } from "@plane/i18n";
+import { Button } from "@plane/propel/button";
+import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { AlertModalCore, Loader } from "@plane/ui";
+import { cn } from "@plane/utils";
+// services
+import { ZilScriptsService } from "@/services/zil-scripts.service";
+import type { TZilScript, TZilScriptVersion } from "@/services/zil-scripts.service";
+// local imports
+
+const service = new ZilScriptsService();
+
+const when = (iso: string, locale: string) =>
+  new Date(iso).toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+type TContent = TZilScriptVersion["content"];
+
+/** Whether a part changed against the copy before (new, or what is said / read / shown is different). */
+const partChange = (part: TContent["parts"][number], before?: TContent) => {
+  if (!before) return null;
+  const was = (before.parts ?? []).find((item) => item.id === part.id);
+  if (!was) return "new";
+  return (["voice", "screen", "visual"] as const).some((field) => (was[field] ?? "") !== (part[field] ?? ""))
+    ? "changed"
+    : null;
+};
+
+/** A tag that says something changed in this version. */
+function ChangeTag({ kind }: { kind: "new" | "changed" }) {
+  const { t } = useTranslation();
+  return (
+    <span className="rounded-sm bg-accent-subtle px-1.5 py-0.5 text-11 font-medium text-accent-primary">
+      {kind === "new" ? t("zil_scripts.history.new_part") : t("zil_scripts.history.changed")}
+    </span>
+  );
+}
+
+/**
+ * One copy of the script, read-only and clean. With "Mostrar cambios", the parts this version changed
+ * against the one before are marked as a whole (never word by word), like a doc's version history.
+ */
+function VersionView({
+  version,
+  before,
+  showChanges,
+}: {
+  version: TZilScriptVersion;
+  before?: TZilScriptVersion;
+  showChanges: boolean;
+}) {
+  const { t } = useTranslation();
+  const content = version.content;
+  const previous = showChanges ? before?.content : undefined;
+  const feedback = version.feedback ?? {};
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-24 font-semibold text-primary">{content.title}</h2>
+        {previous && previous.title !== content.title && <ChangeTag kind="changed" />}
+      </div>
+      {content.objective && (
+        <p className="text-13 text-secondary">
+          <span className="text-tertiary">{t("zil_scripts.objective")}: </span>
+          {content.objective}
+          {previous && previous.objective !== content.objective && (
+            <span className="ml-2">
+              <ChangeTag kind="changed" />
+            </span>
+          )}
+        </p>
+      )}
+      <div className="space-y-4">
+        {(content.parts ?? []).map((part) => {
+          const change = partChange(part, previous);
+          return (
+            <div
+              key={part.id}
+              className={cn(
+                "border-l-2 py-1 pl-4",
+                change ? "rounded-r-md border-accent-strong bg-accent-subtle/40 pr-3" : "border-strong"
+              )}
+            >
+              <p className="flex items-center gap-2 text-12 font-medium text-tertiary">
+                <span>
+                  {part.label}
+                  {part.time && ` · ${part.time}`}
+                </span>
+                {change && <ChangeTag kind={change} />}
+              </p>
+              {part.voice && (
+                <p className="mt-1 text-16 leading-relaxed whitespace-pre-wrap text-primary">{part.voice}</p>
+              )}
+              {part.screen && (
+                <p className="mt-1 text-13 text-secondary">
+                  <span className="text-tertiary">{t("zil_scripts.screen")}: </span>
+                  {part.screen}
+                </p>
+              )}
+              {part.visual && (
+                <p className="mt-1 text-13 text-secondary">
+                  <span className="text-tertiary">{t("zil_scripts.visual")}: </span>
+                  {part.visual}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {(content.questions ?? []).length > 0 && (
+        <ul className="space-y-1">
+          {(content.questions ?? []).map((question) => (
+            <li key={question.id} className="text-13 text-secondary">
+              {t("zil_scripts.questions")}: {question.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      {version.kind === "sent" && (feedback.comments?.length || feedback.answers?.length || feedback.reason) ? (
+        <section className="space-y-2 rounded-md border border-subtle bg-layer-1 p-4">
+          <h3 className="flex items-center gap-1.5 text-13 font-medium text-primary">
+            <MessageSquare className="size-4" aria-hidden="true" />
+            {t("zil_scripts.history.client_said", { version: version.number ?? 1 })}
+          </h3>
+          {feedback.comments?.map((comment) => (
+            <p key={`${comment.part_id}-${comment.quote}-${comment.text}`} className="text-13 text-secondary">
+              <span className="font-medium text-primary">«{comment.quote}»</span> {comment.text}
+            </p>
+          ))}
+          {feedback.answers?.map((answer) => (
+            <p key={answer.question} className="text-13 text-secondary">
+              <span className="font-medium text-primary">{answer.question}</span> {answer.answer}
+            </p>
+          ))}
+          {feedback.reason && <p className="text-13 text-secondary">{feedback.reason}</p>}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+type Props = {
+  workspaceSlug: string;
+  projectId: string;
+  batchId: string;
+  script: TZilScript;
+  onClose: () => void;
+  onRestored: (script: TZilScript) => void;
+};
+
+/**
+ * The script's history, like a doc's: on the right every copy (the ones sent to the client, v1, v2…,
+ * and each person's stretches of work, with who and when); in the middle the picked one with what
+ * changed against the one before (marked as whole parts), and "Restaurar esta versión".
+ */
+export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, onClose, onRestored }: Props) {
+  const { t, currentLocale } = useTranslation();
+  const { data, mutate } = useSWR(`ZIL_SCRIPT_VERSIONS_${script.id}`, () =>
+    service.versions(workspaceSlug, projectId, batchId, script.id)
+  );
+  const [picked, setPicked] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [showChanges, setShowChanges] = useState(true);
+  const versions = data?.versions ?? [];
+  const version = versions.find((item) => item.id === picked) ?? versions[0];
+  // what this version changed: a copy sent to the client against the one sent before it (v2 against
+  // v1); a stretch of work against whatever came right before it
+  const older = version ? versions.slice(versions.indexOf(version) + 1) : [];
+  const before = version?.kind === "sent" ? older.find((item) => item.kind === "sent") : older[0];
+  useEffect(() => setPicked(null), [script.id]);
+
+  const restore = async () => {
+    if (!version) return;
+    setRestoring(true);
+    try {
+      const restored = await service.restoreVersion(workspaceSlug, projectId, batchId, script.id, version.id);
+      onRestored(restored);
+      await mutate();
+      setConfirming(false);
+      setToast({ type: TOAST_TYPE.SUCCESS, title: t("zil_scripts.history.restored") });
+      onClose();
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: t("zil_scripts.load_error") });
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex flex-shrink-0 items-center gap-3 border-b border-subtle px-6 py-2.5">
+          <History className="size-4 text-tertiary" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-13 text-secondary">
+            {version
+              ? version.kind === "sent"
+                ? t("zil_scripts.history.sent_title", { version: version.number ?? 1 })
+                : t("zil_scripts.history.edit_title", { author: version.author ?? "—" })
+              : t("zil_scripts.history.title")}
+          </span>
+          {version && before && (
+            <label className="flex cursor-pointer items-center gap-1.5 text-13 text-secondary">
+              <input
+                type="checkbox"
+                checked={showChanges}
+                onChange={(event) => setShowChanges(event.target.checked)}
+                className="accent-(--color-accent-primary)"
+              />
+              {t("zil_scripts.history.show_changes")}
+            </label>
+          )}
+          {version && (
+            <Button
+              variant="secondary"
+              size="lg"
+              prependIcon={<RotateCcw className="size-3.5" />}
+              onClick={() => setConfirming(true)}
+            >
+              {t("zil_scripts.history.restore")}
+            </Button>
+          )}
+          <Button variant="ghost" size="lg" prependIcon={<X className="size-3.5" />} onClick={onClose}>
+            {t("zil_scripts.history.back")}
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {!data ? (
+            <Loader className="space-y-3 p-6">
+              <Loader.Item height="30px" />
+              <Loader.Item height="160px" />
+            </Loader>
+          ) : version ? (
+            <VersionView version={version} before={before} showChanges={showChanges} />
+          ) : (
+            <p className="p-6 text-13 text-tertiary">{t("zil_scripts.history.empty")}</p>
+          )}
+        </div>
+      </div>
+      <aside className="flex w-72 flex-shrink-0 flex-col border-l border-subtle">
+        <p className="px-4 pt-4 pb-2 text-12 font-medium text-tertiary">{t("zil_scripts.history.title")}</p>
+        <ul className="flex-1 overflow-y-auto pb-2">
+          {versions.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => setPicked(item.id)}
+                className={cn(
+                  "w-full px-4 py-2 text-left",
+                  item.id === version?.id ? "bg-layer-1" : "hover:bg-layer-1"
+                )}
+              >
+                <p className="flex items-center gap-1.5 text-13 text-primary">
+                  {item.kind === "sent" && <Send className="size-3 text-accent-primary" aria-hidden="true" />}
+                  {item.kind === "sent"
+                    ? t("zil_scripts.history.sent_item", { version: item.number ?? 1 })
+                    : when(item.updated_at, currentLocale)}
+                </p>
+                <p className="text-11 text-tertiary">
+                  {item.kind === "sent" ? when(item.created_at, currentLocale) : item.author}
+                  {item.kind === "sent" && item.feedback?.decision
+                    ? ` · ${t(`zil_scripts.status.${item.feedback.decision}`)}`
+                    : ""}
+                </p>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <AlertModalCore
+        isOpen={confirming}
+        variant="primary"
+        title={t("zil_scripts.history.restore_title")}
+        content={t("zil_scripts.history.restore_text")}
+        primaryButtonText={{ default: t("zil_scripts.history.restore"), loading: t("zil_scripts.saving") }}
+        secondaryButtonText={t("cancel")}
+        isSubmitting={restoring}
+        handleClose={() => !restoring && setConfirming(false)}
+        handleSubmit={() => void restore()}
+      />
+    </div>
+  );
+}
