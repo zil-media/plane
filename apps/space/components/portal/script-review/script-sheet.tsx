@@ -97,27 +97,20 @@ function ScriptPart({
 
   const quotes = comments.map((comment) => comment.quote);
   return (
-    <div
-      className={cn(
-        "border-l-2 py-0.5 pl-4",
-        change ? "rounded-r-md border-accent-strong bg-accent-subtle/40 py-1 pr-3" : "border-strong"
-      )}
-    >
-      <p className="flex flex-wrap items-center gap-2 text-12 text-tertiary">
-        <span>
-          {part.label}
-          {part.time && ` · ${part.time}`}
-        </span>
+    <div className={cn("border-l-2 py-0.5 pl-4", change ? "border-accent-strong" : "border-subtle")}>
+      <p className="flex flex-wrap items-center gap-x-2 text-12 text-tertiary">
+        <span className="font-medium text-secondary">{part.label}</span>
+        {part.time && <span>{part.time}</span>}
         {change && (
-          <span className="rounded-sm bg-accent-subtle px-1.5 py-0.5 text-11 font-medium text-accent-primary">
-            {change.new ? t("zil_portal.scripts.new_part") : t("zil_portal.scripts.changed")}
+          <span className="text-accent-primary">
+            · {change.new ? t("zil_portal.scripts.new_part") : t("zil_portal.scripts.changed")}
           </span>
         )}
         {change && !change.new && (
           <button
             type="button"
             onClick={() => setShowBefore((open) => !open)}
-            className="text-11 text-accent-primary hover:underline"
+            className="ml-auto text-accent-primary hover:underline"
           >
             {showBefore ? t("zil_portal.scripts.hide_before") : t("zil_portal.scripts.see_before")}
           </button>
@@ -141,23 +134,22 @@ function ScriptPart({
         aria-label={part.label}
         onMouseUp={pick}
         onTouchEnd={pick}
-        className="mt-1 space-y-2"
+        className="mt-1 space-y-1.5"
       >
         {part.voice && (
-          <p className="text-16 leading-relaxed whitespace-pre-wrap text-primary">
+          <p className="text-14 leading-relaxed whitespace-pre-wrap text-primary">
             <Marked text={part.voice} quotes={quotes} />
           </p>
         )}
         {part.screen && (
-          <p>
-            <span className="inline-block rounded-sm bg-layer-3 px-2 py-0.5 text-13 font-medium text-primary">
-              <span className="sr-only">{t("zil_portal.scripts.part_on_screen")}: </span>
-              <Marked text={part.screen} quotes={quotes} />
-            </span>
+          <p className="text-13 leading-relaxed whitespace-pre-wrap text-secondary">
+            <span className="text-tertiary">{t("zil_portal.scripts.part_on_screen")}: </span>
+            <Marked text={part.screen} quotes={quotes} />
           </p>
         )}
         {part.visual && (
-          <p className="text-13 leading-relaxed whitespace-pre-wrap text-tertiary">
+          <p className="text-13 leading-relaxed whitespace-pre-wrap text-secondary">
+            <span className="text-tertiary">{t("zil_portal.scripts.part_visual")}: </span>
             <Marked text={part.visual} quotes={quotes} />
           </p>
         )}

@@ -675,6 +675,7 @@
       "position": "{current} of {total}",
       "objective": "Goal",
       "part_on_screen": "On screen",
+      "part_visual": "Shot",
       "confirm_title": "We need you to confirm",
       "answer_placeholder": "Write your answer",
       "section": {
@@ -727,7 +728,12 @@
       "see_before": "See how it was",
       "hide_before": "Hide how it was",
       "before": "Before:",
-      "no_more_changes": "You can't ask for changes on this script any more: approve or discard it."
+      "no_more_changes": "You can't ask for changes on this script any more: approve or discard it.",
+      "errors": {
+        "changes_closed": "Changes can't be asked for on one of the scripts any more. Approve or discard it and send again.",
+        "changes_empty": "To ask for changes on a script, comment on a phrase or answer what's left to confirm.",
+        "reason_missing": "To discard a script, write why it doesn't work."
+      }
     }
   },
   "zil_scripts": {
@@ -834,6 +840,7 @@
       "new_part": "New in this version"
     },
     "unsent_hint": "You changed the script since the v{version} the client has. \"Send\" sends them v{next}.",
-    "unsent": "Not sent"
+    "unsent": "Not sent",
+    "conflict": "Someone else changed this script while you were writing. Their version is loaded: check it and continue from there."
   }
 }

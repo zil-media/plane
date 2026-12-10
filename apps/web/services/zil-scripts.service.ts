@@ -53,6 +53,8 @@ export type TZilScript = {
   open_comments: number;
   /** the post in Ops ("/slug/browse/ATE-12/"), where the client's comments are */
   issue_path: string;
+  /** when the panel got this text: a save over another person's newer edit is refused (409) */
+  loaded_at: string;
 };
 
 /** What the client said on a copy they were sent. */

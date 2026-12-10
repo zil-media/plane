@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import ZilScript, ZilScriptBatch
 from plane.utils.zil_scripts import (
+    ScriptConflict,
     ScriptError,
     add_script,
     create_batch,
@@ -101,6 +102,13 @@ class ZilScriptDetailEndpoint(BaseAPIView):
             return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
         try:
             update_script(script, request.data, request.user)
+        except ScriptConflict:
+            # someone else saved first: the panel reloads their text instead of overwriting it
+            script.refresh_from_db()
+            return Response(
+                {"error": "Someone else changed this script", "code": "conflict", "script": team_script(script)},
+                status=status.HTTP_409_CONFLICT,
+            )
         except ScriptError as exc:
             return _bad(exc)
         return Response(team_script(script))

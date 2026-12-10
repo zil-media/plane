@@ -72,6 +72,13 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   const [index, setIndex] = useState(0);
   const [needFeedback, setNeedFeedback] = useState(false);
   const [noMoreChanges, setNoMoreChanges] = useState(false);
+  const [undo, setUndo] = useState<{
+    code: string;
+    scriptId: string;
+    previous: TZilPortalScriptVerdict;
+    at: number;
+  } | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
   const [discarding, setDiscarding] = useState(false);
   const [reason, setReason] = useState("");
   const [needReason, setNeedReason] = useState(false);
@@ -81,6 +88,9 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   // the batch the screen was set up for: a refetch (focus, after sending) never moves the client
   const loadedFor = useRef<string | null>(null);
   const timers = useRef<Record<string, number>>({});
+  // saves waiting for the typing to pause, and saves on their way: all done before "Enviar revisión"
+  const waiting = useRef<Record<string, () => Promise<void>>>({});
+  const inFlight = useRef<Set<Promise<void>>>(new Set());
 
   // where the client left off: the first script without a decision, once per batch
   useEffect(() => {
@@ -115,12 +125,31 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     setVerdicts((current) => ({ ...current, [scriptId]: next }));
     if (preview || !batchId) return;
     window.clearTimeout(timers.current[scriptId]);
-    const send = () =>
-      void portalService
+    const send = () => {
+      delete waiting.current[scriptId];
+      const request: Promise<void> = portalService
         .saveScriptVerdict(projectId, batchId, scriptId, next)
-        .catch(() => setToast({ type: TOAST_TYPE.ERROR, title: t("zil_portal.send_error") }));
-    if (now) send();
-    else timers.current[scriptId] = window.setTimeout(send, 600);
+        .then(() => undefined)
+        .catch(() => {
+          setToast({ type: TOAST_TYPE.ERROR, title: t("zil_portal.send_error") });
+        });
+      inFlight.current.add(request);
+      void request.finally(() => inFlight.current.delete(request));
+      return request;
+    };
+    if (now) void send();
+    else {
+      waiting.current[scriptId] = send;
+      timers.current[scriptId] = window.setTimeout(() => void send(), 600);
+    }
+  };
+  /** Every pending save, now (typing that hasn't paused yet included). */
+  const saveAll = async () => {
+    for (const [scriptId, send] of Object.entries(waiting.current)) {
+      window.clearTimeout(timers.current[scriptId]);
+      void send();
+    }
+    await Promise.all(inFlight.current);
   };
   // after a decision: the next script still to decide, or the summary
   const advance = (from: number, decided: Record<string, TZilPortalScriptVerdict>) => {
@@ -141,22 +170,10 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     const at = index;
     const previous = verdict;
     decide("approved");
-    setToast({
-      type: TOAST_TYPE.SUCCESS,
-      title: t("zil_portal.scripts.approved_toast", { code: script.code }),
-      actionItems: (
-        <button
-          type="button"
-          className="text-13 font-medium text-accent-primary hover:underline"
-          onClick={() => {
-            save(script.id, previous);
-            setIndex(at);
-          }}
-        >
-          {t("zil_portal.scripts.undo")}
-        </button>
-      ),
-    });
+    // "Deshacer" sits in the screen, under the bar (a floating notice would cover the buttons on a phone)
+    window.clearTimeout(undoTimer.current);
+    setUndo({ code: script.code, scriptId: script.id, previous, at });
+    undoTimer.current = window.setTimeout(() => setUndo(null), 6000);
   };
   const requestChanges = () => {
     if (!changesAllowed) {
@@ -182,6 +199,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     if (!batchId) return;
     setSending(true);
     try {
+      await saveAll();
       await portalService.sendScriptReview(projectId, batchId);
       setConfirmingSend(false);
       setToast({ type: TOAST_TYPE.SUCCESS, title: t("zil_portal.scripts.sent") });
@@ -189,8 +207,15 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
       // the batch's card above the calendar shows what is left (or goes away)
       await refresh(`PORTAL_SCRIPT_BATCHES_${projectId}`);
       onClose();
-    } catch {
-      setToast({ type: TOAST_TYPE.ERROR, title: t("zil_portal.send_error") });
+    } catch (sendError) {
+      // the server says which rule stopped it (changes closed, nothing said, no reason)
+      const code = (sendError as { data?: { code?: string } } | undefined)?.data?.code;
+      const known = ["changes_closed", "changes_empty", "reason_missing"];
+      setConfirmingSend(false);
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: code && known.includes(code) ? t(`zil_portal.scripts.errors.${code}`) : t("zil_portal.send_error"),
+      });
     } finally {
       setSending(false);
     }
@@ -202,6 +227,8 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     if (decision) counts[decision] += 1;
   }
   const pending = scripts.length - reviewed;
+  // what "Enviar revisión" sends: decisions on scripts still waiting (not the ones sent before)
+  const toSend = scripts.filter((item) => item.waiting !== false && verdicts[item.id]?.decision).length;
   const onSummary = scripts.length > 0 && index >= scripts.length;
 
   return (
@@ -279,6 +306,25 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                         className="h-full rounded-full bg-accent-primary transition-all duration-300"
                         style={{ width: `${(reviewed / scripts.length) * 100}%` }}
                       />
+                    </div>
+                  )}
+                  {undo && (
+                    <div className="flex items-center justify-between gap-3 rounded-md bg-success-subtle px-3 py-1.5 text-13 text-success-primary">
+                      <span className="flex items-center gap-1.5">
+                        <Check className="size-3.5" aria-hidden="true" />
+                        {t("zil_portal.scripts.approved_toast", { code: undo.code })}
+                      </span>
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => {
+                          save(undo.scriptId, undo.previous);
+                          setIndex(undo.at);
+                          setUndo(null);
+                        }}
+                      >
+                        {t("zil_portal.scripts.undo")}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -368,7 +414,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                         <Button
                           variant="primary"
                           size="xl"
-                          disabled={reviewed === 0}
+                          disabled={toSend === 0}
                           onClick={() => setConfirmingSend(true)}
                         >
                           {t("zil_portal.scripts.send_review")}

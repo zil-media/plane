@@ -675,6 +675,7 @@
       "position": "{current} de {total}",
       "objective": "Objetivo",
       "part_on_screen": "En pantalla",
+      "part_visual": "Imagen",
       "confirm_title": "Necesitamos que confirmes",
       "answer_placeholder": "Escribí tu respuesta",
       "section": {
@@ -727,7 +728,12 @@
       "see_before": "Ver cómo estaba",
       "hide_before": "Ocultar cómo estaba",
       "before": "Antes:",
-      "no_more_changes": "Ya no podés pedir cambios en este guion: aprobalo o descartalo."
+      "no_more_changes": "Ya no podés pedir cambios en este guion: aprobalo o descartalo.",
+      "errors": {
+        "changes_closed": "En algún guion ya no se pueden pedir cambios. Aprobalo o descartalo y volvé a enviar.",
+        "changes_empty": "Para pedir cambios en un guion, comentá una frase o respondé lo que falta confirmar.",
+        "reason_missing": "Para descartar un guion, escribí por qué no va."
+      }
     }
   },
   "zil_scripts": {
@@ -834,6 +840,7 @@
       "new_part": "Nuevo en esta versión"
     },
     "unsent_hint": "Cambiaste el guion desde la v{version} que tiene el cliente. «Enviar» le manda la v{next}.",
-    "unsent": "Sin enviar"
+    "unsent": "Sin enviar",
+    "conflict": "Otra persona cambió este guion mientras escribías. Cargamos su versión: revisala y seguí desde ahí."
   }
 }

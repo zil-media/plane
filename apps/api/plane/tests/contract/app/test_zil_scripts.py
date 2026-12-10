@@ -455,3 +455,176 @@ class TestVersions:
 
         assert seen[batch["scripts"][0]["id"]]["review"]["open"] is False
         assert seen[batch["scripts"][1]["id"]]["review"]["open"] is True
+
+
+@pytest.mark.contract
+class TestEdgeCases:
+    @pytest.mark.django_db
+    def test_restoring_a_version_that_is_not_there_is_a_400(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        url = team_url(workspace, kfc.project, f"{batch['id']}/scripts/{batch['scripts'][0]['id']}/versions/")
+        for version in ("no-es-un-id", "8f2a8d6e-0000-4000-8000-000000000000", None):
+            assert cm.post(url, {"version": version}, format="json").status_code == status.HTTP_400_BAD_REQUEST
+
+    @pytest.mark.django_db
+    def test_another_persons_newer_edit_is_never_overwritten(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        loaded = batch["scripts"][0]  # what both panels loaded
+        other = as_user(User.objects.create(email="otra-cm@zil.test", username="otra-cm"))
+        from plane.db.models import ProjectMember
+
+        ProjectMember.objects.create(project=kfc.project, member=User.objects.get(email="otra-cm@zil.test"), role=15)
+        save(other, workspace, kfc.project, batch, write(loaded, title="Lo de la otra persona"))
+
+        stale = cm.put(
+            team_url(workspace, kfc.project, f"{batch['id']}/scripts/{loaded['id']}/"),
+            write(loaded, title="Lo mío"),
+            format="json",
+        )
+
+        assert stale.status_code == status.HTTP_409_CONFLICT
+        assert stale.data["script"]["title"] == "Lo de la otra persona"
+        assert ZilScript.objects.get(pk=loaded["id"]).content["title"] == "Lo de la otra persona"
+        # from the text they now have, the save goes through
+        assert save(cm, workspace, kfc.project, batch, write(stale.data["script"], title="Lo mío"))["title"] == "Lo mío"
+
+    @pytest.mark.django_db
+    def test_my_own_saves_and_the_clients_review_never_count_as_a_conflict(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        loaded = batch["scripts"][0]
+        save(cm, workspace, kfc.project, batch, write(loaded, title="Primera"))
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        cliente.put(f"{base}{loaded['id']}/verdict/", {"decision": "approved"}, format="json")
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+
+        again = cm.put(
+            team_url(workspace, kfc.project, f"{batch['id']}/scripts/{loaded['id']}/"),
+            write(loaded, title="Segunda"),
+            format="json",
+        )
+
+        assert again.status_code == status.HTTP_200_OK
+
+    @pytest.mark.django_db
+    def test_each_copy_gives_the_client_their_full_time(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        ZilScript.objects.filter(pk=script["id"]).update(sent_at=timezone.now() - timedelta(days=30))
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        assert cliente.get(base).data["batch"]["scripts"][0]["review"]["open"] is False
+
+        save(cm, workspace, kfc.project, batch, write(script, title="v2"))
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+
+        assert cliente.get(base).data["batch"]["scripts"][0]["review"]["open"] is True
+
+    @pytest.mark.django_db
+    def test_the_api_refuses_empty_changes_and_a_discard_without_reason(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script_id = batch["scripts"][0]["id"]
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        for verdict in ({"decision": "changes"}, {"decision": "discarded", "reason": "  "}):
+            cliente.put(f"{base}{script_id}/verdict/", verdict, format="json")
+            response = cliente.post(f"{base}send/", {"confirm": True}, format="json")
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
+            assert response.data["code"] in ("changes_empty", "reason_missing")
+        assert ZilScript.objects.get(pk=script_id).status == "review"
+
+    @pytest.mark.django_db
+    def test_the_comment_counter_only_counts_the_current_copy(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        two = [
+            {"id": "c1", "part_id": script["parts"][0]["id"], "quote": "Hook", "text": "uno"},
+            {"id": "c2", "part_id": script["parts"][1]["id"], "quote": "Cuerpo", "text": "dos"},
+        ]
+        cliente.put(f"{base}{script['id']}/verdict/", {"decision": "changes", "comments": two}, format="json")
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+        save(cm, workspace, kfc.project, batch, write(script, title="v2"))
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+        one = [{"id": "c3", "part_id": script["parts"][0]["id"], "quote": "Hook", "text": "tres"}]
+        cliente.put(f"{base}{script['id']}/verdict/", {"decision": "changes", "comments": one}, format="json")
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+
+        listed = cm.get(team_url(workspace, kfc.project)).data["batches"][0]["scripts"][0]
+
+        assert listed["open_comments"] == 1
+
+    @pytest.mark.django_db
+    def test_another_projects_batch_is_not_reachable(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        wendys = ZilBrandProject.objects.get(zil_brand_id=WENDYS).project
+        from plane.db.models import ProjectMember
+
+        ProjectMember.objects.get_or_create(
+            project=wendys, member=User.objects.get(email="cm@zil.test"), defaults={"role": 15}
+        )
+        script = batch["scripts"][0]
+        assert (
+            cm.put(
+                team_url(workspace, wendys, f"{batch['id']}/scripts/{script['id']}/"), write(script), format="json"
+            ).status_code
+            == 404
+        )
+        assert (
+            cm.post(
+                team_url(workspace, wendys, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json"
+            ).status_code
+            == 404
+        )
+
+    @pytest.mark.django_db
+    def test_a_guest_of_the_project_cannot_write_scripts(self, workspace, kfc):
+        from plane.db.models import ProjectMember, WorkspaceMember
+
+        guest = User.objects.create(email="invitado@zil.test", username="invitado")
+        WorkspaceMember.objects.create(workspace=workspace, member=guest, role=5)
+        ProjectMember.objects.create(project=kfc.project, member=guest, role=5)
+        response = as_user(guest).post(team_url(workspace, kfc.project), {"title": "X", "count": 1}, format="json")
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.django_db
+    def test_what_the_team_writes_reaches_the_client_as_text_never_as_html(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = write(batch["scripts"][0])
+        script["boxes"]["copy"] = {"text": '<img src=x onerror="alert(1)">', "client_visible": True}
+        script["boxes"]["references"] = {
+            "text": 'javascript:alert(1)\nhttps://ok.test/"><script>',
+            "client_visible": True,
+        }
+        save(cm, workspace, kfc.project, batch, script)
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+
+        sections = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["batch"]["scripts"][0]["sections"]
+        html = " ".join(section["html"] for section in sections)
+
+        assert "<img" not in html and "<script" not in html and 'href="javascript' not in html
+
+    @pytest.mark.django_db
+    def test_a_deleted_script_leaves_the_client_and_the_send(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=2)
+        gone = batch["scripts"][0]["id"]
+        assert cm.delete(team_url(workspace, kfc.project, f"{batch['id']}/scripts/{gone}/")).status_code == 204
+
+        seen = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["batch"]["scripts"]
+        assert [s["id"] for s in seen] == [batch["scripts"][1]["id"]]
+        assert (
+            cliente.put(
+                portal_url(kfc.project, f"{batch['id']}/{gone}/verdict/"), {"decision": "approved"}, format="json"
+            ).status_code
+            == 404
+        )
+
+    @pytest.mark.django_db
+    def test_limits_and_bad_input_are_refused_or_clipped(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        url = team_url(workspace, kfc.project, f"{batch['id']}/scripts/{script['id']}/")
+        too_many = {**script, "parts": [dict(script["parts"][0], id=f"p{i}") for i in range(31)]}
+        assert cm.put(url, too_many, format="json").status_code == 400
+        assert (
+            cm.put(url, {**script, "details": {**script["details"], "kind": "otro"}}, format="json").status_code == 400
+        )
+        long = save(cm, workspace, kfc.project, batch, {**script, "title": "x" * 600, "publish_date": ""})
+        assert len(long["title"]) == 255 and long["publish_date"] is None

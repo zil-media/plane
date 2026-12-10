@@ -30,7 +30,7 @@ from .zil_portal import PortalBaseEndpoint, _denied
 
 
 def _bad(exc):
-    return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response({"error": str(exc), "code": getattr(exc, "code", "")}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _client_only():

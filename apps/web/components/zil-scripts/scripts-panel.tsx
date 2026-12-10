@@ -142,7 +142,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         (now) =>
           now && {
             batches: now.batches.map((item) =>
-              item.id === next.id || !item.scripts.some((s) => s.id === next.id)
+              !item.scripts.some((s) => s.id === next.id)
                 ? item
                 : { ...item, scripts: item.scripts.map((s) => (s.id === next.id ? next : s)) }
             ),
@@ -160,12 +160,41 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       async (next: TZilScript) => {
         if (!batch) return;
         try {
-          await service.updateScript(workspaceSlug, projectId, batch.id, next);
-        } catch {
+          const saved = await service.updateScript(workspaceSlug, projectId, batch.id, next);
+          // what the server works out (sent or not, status, version) follows; the text stays as typed
+          await mutate(
+            (now) =>
+              now && {
+                batches: now.batches.map((item) => ({
+                  ...item,
+                  scripts: item.scripts.map((s) =>
+                    s.id === saved.id
+                      ? {
+                          ...s,
+                          status: saved.status,
+                          version: saved.version,
+                          unsent_changes: saved.unsent_changes,
+                          open_comments: saved.open_comments,
+                          loaded_at: saved.loaded_at,
+                        }
+                      : s
+                  ),
+                })),
+              },
+            { revalidate: false }
+          );
+        } catch (saveError) {
+          const body = saveError as { code?: string; script?: TZilScript } | undefined;
+          if (body?.code === "conflict" && body.script) {
+            // someone else changed it meanwhile: their text comes in, nothing is overwritten
+            await replace(body.script);
+            setToast({ type: TOAST_TYPE.WARNING, title: t("zil_scripts.conflict") });
+            return;
+          }
           setToast({ type: TOAST_TYPE.ERROR, title: t("zil_scripts.load_error") });
         }
       },
-      [batch, workspaceSlug, projectId, t]
+      [batch, workspaceSlug, projectId, t, mutate, replace]
     )
   );
 

@@ -228,18 +228,14 @@ def _client_ids(project_id):
 
 
 def _open_comments(script, clients):
-    """The client's comments on the post since the team last answered (while it has changes)."""
+    """The client's comments on the copy they have (since it was sent), while it has changes."""
     if script.status != ZilScript.CHANGES or not clients:
         return 0
-    rows = list(
-        IssueComment.objects.filter(issue_id=script.issue_id, access="EXTERNAL")
-        .order_by("created_at")
-        .values_list("actor_id", flat=True)
-    )
-    count = 0
-    for actor_id in rows:
-        count = count + 1 if actor_id in clients else 0
-    return count
+    sent = last_sent(script)
+    comments = IssueComment.objects.filter(issue_id=script.issue_id, access="EXTERNAL", actor_id__in=clients)
+    if sent is not None:
+        comments = comments.filter(created_at__gte=sent.created_at)
+    return comments.count()
 
 
 # ---------------------------------------------------------------------------
@@ -311,7 +307,10 @@ def history(script):
 def restore_version(script, version_id, user):
     """Put an earlier copy back as the text being edited. The current text is kept in the history
     first, so restoring never loses anything. Not sent to the client until the team sends it."""
-    row = ZilScriptVersion.objects.filter(script=script, pk=version_id).first()
+    try:
+        row = ZilScriptVersion.objects.filter(script=script, pk=uuid.UUID(str(version_id))).first()
+    except ValueError:
+        row = None
     if row is None:
         raise ScriptError("Version not found")
     with transaction.atomic():
@@ -329,6 +328,10 @@ def restore_version(script, version_id, user):
             {**restored, "code": script.code, "publish_date": script.issue.target_date},
             user,
             record=False,
+        )
+        # the restored text is a step of its own in the history (and others' open panels see it)
+        ZilScriptVersion.objects.create(
+            script=script, kind=ZilScriptVersion.EDIT, content=restored, author=user, created_by=user, updated_by=user
         )
     return script
 
@@ -354,6 +357,9 @@ def team_script(script, clients=None):
         "open_comments": _open_comments(script, clients if clients is not None else _client_ids(script.project_id)),
         # the post in Ops, where the client's comments and the team's answers are
         "issue_path": f"/{script.project.workspace.slug}/browse/{script.project.identifier}-{issue.sequence_id}/",
+        # when the panel got this text; sent back with each save, so a save over another person's
+        # newer edit is refused instead of overwriting it
+        "loaded_at": timezone.now().isoformat(),
     }
 
 
@@ -413,9 +419,34 @@ def add_script(batch, user):
         return _new_script(batch, 0 if last is None else last + 1, user)
 
 
+class ScriptConflict(Exception):
+    """Someone else saved the script after the text this save started from."""
+
+
+def _seen_before(script, seen, user):
+    """Whether another person of the team changed the text after `seen` (when the panel loaded it).
+    Only text edits count: a client's review or a send doesn't touch what the team writes."""
+    if not seen:
+        return False
+    from datetime import datetime
+
+    try:
+        loaded = datetime.fromisoformat(str(seen).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return (
+        ZilScriptVersion.objects.filter(script=script, kind=ZilScriptVersion.EDIT, updated_at__gt=loaded)
+        .exclude(author=user)
+        .exists()
+    )
+
+
 def update_script(script, data, user, record=True):
     """Save what the team wrote and keep the post in step: its name, date and network/format labels.
-    The save goes to the script's history (`record`); the client keeps the copy they were sent."""
+    The save goes to the script's history (`record`); the client keeps the copy they were sent.
+    Raises ScriptConflict when someone else saved after the text this save started from."""
+    if _seen_before(script, data.get("loaded_at"), user):
+        raise ScriptConflict()
     content = clean_content(data)
     code = str(data.get("code") or script.code).strip()[:32]
     publish_date = data.get("publish_date")
@@ -514,7 +545,8 @@ def send_scripts(batch, script_ids, user):
                 script.issue.save(update_fields=["state", "updated_at"])
             script.version = number
             script.status = ZilScript.REVIEW
-            script.sent_at = script.sent_at or now
+            # each copy gives the client their full time to review it (the rounds add up across copies)
+            script.sent_at = now
             script.updated_by = user
             script.save(update_fields=["status", "version", "sent_at", "updated_by", "updated_at"])
             # a new version starts clean: the client's old decisions don't carry over
@@ -771,8 +803,16 @@ def send_review(portal, batch, user):
             raise ScriptError("Nothing to send")
         for script in scripts:
             verdict = verdicts.get(script.id)
-            if verdict and verdict.decision == "changes" and not window(portal, script)["open"]:
-                raise ScriptError(f"No more changes can be asked for on {script.code}")
+            if verdict is None:
+                continue
+            if verdict.decision == "changes" and not window(portal, script)["open"]:
+                raise ScriptError(f"No more changes can be asked for on {script.code}", code="changes_closed")
+            if verdict.decision == "changes" and not (
+                verdict.comments or any(str(v).strip() for v in (verdict.answers or {}).values())
+            ):
+                raise ScriptError(f"Say what to change on {script.code}", code="changes_empty")
+            if verdict.decision == "discarded" and not (verdict.reason or "").strip():
+                raise ScriptError(f"Say why {script.code} doesn't work", code="reason_missing")
         approved_state = _state_after_script(project)
         discarded_state = _state(project, DISCARDED_STATE)
         for script in scripts:
