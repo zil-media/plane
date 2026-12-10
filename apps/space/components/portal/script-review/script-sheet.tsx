@@ -352,7 +352,7 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
                 />
               </summary>
               <div
-                className="pb-4 text-13 leading-relaxed text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
+                className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
                 dangerouslySetInnerHTML={{ __html: section.html }}
               />
             </details>

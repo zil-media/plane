@@ -126,37 +126,43 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
           </button>
         </div>
       </div>
-      <TextArea
-        value={part.voice}
-        onChange={(event) => set("voice")(event.target.value)}
-        placeholder={t("zil_scripts.voice_placeholder")}
-        aria-label={t("zil_scripts.voice")}
-        size="lg"
-        surface="inline"
-        autoResize
-        rows={1}
-      />
-      <div className="mt-1 grid grid-cols-1 gap-2 md:grid-cols-2">
+      <div className="flex w-full">
         <TextArea
-          value={part.screen}
-          onChange={(event) => set("screen")(event.target.value)}
-          placeholder={t("zil_scripts.screen_placeholder")}
-          aria-label={t("zil_scripts.screen")}
-          size="md"
-          surface="field"
-          autoResize
-          rows={1}
-        />
-        <TextArea
-          value={part.visual}
-          onChange={(event) => set("visual")(event.target.value)}
-          placeholder={t("zil_scripts.visual_placeholder")}
-          aria-label={t("zil_scripts.visual")}
-          size="md"
+          value={part.voice}
+          onChange={(event) => set("voice")(event.target.value)}
+          placeholder={t("zil_scripts.voice_placeholder")}
+          aria-label={t("zil_scripts.voice")}
+          size="lg"
           surface="inline"
           autoResize
           rows={1}
         />
+      </div>
+      <div className="mt-1 grid grid-cols-1 gap-2 md:grid-cols-2">
+        <div className="flex w-full">
+          <TextArea
+            value={part.screen}
+            onChange={(event) => set("screen")(event.target.value)}
+            placeholder={t("zil_scripts.screen_placeholder")}
+            aria-label={t("zil_scripts.screen")}
+            size="md"
+            surface="field"
+            autoResize
+            rows={1}
+          />
+        </div>
+        <div className="flex w-full">
+          <TextArea
+            value={part.visual}
+            onChange={(event) => set("visual")(event.target.value)}
+            placeholder={t("zil_scripts.visual_placeholder")}
+            aria-label={t("zil_scripts.visual")}
+            size="md"
+            surface="inline"
+            autoResize
+            rows={1}
+          />
+        </div>
       </div>
     </div>
   );
@@ -194,15 +200,17 @@ function BoxEditor({
           {box.client_visible ? t("zil_scripts.visible_to_client") : t("zil_scripts.hidden_from_client")}
         </button>
       </div>
-      <TextArea
-        value={box.text}
-        onChange={(event) => onChange({ ...box, text: event.target.value })}
-        placeholder={placeholder}
-        size="md"
-        surface="field"
-        autoResize
-        rows={2}
-      />
+      <div className="flex w-full">
+        <TextArea
+          value={box.text}
+          onChange={(event) => onChange({ ...box, text: event.target.value })}
+          placeholder={placeholder}
+          size="md"
+          surface="field"
+          autoResize
+          rows={2}
+        />
+      </div>
     </div>
   );
 }
@@ -244,16 +252,18 @@ export function ZilScriptEditor({ script, onChange }: Props) {
           aria-label={t("zil_scripts.code")}
           className="mt-1.5 w-14 rounded-sm bg-transparent px-1 py-0.5 text-13 text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
         />
-        <TextArea
-          value={script.title}
-          onChange={(event) => onChange({ ...script, title: event.target.value })}
-          placeholder={t("zil_scripts.title_placeholder")}
-          aria-label={t("zil_scripts.title_placeholder")}
-          size="2xl"
-          surface="inline"
-          autoResize
-          rows={1}
-        />
+        <div className="flex w-full">
+          <TextArea
+            value={script.title}
+            onChange={(event) => onChange({ ...script, title: event.target.value })}
+            placeholder={t("zil_scripts.title_placeholder")}
+            aria-label={t("zil_scripts.title_placeholder")}
+            size="2xl"
+            surface="inline"
+            autoResize
+            rows={1}
+          />
+        </div>
       </header>
 
       {/* details */}
@@ -306,15 +316,17 @@ export function ZilScriptEditor({ script, onChange }: Props) {
             />
           </div>
           <span className="self-start pt-1.5 text-13 text-tertiary">{t("zil_scripts.objective")}</span>
-          <TextArea
-            value={script.objective}
-            onChange={(event) => onChange({ ...script, objective: event.target.value })}
-            placeholder={t("zil_scripts.objective_placeholder")}
-            size="md"
-            surface="field"
-            autoResize
-            rows={1}
-          />
+          <div className="flex w-full">
+            <TextArea
+              value={script.objective}
+              onChange={(event) => onChange({ ...script, objective: event.target.value })}
+              placeholder={t("zil_scripts.objective_placeholder")}
+              size="md"
+              surface="field"
+              autoResize
+              rows={1}
+            />
+          </div>
         </div>
       </Section>
 

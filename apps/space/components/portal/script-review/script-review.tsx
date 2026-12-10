@@ -464,29 +464,33 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                         />
                       </MenuContent>
                     </Menu>
-                    <Button
-                      variant="secondary"
-                      size="lg"
-                      stretch="full"
-                      label={
-                        hasFeedback(verdict)
-                          ? t("zil_portal.scripts.request_changes_count", {
-                              count:
-                                verdict.comments.length +
-                                Object.values(verdict.answers).filter((answer) => answer.trim()).length,
-                            })
-                          : t("zil_portal.scripts.request_changes")
-                      }
-                      onClick={requestChanges}
-                    />
-                    <Button
-                      variant="primary"
-                      size="lg"
-                      stretch="full"
-                      icon={<Check className="size-4" />}
-                      label={t("zil_portal.scripts.approve")}
-                      onClick={approve}
-                    />
+                    <div className="min-w-0 flex-1">
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        stretch="full"
+                        label={
+                          hasFeedback(verdict)
+                            ? t("zil_portal.scripts.request_changes_count", {
+                                count:
+                                  verdict.comments.length +
+                                  Object.values(verdict.answers).filter((answer) => answer.trim()).length,
+                              })
+                            : t("zil_portal.scripts.request_changes")
+                        }
+                        onClick={requestChanges}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        stretch="full"
+                        icon={<Check className="size-4" />}
+                        label={t("zil_portal.scripts.approve")}
+                        onClick={approve}
+                      />
+                    </div>
                   </div>
                 )
               )}
