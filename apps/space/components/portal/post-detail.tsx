@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Check, Clapperboard, ExternalLink, ImageOff, MoveRight } from "lucide-react";
+import { Check, Clapperboard, ExternalLink, ImageOff, MoveLeft } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
 import { Button } from "@makeplane/propel/components/button";
 // plane imports
@@ -404,40 +404,48 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
         <div className="flex size-full flex-col overflow-hidden">
           {/* header (PeekOverviewHeader) */}
           <div className="w-full flex-shrink-0 p-5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={onClose}
                 aria-label={t("zil_portal.close")}
                 className="text-tertiary hover:text-secondary"
               >
-                <MoveRight className="size-4" />
+                <MoveLeft className="size-4" />
               </button>
-              {order.length > 1 && position >= 0 && (
-                <div className="flex items-center gap-1 text-13 text-secondary">
-                  <button
-                    type="button"
-                    disabled={!previousId}
-                    onClick={() => previousId && onNavigate(previousId)}
-                    aria-label={t("zil_portal.previous_post")}
-                    className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
-                  >
-                    <ChevronLeftOutline className="size-4" />
-                  </button>
-                  <span className="tabular-nums">
-                    {t("zil_portal.post_position", { current: position + 1, total: order.length })}
+              <div className="flex min-w-0 items-center gap-3 text-13 text-secondary">
+                {post?.publish_date && (
+                  <span className="block min-w-0 truncate first-letter:uppercase">
+                    {dayLabel(post.publish_date, dateLocale(currentLocale))}
+                    {post.publish_time ? ` · ${post.publish_time}` : ""}
                   </span>
-                  <button
-                    type="button"
-                    disabled={!nextId}
-                    onClick={() => nextId && onNavigate(nextId)}
-                    aria-label={t("zil_portal.next_post")}
-                    className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
-                  >
-                    <ChevronRightOutline className="size-4" />
-                  </button>
-                </div>
-              )}
+                )}
+                {order.length > 1 && position >= 0 && (
+                  <div className="flex flex-shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={!previousId}
+                      onClick={() => previousId && onNavigate(previousId)}
+                      aria-label={t("zil_portal.previous_post")}
+                      className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
+                    >
+                      <ChevronLeftOutline className="size-4" />
+                    </button>
+                    <span className="tabular-nums">
+                      {t("zil_portal.post_position", { current: position + 1, total: order.length })}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!nextId}
+                      onClick={() => nextId && onNavigate(nextId)}
+                      aria-label={t("zil_portal.next_post")}
+                      className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
+                    >
+                      <ChevronRightOutline className="size-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           {error ? (

@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Ellipsis, MoveRight } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Ellipsis, MoveLeft } from "lucide-react";
 import useSWR, { mutate as refresh } from "swr";
 // plane imports
 import { Button } from "@makeplane/propel/components/button";
@@ -281,7 +281,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                 aria-label={t("zil_portal.close")}
                 className="text-tertiary hover:text-secondary"
               >
-                <MoveRight className="size-4" />
+                <MoveLeft className="size-4" />
               </button>
               <p id={titleId} className="min-w-0 flex-1 truncate text-center text-13 text-secondary">
                 {data?.batch.title}
