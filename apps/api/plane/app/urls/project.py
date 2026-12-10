@@ -29,9 +29,36 @@ from plane.app.views.project.zil_brand import (
     ZilPageClientCommentsEndpoint,
     ZilPageClientCommentDetailEndpoint,
 )
+from plane.app.views.project.zil_scripts import (
+    ZilScriptBatchesEndpoint,
+    ZilScriptBatchScriptsEndpoint,
+    ZilScriptBatchSendEndpoint,
+    ZilScriptDetailEndpoint,
+)
 
 
 urlpatterns = [
+    # Zil scripts: the "Guiones" tab of a brand (batches written straight in Ops)
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/",
+        ZilScriptBatchesEndpoint.as_view(),
+        name="zil-script-batches",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/scripts/",
+        ZilScriptBatchScriptsEndpoint.as_view(),
+        name="zil-script-batch-scripts",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/scripts/<uuid:script_id>/",
+        ZilScriptDetailEndpoint.as_view(),
+        name="zil-script-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/send/",
+        ZilScriptBatchSendEndpoint.as_view(),
+        name="zil-script-batch-send",
+    ),
     # Zil brands: the person's brand projects ("Mis marcas") and a brand's live sheet ("Marca" tab)
     path("workspaces/<str:slug>/zil-brands/", ZilMyBrandsEndpoint.as_view(), name="zil-my-brands"),
     path(

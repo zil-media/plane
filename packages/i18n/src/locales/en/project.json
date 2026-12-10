@@ -719,29 +719,22 @@
       "load_error": "We couldn't load the scripts. Try again in a moment.",
       "previous_script": "Previous script",
       "next_script": "Next script",
-      "discard_need_reason": "Write why it doesn't work to discard it."
+      "discard_need_reason": "Write why it doesn't work to discard it.",
+      "version": "Version {version}"
     }
   },
   "zil_scripts": {
     "title": "Scripts",
-    "new_batch": "New batch",
-    "new_batch_title": "New script batch",
-    "new_batch_text": "One post per script is created, in the Script state, with the parts of the structure you pick. Then you fill them in one by one.",
-    "batch_name": "Batch name",
-    "batch_name_placeholder": "January scripts",
+    "new_batch": "New tab",
+    "new_batch_title": "New scripts tab",
+    "new_batch_text": "Like a new tab of the doc: one post per script is created, in the Script state, with Hook, Body and Close. Then you fill them in one by one and can add or rename parts.",
+    "batch_name": "Tab name",
+    "batch_name_placeholder": "January",
     "batch_count": "Number of scripts",
-    "structure": "Structure",
-    "structure_hint": "The parts each script starts with. You can add, rename or remove them later.",
-    "structures": {
-      "short": "Hook · Body · Close",
-      "ad": "Hook · Problem · Offer · Call to action",
-      "product": "Hook · Product · Terms · Call to action"
-    },
-    "create_batch": "Create batch",
+    "create_batch": "Create tab",
     "creating": "Creating…",
     "empty_title": "Write this month's scripts here",
     "empty_text": "Each script becomes a post in the calendar: the client reviews it one at a time in their portal, and once approved it moves on to production with the video.",
-    "batches": "Batches",
     "ready_count": "{ready} of {total} ready",
     "add_script": "Add script",
     "untitled": "Untitled script",
@@ -809,8 +802,12 @@
     "sent": "The scripts were sent to the client.",
     "delete_script": "Delete script",
     "load_error": "We couldn't load the scripts. Try again in a moment.",
-    "batch_name_required": "Give the batch a name.",
+    "batch_name_required": "Give the tab a name.",
     "batch_count_invalid": "Between 1 and 60 scripts.",
-    "shortcut_next": "⌘ Enter for the next one"
+    "shortcut_next": "⌘ Enter for the next one",
+    "portal_off": "Turn on the client portal in the Brand tab to send scripts.",
+    "see_comments": "{count, plural, one{See the client's comment} other{See the client's # comments}}",
+    "changes_hint": "The client asked for changes. Fix the script and send it again: they get it as a new version.",
+    "version_short": "v{version}"
   }
 }

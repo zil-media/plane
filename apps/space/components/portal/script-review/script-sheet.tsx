@@ -203,7 +203,10 @@ export function PortalScriptSheet({ script, verdict, editable, onChange }: Props
       {/* number, title, details and goal */}
       <header className="space-y-3">
         <div className="space-y-1">
-          <p className="text-12 text-tertiary">{script.code}</p>
+          <p className="text-12 text-tertiary">
+            {script.code}
+            {(script.version ?? 1) > 1 && ` · ${t("zil_portal.scripts.version", { version: script.version })}`}
+          </p>
           <h4 className="text-20 font-medium break-words text-primary">{script.title}</h4>
         </div>
         {script.details.length > 0 && (

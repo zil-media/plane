@@ -377,3 +377,87 @@ class ZilClientStatesTemplate(BaseModel):
 
     def __str__(self):
         return f"{self.workspace_id} <- {self.template_project_id}"
+
+
+class ZilScriptBatch(BaseModel):
+    """A batch of scripts the team writes straight in Ops ("Guiones de diciembre"), in the brand's
+    "Guiones" tab. Each script is the first stage of a post (a work item) of the brand's calendar."""
+
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE, related_name="zil_script_batches")
+    title = models.CharField(max_length=255)
+
+    class Meta:
+        verbose_name = "Zil Script Batch"
+        verbose_name_plural = "Zil Script Batches"
+        db_table = "zil_script_batches"
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"{self.title} ({self.project_id})"
+
+
+class ZilScript(BaseModel):
+    """A script of a batch, on its post: the post's name is the script's title and its target date
+    the publish date. `content` keeps the boxes as the team wrote them: details, objective, parts
+    (label, time, voice, screen, visual), questions and the copy / references / production boxes.
+
+    `status` is where the client's review is: "draft" (not sent), "review" (sent, waiting),
+    "approved", "changes" or "discarded". A script sent again after changes is a new `version`."""
+
+    DRAFT = "draft"
+    REVIEW = "review"
+    APPROVED = "approved"
+    CHANGES = "changes"
+    DISCARDED = "discarded"
+    STATUSES = (DRAFT, REVIEW, APPROVED, CHANGES, DISCARDED)
+
+    batch = models.ForeignKey(ZilScriptBatch, on_delete=models.CASCADE, related_name="scripts")
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE, related_name="zil_scripts")
+    issue = models.OneToOneField("db.Issue", on_delete=models.CASCADE, related_name="zil_script")
+    position = models.PositiveIntegerField(default=0)
+    code = models.CharField(max_length=32, blank=True, default="")
+    content = models.JSONField(default=dict)
+    status = models.CharField(max_length=16, default=DRAFT)
+    version = models.PositiveIntegerField(default=1)
+    # the first time it reached the client: its window for changes counts from here
+    sent_at = models.DateTimeField(null=True, blank=True)
+    rounds_used = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "Zil Script"
+        verbose_name_plural = "Zil Scripts"
+        db_table = "zil_scripts"
+        ordering = ("position", "created_at")
+
+    def __str__(self):
+        return f"{self.code} {self.issue_id} ({self.status})"
+
+
+class ZilScriptVerdict(BaseModel):
+    """What a client decided on a script, not sent yet: only they see it until "Enviar revisión".
+
+    `decision` is "approved", "changes", "discarded" or empty; `comments` are their comments on a
+    passage ([{id, part_id, quote, text}]) and `answers` their answers to the questions ({id: text})."""
+
+    script = models.ForeignKey(ZilScript, on_delete=models.CASCADE, related_name="verdicts")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zil_script_verdicts")
+    decision = models.CharField(max_length=16, blank=True, default="")
+    comments = models.JSONField(default=list)
+    answers = models.JSONField(default=dict)
+    reason = models.TextField(blank=True, default="")
+
+    class Meta:
+        verbose_name = "Zil Script Verdict"
+        verbose_name_plural = "Zil Script Verdicts"
+        db_table = "zil_script_verdicts"
+        ordering = ("created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["script", "actor"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="zil_script_verdict_unique_actor",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.actor_id} on {self.script_id}: {self.decision or '-'}"

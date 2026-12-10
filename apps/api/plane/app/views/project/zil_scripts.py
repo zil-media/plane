@@ -1,0 +1,136 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""The "Guiones" tab of a brand's project: batches of scripts written straight in Ops."""
+
+from rest_framework import status
+from rest_framework.response import Response
+
+from plane.app.permissions import ROLE, allow_permission
+from plane.db.models import ZilScript, ZilScriptBatch
+from plane.utils.zil_scripts import (
+    ScriptError,
+    add_script,
+    create_batch,
+    send_scripts,
+    team_batch,
+    team_script,
+    update_script,
+)
+
+from ..base import BaseAPIView
+from .zil_brand import brand_mapping
+
+
+def _not_brand():
+    return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+
+
+def _bad(exc):
+    return Response({"error": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _batch(project_id, batch_id):
+    return ZilScriptBatch.objects.filter(project_id=project_id, pk=batch_id).select_related("project").first()
+
+
+class ZilScriptBatchesEndpoint(BaseAPIView):
+    """GET → the brand's batches with their scripts, newest first.
+    POST {title, count} → a new batch: one post per script, in the "Guion" state."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        batches = ZilScriptBatch.objects.filter(project_id=project_id)[:50]
+        return Response({"batches": [team_batch(batch) for batch in batches]})
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return _not_brand()
+        try:
+            batch = create_batch(
+                mapping.project,
+                request.data.get("title"),
+                request.data.get("count"),
+                request.user,
+            )
+        except ScriptError as exc:
+            return _bad(exc)
+        return Response(team_batch(batch), status=status.HTTP_201_CREATED)
+
+
+class ZilScriptBatchScriptsEndpoint(BaseAPIView):
+    """POST → one more script at the end of the batch."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, batch_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        batch = _batch(project_id, batch_id)
+        if batch is None:
+            return Response({"error": "Batch not found"}, status=status.HTTP_404_NOT_FOUND)
+        script = add_script(batch, request.user)
+        return Response(team_script(script), status=status.HTTP_201_CREATED)
+
+
+class ZilScriptDetailEndpoint(BaseAPIView):
+    """PUT → save the script (and its post's name, date and network/format labels).
+    DELETE → remove the script and its post."""
+
+    def _script(self, project_id, batch_id, script_id):
+        return (
+            ZilScript.objects.filter(
+                project_id=project_id, batch_id=batch_id, pk=script_id, issue__deleted_at__isnull=True
+            )
+            .select_related("issue", "batch")
+            .first()
+        )
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def put(self, request, slug, project_id, batch_id, script_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        script = self._script(project_id, batch_id, script_id)
+        if script is None:
+            return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            update_script(script, request.data, request.user)
+        except ScriptError as exc:
+            return _bad(exc)
+        return Response(team_script(script))
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def delete(self, request, slug, project_id, batch_id, script_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        script = self._script(project_id, batch_id, script_id)
+        if script is None:
+            return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
+        # the post goes to Ops' trash like any deleted work item; the script goes with it
+        script.issue.delete()
+        script.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ZilScriptBatchSendEndpoint(BaseAPIView):
+    """POST {scripts: [ids]} → send those that are ready to the brand's clients (one email)."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, batch_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        batch = _batch(project_id, batch_id)
+        if batch is None:
+            return Response({"error": "Batch not found"}, status=status.HTTP_404_NOT_FOUND)
+        ids = request.data.get("scripts")
+        if not isinstance(ids, list):
+            return Response({"scripts": "A list of script ids"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            send_scripts(batch, ids, request.user)
+        except ScriptError as exc:
+            return _bad(exc)
+        return Response(team_batch(batch))

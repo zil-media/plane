@@ -45,8 +45,12 @@ export type TZilScript = {
   questions: { id: string; text: string }[];
   boxes: Record<TZilScriptBox, { text: string; client_visible: boolean }>;
   status: TZilScriptReviewStatus;
+  /** 1, then +1 each time it goes back to the client after changes */
+  version: number;
   /** client comments not answered yet */
   open_comments: number;
+  /** the post in Ops ("/slug/browse/ATE-12/"), where the client's comments are */
+  issue_path: string;
 };
 
 export type TZilScriptBatch = {
@@ -55,8 +59,6 @@ export type TZilScriptBatch = {
   created_at: string;
   scripts: TZilScript[];
 };
-
-export type TZilScriptStructure = "short" | "ad" | "product";
 
 /**
  * The scripts of a brand (the "Guiones" tab): batches written directly in Ops, one post per script.
@@ -81,7 +83,7 @@ export class ZilScriptsService extends APIService {
   async createBatch(
     workspaceSlug: string,
     projectId: string,
-    data: { title: string; count: number; structure: TZilScriptStructure }
+    data: { title: string; count: number }
   ): Promise<TZilScriptBatch> {
     return this.post(`${this.base(workspaceSlug, projectId)}/`, data)
       .then((response) => response?.data)

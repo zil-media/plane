@@ -4,32 +4,31 @@
  * See the LICENSE file for details.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { EModalPosition, EModalWidth, Input, ModalCore } from "@plane/ui";
-import { cn } from "@plane/utils";
-// services
-import type { TZilScriptStructure } from "@/services/zil-scripts.service";
-
-/** The structures the team's scripts already use (from the brands' script docs in Drive). */
-const STRUCTURES: TZilScriptStructure[] = ["short", "ad", "product"];
 
 type Props = {
   isOpen: boolean;
   onClose: () => void;
-  onCreate: (data: { title: string; count: number; structure: TZilScriptStructure }) => Promise<void>;
+  onCreate: (data: { title: string; count: number }) => Promise<void>;
+  /** the name it suggests (the month after the last tab) */
+  suggestedTitle: string;
 };
 
-/** "Nuevo lote": a name, how many scripts, and the parts each one starts with. */
-export function ZilNewBatchModal({ isOpen, onClose, onCreate }: Props) {
+/** A new tab of scripts ("Enero"): its name and how many scripts it starts with. */
+export function ZilNewBatchModal({ isOpen, onClose, onCreate, suggestedTitle }: Props) {
   const { t } = useTranslation();
   const [title, setTitle] = useState("");
   const [count, setCount] = useState("10");
-  const [structure, setStructure] = useState<TZilScriptStructure>("short");
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // each time it opens, the name of the month that comes next
+  useEffect(() => {
+    if (isOpen) setTitle(suggestedTitle);
+  }, [isOpen, suggestedTitle]);
 
   const submit = async () => {
     const amount = Number(count);
@@ -37,7 +36,7 @@ export function ZilNewBatchModal({ isOpen, onClose, onCreate }: Props) {
     if (!Number.isInteger(amount) || amount < 1 || amount > 60) return setError(t("zil_scripts.batch_count_invalid"));
     setCreating(true);
     try {
-      await onCreate({ title: title.trim(), count: amount, structure });
+      await onCreate({ title: title.trim(), count: amount });
       setTitle("");
       setCount("10");
       onClose();
@@ -90,32 +89,6 @@ export function ZilNewBatchModal({ isOpen, onClose, onCreate }: Props) {
             />
           </label>
         </div>
-        <fieldset className="space-y-2">
-          <legend className="text-13 text-tertiary">{t("zil_scripts.structure")}</legend>
-          <p className="text-12 text-placeholder">{t("zil_scripts.structure_hint")}</p>
-          <div className="space-y-1.5">
-            {STRUCTURES.map((option) => (
-              <label
-                key={option}
-                className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-13",
-                  structure === option
-                    ? "border-accent-strong bg-accent-subtle text-primary"
-                    : "border-subtle text-secondary"
-                )}
-              >
-                <input
-                  type="radio"
-                  name="structure"
-                  checked={structure === option}
-                  onChange={() => setStructure(option)}
-                  className="accent-(--color-accent-primary)"
-                />
-                {t(`zil_scripts.structures.${option}`)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
         {error && <p className="text-13 text-danger-primary">{error}</p>}
         <div className="flex justify-end gap-2 border-t border-subtle pt-4">
           <Button variant="secondary" size="lg" type="button" onClick={onClose}>

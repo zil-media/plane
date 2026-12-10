@@ -191,6 +191,10 @@ export type TZilPortalScript = {
   /** what the team needs the client to confirm ("[VALIDAR]") */
   questions: { id: string; text: string }[];
   sections: TZilPortalScriptSection[];
+  /** false once decided and sent: the client reads it, nothing else */
+  waiting?: boolean;
+  /** 1, then +1 each time the team sends it again after changes */
+  version?: number;
 };
 
 export type TZilPortalScriptDecision = "approved" | "changes" | "discarded";

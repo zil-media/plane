@@ -108,4 +108,7 @@ from .zil_brand import (
     ZilPostReview,
     ZilChangeDraft,
     ZilClientStatesTemplate,
+    ZilScript,
+    ZilScriptBatch,
+    ZilScriptVerdict,
 )

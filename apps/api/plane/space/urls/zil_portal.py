@@ -20,6 +20,12 @@ from plane.space.views.zil_portal import (
     PortalPostsEndpoint,
     PortalSendChangesEndpoint,
 )
+from plane.space.views.zil_portal_scripts import (
+    PortalScriptBatchEndpoint,
+    PortalScriptBatchesEndpoint,
+    PortalScriptSendEndpoint,
+    PortalScriptVerdictEndpoint,
+)
 
 urlpatterns = [
     path("portal/", PortalBrandsEndpoint.as_view(), name="zil-portal-brands"),
@@ -67,5 +73,21 @@ urlpatterns = [
         "portal/<uuid:project_id>/assets/<uuid:asset_id>/",
         PortalAssetEndpoint.as_view(),
         name="zil-portal-asset",
+    ),
+    path("portal/<uuid:project_id>/scripts/", PortalScriptBatchesEndpoint.as_view(), name="zil-portal-scripts"),
+    path(
+        "portal/<uuid:project_id>/scripts/<uuid:batch_id>/",
+        PortalScriptBatchEndpoint.as_view(),
+        name="zil-portal-script-batch",
+    ),
+    path(
+        "portal/<uuid:project_id>/scripts/<uuid:batch_id>/<uuid:script_id>/verdict/",
+        PortalScriptVerdictEndpoint.as_view(),
+        name="zil-portal-script-verdict",
+    ),
+    path(
+        "portal/<uuid:project_id>/scripts/<uuid:batch_id>/send/",
+        PortalScriptSendEndpoint.as_view(),
+        name="zil-portal-script-send",
     ),
 ]

@@ -719,29 +719,22 @@
       "load_error": "No pudimos cargar los guiones. Probá de nuevo en un momento.",
       "previous_script": "Guion anterior",
       "next_script": "Guion siguiente",
-      "discard_need_reason": "Escribí por qué no va para poder descartarlo."
+      "discard_need_reason": "Escribí por qué no va para poder descartarlo.",
+      "version": "Versión {version}"
     }
   },
   "zil_scripts": {
     "title": "Guiones",
-    "new_batch": "Nuevo lote",
-    "new_batch_title": "Nuevo lote de guiones",
-    "new_batch_text": "Se crea una publicación por guion, en estado Guion, con los tramos de la estructura que elijas. Después los completás uno por uno.",
-    "batch_name": "Nombre del lote",
-    "batch_name_placeholder": "Guiones de enero",
+    "new_batch": "Nueva pestaña",
+    "new_batch_title": "Nueva pestaña de guiones",
+    "new_batch_text": "Como una pestaña nueva del doc: se crea una publicación por guion, en estado Guion, con Hook, Cuerpo y Cierre. Después los completás uno por uno y podés sumar o renombrar tramos.",
+    "batch_name": "Nombre de la pestaña",
+    "batch_name_placeholder": "Enero",
     "batch_count": "Cantidad de guiones",
-    "structure": "Estructura",
-    "structure_hint": "Los tramos con los que nace cada guion. Después podés sumar, renombrar o sacar.",
-    "structures": {
-      "short": "Gancho · Desarrollo · Cierre",
-      "ad": "Gancho · Problema · Oferta · Llamado",
-      "product": "Gancho · Producto · Condiciones · Llamado"
-    },
-    "create_batch": "Crear lote",
+    "create_batch": "Crear pestaña",
     "creating": "Creando…",
     "empty_title": "Armá los guiones del mes acá",
     "empty_text": "Cada guion queda como una publicación del calendario: el cliente lo revisa de a uno en su portal, y cuando lo aprueba sigue a producción con el video.",
-    "batches": "Lotes",
     "ready_count": "{ready} de {total} listos",
     "add_script": "Agregar guion",
     "untitled": "Guion sin título",
@@ -809,8 +802,12 @@
     "sent": "Le mandamos los guiones al cliente.",
     "delete_script": "Eliminar guion",
     "load_error": "No pudimos cargar los guiones. Probá de nuevo en un momento.",
-    "batch_name_required": "Ponele un nombre al lote.",
+    "batch_name_required": "Ponele un nombre a la pestaña.",
     "batch_count_invalid": "Entre 1 y 60 guiones.",
-    "shortcut_next": "⌘ Enter para el siguiente"
+    "shortcut_next": "⌘ Enter para el siguiente",
+    "portal_off": "Activá el portal del cliente en la pestaña Marca para poder enviarle guiones.",
+    "see_comments": "{count, plural, one{Ver el comentario del cliente} other{Ver los # comentarios del cliente}}",
+    "changes_hint": "El cliente pidió cambios. Corregí el guion y volvé a enviarlo: le llega como versión nueva.",
+    "version_short": "v{version}"
   }
 }

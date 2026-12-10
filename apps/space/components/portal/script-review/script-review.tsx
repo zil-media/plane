@@ -7,7 +7,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog, Menu, Transition } from "@headlessui/react";
 import { Check, ChevronLeft, ChevronRight, Ellipsis, MoveRight } from "lucide-react";
-import useSWR from "swr";
+import useSWR, { mutate as refresh } from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -77,31 +77,45 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   const [confirmingSend, setConfirmingSend] = useState(false);
   const [sending, setSending] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  // the batch the screen was set up for: a refetch (focus, after sending) never moves the client
+  const loadedFor = useRef<string | null>(null);
+  const timers = useRef<Record<string, number>>({});
 
-  // where the client left off: the first script without a decision
+  // where the client left off: the first script without a decision, once per batch
   useEffect(() => {
-    if (!data) return;
+    if (!data || !batchId) return;
+    if (loadedFor.current === batchId) return;
+    loadedFor.current = batchId;
     setVerdicts(data.verdicts);
     const first = data.batch.scripts.findIndex((script) => !data.verdicts[script.id]?.decision);
     setIndex(first < 0 ? data.batch.scripts.length : first);
-  }, [data]);
+  }, [data, batchId]);
+  useEffect(() => {
+    if (!batchId) loadedFor.current = null;
+  }, [batchId]);
   useEffect(() => {
     setNeedFeedback(false);
     scroller.current?.scrollTo({ top: 0 });
   }, [index]);
 
   const review = data?.batch.review ?? null;
-  const editable = !preview && (review ? review.open : true);
   const script: TZilPortalScript | undefined = scripts[index];
+  // a script the client already sent a decision on (or a new version replaced) is read-only
+  const editable = !preview && (review ? review.open : true) && script?.waiting !== false;
   const verdict = (script && verdicts[script.id]) || EMPTY;
   const reviewed = scripts.filter((item) => verdicts[item.id]?.decision).length;
 
-  const save = (scriptId: string, next: TZilPortalScriptVerdict) => {
-    setVerdicts((now) => ({ ...now, [scriptId]: next }));
+  // a decision is kept right away; typing (comments, answers) once it pauses
+  const save = (scriptId: string, next: TZilPortalScriptVerdict, now = true) => {
+    setVerdicts((current) => ({ ...current, [scriptId]: next }));
     if (preview || !batchId) return;
-    void portalService
-      .saveScriptVerdict(projectId, batchId, scriptId, next)
-      .catch(() => setToast({ type: TOAST_TYPE.ERROR, title: t("zil_portal.send_error") }));
+    window.clearTimeout(timers.current[scriptId]);
+    const send = () =>
+      void portalService
+        .saveScriptVerdict(projectId, batchId, scriptId, next)
+        .catch(() => setToast({ type: TOAST_TYPE.ERROR, title: t("zil_portal.send_error") }));
+    if (now) send();
+    else timers.current[scriptId] = window.setTimeout(send, 600);
   };
   // after a decision: the next script still to decide, or the summary
   const advance = (from: number, decided: Record<string, TZilPortalScriptVerdict>) => {
@@ -163,6 +177,8 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
       setConfirmingSend(false);
       setToast({ type: TOAST_TYPE.SUCCESS, title: t("zil_portal.scripts.sent") });
       await mutate();
+      // the batch's card above the calendar shows what is left (or goes away)
+      await refresh(`PORTAL_SCRIPT_BATCHES_${projectId}`);
       onClose();
     } catch {
       setToast({ type: TOAST_TYPE.ERROR, title: t("zil_portal.send_error") });
@@ -313,7 +329,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                       editable={editable}
                       onChange={(next) => {
                         setNeedFeedback(false);
-                        save(script.id, next);
+                        save(script.id, next, false);
                       }}
                     />
                   </div>

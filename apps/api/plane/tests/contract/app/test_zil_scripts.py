@@ -1,0 +1,343 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""Scripts written straight in Ops ("Guiones" tab) and reviewed by the brand's clients in the portal."""
+
+from datetime import timedelta
+from unittest import mock
+
+import pytest
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from plane.db.models import (
+    IssueComment,
+    IssueLabel,
+    Notification,
+    User,
+    ZilBrandProject,
+    ZilClientPortal,
+    ZilScript,
+    ZilScriptVerdict,
+)
+
+KFC = "0123456789abcdef0123c001"
+WENDYS = "0123456789abcdef0123c002"
+EMAIL_TASK = "plane.bgtasks.agent_pipeline_task.send_support_email_task.delay"
+ACTIVITY_TASK = "plane.bgtasks.issue_activities_task.issue_activity.delay"
+
+
+@pytest.fixture(autouse=True)
+def service_key():
+    with mock.patch.dict("os.environ", {"ZIL_SERVICE_SECRET": "secret"}):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def activities():
+    with mock.patch(ACTIVITY_TASK) as task:
+        yield task
+
+
+@pytest.fixture
+def emails():
+    with mock.patch(EMAIL_TASK) as task:
+        yield task
+
+
+def push(workspace, brands):
+    client = APIClient()
+    client.credentials(HTTP_X_ZIL_SERVICE_KEY="secret")
+    body = {"workspace_slug": workspace.slug, "brands": brands, "authoritative": True}
+    response = client.post("/api/zil/sync/brand-projects/", body, format="json")
+    assert response.status_code == status.HTTP_200_OK, response.data
+    return response.data
+
+
+def brand(brand_id, name, clients=(), team=()):
+    members = [{"email": e} for e in team] + [{"email": e, "role": "client"} for e in clients]
+    return {
+        "brandId": brand_id,
+        "name": name,
+        "logo": f"https://zil.test/logos/{brand_id}.png",
+        "color": "#E2231A",
+        "status": "active",
+        "members": members,
+        "membersAuthoritative": True,
+    }
+
+
+def as_user(user):
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+@pytest.fixture
+def kfc(workspace, emails):
+    """KFC with a CM (cm@zil.test), a client (cliente@kfc.test) and its portal on (2 rounds, 7 days)."""
+    push(
+        workspace,
+        [
+            brand(KFC, "KFC", clients=["cliente@kfc.test"], team=["cm@zil.test"]),
+            brand(WENDYS, "Wendys", clients=["otra@w.test"]),
+        ],
+    )
+    mapping = ZilBrandProject.objects.select_related("project").get(zil_brand_id=KFC)
+    ZilClientPortal.objects.filter(project=mapping.project).update(enabled=True, change_rounds=2, change_days=7)
+    for email in ("cliente@kfc.test", "otra@w.test"):
+        User.objects.filter(email=email).update(last_login_time=timezone.now(), is_password_autoset=False)
+    return mapping
+
+
+@pytest.fixture
+def cm(kfc):
+    return as_user(User.objects.get(email="cm@zil.test"))
+
+
+@pytest.fixture
+def cliente(kfc):
+    return as_user(User.objects.get(email="cliente@kfc.test"))
+
+
+def team_url(workspace, project, path=""):
+    return f"/api/workspaces/{workspace.slug}/projects/{project.id}/zil-scripts/{path}"
+
+
+def portal_url(project, path=""):
+    return f"/api/public/portal/{project.id}/scripts/{path}"
+
+
+def write(script, title="Mantenimiento de planta", **extra):
+    """A ready script, as the panel sends it."""
+    parts = [dict(part, voice=f"{part['label']}: lo que se dice") for part in script["parts"]]
+    return {**script, "title": title, "parts": parts, **extra}
+
+
+def new_batch(cm, workspace, project, count=3):
+    response = cm.post(team_url(workspace, project), {"title": "Diciembre", "count": count}, format="json")
+    assert response.status_code == status.HTTP_201_CREATED, response.data
+    return response.data
+
+
+def save(cm, workspace, project, batch, script):
+    response = cm.put(team_url(workspace, project, f"{batch['id']}/scripts/{script['id']}/"), script, format="json")
+    assert response.status_code == status.HTTP_200_OK, response.data
+    return response.data
+
+
+def sent_batch(cm, workspace, project, count=3):
+    """A batch whose scripts are all written and sent to the client."""
+    batch = new_batch(cm, workspace, project, count)
+    scripts = [
+        save(cm, workspace, project, batch, write(s, title=f"Guion {i}")) for i, s in enumerate(batch["scripts"])
+    ]
+    response = cm.post(
+        team_url(workspace, project, f"{batch['id']}/send/"), {"scripts": [s["id"] for s in scripts]}, format="json"
+    )
+    assert response.status_code == status.HTTP_200_OK, response.data
+    return response.data
+
+
+@pytest.mark.contract
+class TestTeam:
+    @pytest.mark.django_db
+    def test_a_new_tab_makes_one_post_per_script_in_guion_with_hook_cuerpo_cierre(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=3)
+
+        assert [s["code"] for s in batch["scripts"]] == ["01", "02", "03"]
+        assert [p["label"] for p in batch["scripts"][0]["parts"]] == ["Hook", "Cuerpo", "Cierre"]
+        scripts = ZilScript.objects.filter(batch_id=batch["id"]).select_related("issue__state")
+        assert {s.issue.state.name for s in scripts} == {"Guion"}
+        assert all(s.status == "draft" for s in scripts)
+        listed = cm.get(team_url(workspace, kfc.project)).data["batches"]
+        assert [b["title"] for b in listed] == ["Diciembre"]
+
+    @pytest.mark.django_db
+    def test_a_tab_needs_a_name_and_between_1_and_60_scripts(self, workspace, kfc, cm):
+        for body in ({"title": "", "count": 3}, {"title": "Enero", "count": 0}, {"title": "Enero", "count": 61}):
+            response = cm.post(team_url(workspace, kfc.project), body, format="json")
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    @pytest.mark.django_db
+    def test_saving_keeps_the_post_in_step_name_date_and_network_and_format_labels(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        body = write(script, details={**script["details"], "network": "TikTok", "format": "Reel"})
+        saved = save(cm, workspace, kfc.project, batch, {**body, "publish_date": "2026-12-17"})
+
+        issue = ZilScript.objects.get(pk=script["id"]).issue
+        assert issue.name == "Mantenimiento de planta" and str(issue.target_date) == "2026-12-17"
+        labels = set(IssueLabel.objects.filter(issue=issue).values_list("label__name", flat=True))
+        assert labels == {"TikTok", "Reel"}
+        assert saved["title"] == "Mantenimiento de planta"
+        bad = cm.put(
+            team_url(workspace, kfc.project, f"{batch['id']}/scripts/{script['id']}/"),
+            {**body, "publish_date": "mañana"},
+            format="json",
+        )
+        assert bad.status_code == status.HTTP_400_BAD_REQUEST
+
+    @pytest.mark.django_db
+    def test_only_ready_scripts_go_and_the_client_gets_one_email(self, workspace, kfc, cm, emails):
+        batch = new_batch(cm, workspace, kfc.project, count=2)
+        ready = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+        emails.reset_mock()
+
+        response = cm.post(
+            team_url(workspace, kfc.project, f"{batch['id']}/send/"),
+            {"scripts": [ready["id"], batch["scripts"][1]["id"]]},
+            format="json",
+        )
+
+        statuses = {s["id"]: s["status"] for s in response.data["scripts"]}
+        assert statuses == {ready["id"]: "review", batch["scripts"][1]["id"]: "draft"}
+        to = [call.kwargs.get("to") or call.args[0] for call in emails.call_args_list]
+        assert len(emails.call_args_list) == 1 and "cliente@kfc.test" in str(to)
+
+    @pytest.mark.django_db
+    def test_with_the_portal_off_nothing_is_sent(self, workspace, kfc, cm):
+        ZilClientPortal.objects.filter(project=kfc.project).update(enabled=False)
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        ready = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+
+        response = cm.post(
+            team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [ready["id"]]}, format="json"
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST and response.data["code"] == "portal_off"
+        assert ZilScript.objects.get(pk=ready["id"]).status == "draft"
+
+    @pytest.mark.django_db
+    def test_the_client_cannot_use_the_team_panel(self, workspace, kfc, cliente):
+        assert cliente.get(team_url(workspace, kfc.project)).status_code in (403, 404)
+
+
+@pytest.mark.contract
+class TestPortal:
+    @pytest.mark.django_db
+    def test_the_client_sees_the_batch_card_and_only_what_is_meant_for_them(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=2)
+        script = write(batch["scripts"][0])
+        script["boxes"]["production"] = {"text": "Planos internos", "client_visible": False}
+        script["boxes"]["copy"] = {"text": "El copy", "client_visible": True}
+        save(cm, workspace, kfc.project, batch, script)
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+
+        cards = cliente.get(portal_url(kfc.project)).data["batches"]
+        assert cards == [{"id": batch["id"], "title": "Diciembre", "count": 1, "reviewed": 0}]
+        detail = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data
+        seen = detail["batch"]["scripts"]
+        assert [s["id"] for s in seen] == [script["id"]]  # the draft one never leaves
+        assert [section["kind"] for section in seen[0]["sections"]] == ["copy"]
+        assert "Planos internos" not in str(detail)
+        assert detail["batch"]["review"]["left"] == 2 and detail["batch"]["review"]["open"]
+
+    @pytest.mark.django_db
+    def test_a_client_of_another_brand_sees_nothing(self, workspace, kfc, cm):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        otra = as_user(User.objects.get(email="otra@w.test"))
+        assert otra.get(portal_url(kfc.project)).status_code == status.HTTP_404_NOT_FOUND
+        assert otra.get(portal_url(kfc.project, f"{batch['id']}/")).status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.django_db
+    def test_the_team_previews_but_never_decides(self, workspace, kfc, cm):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script_id = batch["scripts"][0]["id"]
+        assert cm.get(portal_url(kfc.project, f"{batch['id']}/")).status_code == status.HTTP_200_OK
+        response = cm.put(
+            portal_url(kfc.project, f"{batch['id']}/{script_id}/verdict/"), {"decision": "approved"}, format="json"
+        )
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.django_db
+    def test_the_review_applies_each_decision_and_the_team_hears_it_once(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=3)
+        a, b, c = batch["scripts"]
+        question = {"id": "q1", "text": "¿Qué modelos hay en stock?"}
+        save(cm, workspace, kfc.project, batch, {**a, "questions": [question]})
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        cliente.put(f"{base}{a['id']}/verdict/", {"decision": "approved", "answers": {"q1": "Dogo 180"}}, format="json")
+        comment = {"id": "c1", "part_id": b["parts"][1]["id"], "quote": "lo que se dice", "text": "Más corto"}
+        cliente.put(f"{base}{b['id']}/verdict/", {"decision": "changes", "comments": [comment]}, format="json")
+        cliente.put(f"{base}{c['id']}/verdict/", {"decision": "discarded", "reason": "Ya lo hicimos"}, format="json")
+        assert cliente.get(portal_url(kfc.project)).data["batches"][0]["reviewed"] == 3
+
+        response = cliente.post(f"{base}send/", {"confirm": True}, format="json")
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert response.data["counts"] == {"approved": 1, "changes": 1, "discarded": 1}
+        scripts = {s.id.hex: s for s in ZilScript.objects.filter(batch_id=batch["id"]).select_related("issue__state")}
+        get = lambda raw: scripts[raw.replace("-", "")]  # noqa: E731
+        assert get(a["id"]).status == "approved" and get(a["id"]).issue.state.name == "Producción"
+        assert get(b["id"]).status == "changes" and get(b["id"]).rounds_used == 1
+        assert get(c["id"]).status == "discarded" and get(c["id"]).issue.state.name == "Idea"
+        texts = " ".join(IssueComment.objects.filter(access="EXTERNAL").values_list("comment_html", flat=True))
+        assert "Dogo 180" in texts and "«lo que se dice»" in texts and "Más corto" in texts and "Ya lo hicimos" in texts
+        # one notice per person of the team (no CM set here: the project's team), for the whole review
+        notices = Notification.objects.filter(title__contains="revisó")
+        assert notices.count() == notices.values("receiver").distinct().count() >= 1
+        assert not ZilScriptVerdict.objects.exists()
+        # nothing left to review: the card goes away
+        assert cliente.get(portal_url(kfc.project)).data["batches"] == []
+
+    @pytest.mark.django_db
+    def test_changes_are_refused_once_the_rounds_are_used(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = ZilScript.objects.get(pk=batch["scripts"][0]["id"])
+        script.rounds_used = 2
+        script.save()
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        comment = {"id": "c1", "part_id": batch["scripts"][0]["parts"][0]["id"], "quote": "x", "text": "y"}
+        cliente.put(f"{base}{script.id}/verdict/", {"decision": "changes", "comments": [comment]}, format="json")
+
+        response = cliente.post(f"{base}send/", {"confirm": True}, format="json")
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        script.refresh_from_db()
+        assert script.status == "review" and script.rounds_used == 2
+
+    @pytest.mark.django_db
+    def test_changes_are_refused_when_the_time_is_over(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        ZilScript.objects.filter(batch_id=batch["id"]).update(sent_at=timezone.now() - timedelta(days=30))
+        script_id = batch["scripts"][0]["id"]
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        comment = {"id": "c1", "part_id": batch["scripts"][0]["parts"][0]["id"], "quote": "x", "text": "y"}
+        cliente.put(f"{base}{script_id}/verdict/", {"decision": "changes", "comments": [comment]}, format="json")
+
+        assert cliente.post(f"{base}send/", {"confirm": True}, format="json").status_code == 400
+        # approving is still possible
+        cliente.put(f"{base}{script_id}/verdict/", {"decision": "approved"}, format="json")
+        assert cliente.post(f"{base}send/", {"confirm": True}, format="json").status_code == 200
+
+    @pytest.mark.django_db
+    def test_a_script_sent_again_after_changes_is_a_new_version_with_a_clean_review(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        comment = {"id": "c1", "part_id": script["parts"][0]["id"], "quote": "x", "text": "y"}
+        cliente.put(f"{base}{script['id']}/verdict/", {"decision": "changes", "comments": [comment]}, format="json")
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+
+        again = ZilScript.objects.get(pk=script["id"])
+        assert again.status == "review" and again.version == 2 and again.rounds_used == 1
+        detail = cliente.get(base).data
+        assert detail["verdicts"] == {} and detail["batch"]["review"]["left"] == 1
+
+    @pytest.mark.django_db
+    def test_a_decided_script_cannot_be_changed_by_the_client(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script_id = batch["scripts"][0]["id"]
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        cliente.put(f"{base}{script_id}/verdict/", {"decision": "approved"}, format="json")
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+
+        response = cliente.put(f"{base}{script_id}/verdict/", {"decision": "discarded"}, format="json")
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert cliente.get(base).data["verdicts"][script_id]["decision"] == "approved"

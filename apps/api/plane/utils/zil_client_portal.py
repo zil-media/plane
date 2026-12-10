@@ -67,6 +67,8 @@ INVITE_DAYS = 7
 CONTENT_STATES = [
     {"name": "Idea", "color": "#A3A3A3", "group": "backlog", "sequence": 100000},
     {"name": "Guion", "color": "#3F76FF", "group": "started", "sequence": 105000},
+    # an approved script's post, until its video or design is done (plane.utils.zil_scripts)
+    {"name": "Producción", "color": "#6366F1", "group": "started", "sequence": 107500},
     {"name": "Diseño", "color": "#8B5CF6", "group": "started", "sequence": 110000},
     {"name": REVIEW_STATE, "color": "#F59E0B", "group": "started", "sequence": 115000},
     {"name": SCHEDULED_STATE, "color": "#26B5CE", "group": "started", "sequence": 120000},
