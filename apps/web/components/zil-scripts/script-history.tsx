@@ -9,9 +9,10 @@ import { History, MessageSquare, RotateCcw, Send, X } from "lucide-react";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { AlertModalCore, Loader } from "@plane/ui";
+import { Button } from "@makeplane/propel/components/button";
+import { setToast } from "@plane/blocks/toast";
+import { ConfirmDialog } from "@plane/blocks/dialog";
+import { Loader } from "@plane/blocks/skeleton";
 import { cn } from "@plane/utils";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
@@ -187,10 +188,10 @@ export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, on
       onRestored(restored);
       await mutate();
       setConfirming(false);
-      setToast({ type: TOAST_TYPE.SUCCESS, title: t("zil_scripts.history.restored") });
+      setToast({ type: "success", title: t("zil_scripts.history.restored") });
       onClose();
     } catch {
-      setToast({ type: TOAST_TYPE.ERROR, title: t("zil_scripts.load_error") });
+      setToast({ type: "error", title: t("zil_scripts.load_error") });
     } finally {
       setRestoring(false);
     }
@@ -223,15 +224,20 @@ export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, on
             <Button
               variant="secondary"
               size="lg"
-              prependIcon={<RotateCcw className="size-3.5" />}
+              stretch="auto"
+              icon={<RotateCcw className="size-3.5" />}
+              label={t("zil_scripts.history.restore")}
               onClick={() => setConfirming(true)}
-            >
-              {t("zil_scripts.history.restore")}
-            </Button>
+            />
           )}
-          <Button variant="ghost" size="lg" prependIcon={<X className="size-3.5" />} onClick={onClose}>
-            {t("zil_scripts.history.back")}
-          </Button>
+          <Button
+            variant="ghost"
+            size="lg"
+            stretch="auto"
+            icon={<X className="size-3.5" />}
+            label={t("zil_scripts.history.back")}
+            onClick={onClose}
+          />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {!data ? (
@@ -276,7 +282,7 @@ export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, on
           ))}
         </ul>
       </aside>
-      <AlertModalCore
+      <ConfirmDialog
         isOpen={confirming}
         variant="primary"
         title={t("zil_scripts.history.restore_title")}

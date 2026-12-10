@@ -7,7 +7,7 @@
 import { FileText } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
+import { Button } from "@makeplane/propel/components/button";
 import type { TZilPortalScriptBatchCard } from "@plane/types";
 
 type Props = {
@@ -41,9 +41,15 @@ export function PortalScriptStrip({ batches, onOpen }: Props) {
                 style={{ width: `${batch.count ? (batch.reviewed / batch.count) * 100 : 0}%` }}
               />
             </div>
-            <Button variant="primary" size="lg" className="self-start" onClick={() => onOpen(batch.id)}>
-              {batch.reviewed > 0 ? t("zil_portal.scripts.resume") : t("zil_portal.scripts.start")}
-            </Button>
+            <div className="self-start">
+              <Button
+                variant="primary"
+                size="lg"
+                stretch="auto"
+                label={batch.reviewed > 0 ? t("zil_portal.scripts.resume") : t("zil_portal.scripts.start")}
+                onClick={() => onOpen(batch.id)}
+              />
+            </div>
           </div>
         ))}
       </div>

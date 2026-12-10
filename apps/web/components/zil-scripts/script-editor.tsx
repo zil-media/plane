@@ -8,10 +8,10 @@ import type { ReactNode } from "react";
 import { ArrowDown, ArrowUp, CircleHelp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { TextArea } from "@plane/ui";
-import { cn, renderFormattedPayloadDate } from "@plane/utils";
+import { TextArea } from "@makeplane/propel/components/text-area";
+import { DateSelect } from "@plane/blocks/property-select";
+import { cn, getDate, renderFormattedPayloadDate } from "@plane/utils";
 // components
-import { DateDropdown } from "@/components/dropdowns/date";
 // services
 import type { TZilScript, TZilScriptBox, TZilScriptDetails, TZilScriptPart } from "@/services/zil-scripts.service";
 
@@ -131,10 +131,10 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
         onChange={(event) => set("voice")(event.target.value)}
         placeholder={t("zil_scripts.voice_placeholder")}
         aria-label={t("zil_scripts.voice")}
-        mode="transparent"
-        textAreaSize="xs"
+        size="lg"
+        surface="inline"
+        autoResize
         rows={1}
-        className="mt-1 resize-none text-16 leading-relaxed text-primary"
       />
       <div className="mt-1 grid grid-cols-1 gap-2 md:grid-cols-2">
         <TextArea
@@ -142,20 +142,20 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
           onChange={(event) => set("screen")(event.target.value)}
           placeholder={t("zil_scripts.screen_placeholder")}
           aria-label={t("zil_scripts.screen")}
-          mode="transparent"
-          textAreaSize="xs"
+          size="md"
+          surface="field"
+          autoResize
           rows={1}
-          className="resize-none bg-layer-1 text-13 font-medium text-primary"
         />
         <TextArea
           value={part.visual}
           onChange={(event) => set("visual")(event.target.value)}
           placeholder={t("zil_scripts.visual_placeholder")}
           aria-label={t("zil_scripts.visual")}
-          mode="transparent"
-          textAreaSize="xs"
+          size="md"
+          surface="inline"
+          autoResize
           rows={1}
-          className="resize-none text-13 text-tertiary"
         />
       </div>
     </div>
@@ -198,8 +198,10 @@ function BoxEditor({
         value={box.text}
         onChange={(event) => onChange({ ...box, text: event.target.value })}
         placeholder={placeholder}
+        size="md"
+        surface="field"
+        autoResize
         rows={2}
-        className="resize-none text-13"
       />
     </div>
   );
@@ -247,10 +249,10 @@ export function ZilScriptEditor({ script, onChange }: Props) {
           onChange={(event) => onChange({ ...script, title: event.target.value })}
           placeholder={t("zil_scripts.title_placeholder")}
           aria-label={t("zil_scripts.title_placeholder")}
-          mode="true-transparent"
-          textAreaSize="xs"
+          size="2xl"
+          surface="inline"
+          autoResize
           rows={1}
-          className="resize-none text-24 font-semibold text-primary"
         />
       </header>
 
@@ -293,13 +295,13 @@ export function ZilScriptEditor({ script, onChange }: Props) {
           />
           <span className="text-13 text-tertiary">{t("zil_scripts.publish_date")}</span>
           <div className="w-fit">
-            <DateDropdown
-              value={script.publish_date}
+            <DateSelect
+              value={getDate(script.publish_date) ?? null}
               onChange={(date) =>
                 onChange({ ...script, publish_date: date ? (renderFormattedPayloadDate(date) ?? null) : null })
               }
-              buttonVariant="border-with-text"
-              isClearable
+              variant="pill-md"
+              clearable
               placeholder={t("zil_scripts.publish_date")}
             />
           </div>
@@ -308,8 +310,10 @@ export function ZilScriptEditor({ script, onChange }: Props) {
             value={script.objective}
             onChange={(event) => onChange({ ...script, objective: event.target.value })}
             placeholder={t("zil_scripts.objective_placeholder")}
+            size="md"
+            surface="field"
+            autoResize
             rows={1}
-            className="resize-none text-13"
           />
         </div>
       </Section>

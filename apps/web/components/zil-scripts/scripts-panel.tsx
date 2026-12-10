@@ -24,9 +24,10 @@ import Link from "next/link";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { AlertModalCore, Loader } from "@plane/ui";
+import { Button } from "@makeplane/propel/components/button";
+import { setToast } from "@plane/blocks/toast";
+import { ConfirmDialog } from "@plane/blocks/dialog";
+import { Loader } from "@plane/blocks/skeleton";
 import { cn } from "@plane/utils";
 // hooks
 import { useZilProjectPortal } from "@/hooks/use-zil-brands";
@@ -190,10 +191,10 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           if (body?.code === "conflict" && body.script) {
             // someone else changed it meanwhile: their text comes in, nothing is overwritten
             await replace(body.script);
-            setToast({ type: TOAST_TYPE.WARNING, title: t("zil_scripts.conflict") });
+            setToast({ type: "warning", title: t("zil_scripts.conflict") });
             return;
           }
-          setToast({ type: TOAST_TYPE.ERROR, title: t("zil_scripts.load_error") });
+          setToast({ type: "error", title: t("zil_scripts.load_error") });
         }
       },
       [batch, workspaceSlug, projectId, t, mutate, replace]
@@ -247,12 +248,12 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         revalidate: false,
       });
       setConfirmingSend(false);
-      setToast({ type: TOAST_TYPE.SUCCESS, title: t("zil_scripts.sent") });
+      setToast({ type: "success", title: t("zil_scripts.sent") });
     } catch (sendError) {
       const code = (sendError as { code?: string } | undefined)?.code;
       setConfirmingSend(false);
       setToast({
-        type: TOAST_TYPE.ERROR,
+        type: "error",
         title: code === "portal_off" ? t("zil_scripts.portal_off") : t("zil_scripts.load_error"),
       });
     } finally {
@@ -300,11 +301,11 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           <Button
             variant="primary"
             size="lg"
-            prependIcon={<Plus className="size-3.5" />}
+            stretch="auto"
+            icon={<Plus className="size-3.5" />}
+            label={t("zil_scripts.new_batch")}
             onClick={() => setCreating(true)}
-          >
-            {t("zil_scripts.new_batch")}
-          </Button>
+          />
         </div>
         {newBatch}
       </div>
@@ -465,12 +466,12 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             <Button
               variant="primary"
               size="lg"
-              prependIcon={<Send className="size-3.5" />}
+              stretch="auto"
+              icon={<Send className="size-3.5" />}
+              label={ready.length > 0 ? t("zil_scripts.send_count", { count: ready.length }) : t("zil_scripts.send")}
               disabled={ready.length === 0}
               onClick={() => setConfirmingSend(true)}
-            >
-              {ready.length > 0 ? t("zil_scripts.send_count", { count: ready.length }) : t("zil_scripts.send")}
-            </Button>
+            />
           </div>
 
           {script && historyOpen && batch && (
@@ -535,22 +536,23 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                 <Button
                   variant="ghost"
                   size="lg"
-                  prependIcon={<ChevronLeft className="size-3.5" />}
+                  stretch="auto"
+                  icon={<ChevronLeft className="size-3.5" />}
+                  label={t("zil_scripts.previous_script")}
                   disabled={index === 0}
                   onClick={() => go(index - 1)}
-                >
-                  {t("zil_scripts.previous_script")}
-                </Button>
+                />
                 <span className="text-12 text-placeholder">{t("zil_scripts.shortcut_next")}</span>
                 <Button
                   variant="secondary"
                   size="lg"
-                  appendIcon={<ChevronRight className="size-3.5" />}
+                  stretch="auto"
+                  icon={<ChevronRight className="size-3.5" />}
+                  iconPosition="end"
+                  label={t("zil_scripts.next_script")}
                   disabled={index >= scripts.length - 1}
                   onClick={() => go(index + 1)}
-                >
-                  {t("zil_scripts.next_script")}
-                </Button>
+                />
               </div>
             </>
           )}
@@ -558,7 +560,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       </div>
 
       {newBatch}
-      <AlertModalCore
+      <ConfirmDialog
         isOpen={confirmingSend}
         variant="primary"
         title={t("zil_scripts.send_confirm_title")}

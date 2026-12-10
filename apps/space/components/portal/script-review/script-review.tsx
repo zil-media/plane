@@ -4,17 +4,18 @@
  * See the LICENSE file for details.
  */
 
-import { Fragment, useEffect, useRef, useState } from "react";
-import { Dialog, Menu, Transition } from "@headlessui/react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Ellipsis, MoveRight } from "lucide-react";
 import useSWR, { mutate as refresh } from "swr";
 // plane imports
+import { Button } from "@makeplane/propel/components/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@makeplane/propel/components/menu";
+import { ConfirmDialog } from "@plane/blocks/dialog";
+import { Loader } from "@plane/blocks/skeleton";
+import { setToast } from "@plane/blocks/toast";
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { SitesPortalService } from "@plane/services";
 import type { TZilPortalScript, TZilPortalScriptDecision, TZilPortalScriptVerdict } from "@plane/types";
-import { AlertModalCore, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 // local imports
 import { ReviewBanner } from "../changes";
@@ -131,7 +132,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
         .saveScriptVerdict(projectId, batchId, scriptId, next)
         .then(() => undefined)
         .catch(() => {
-          setToast({ type: TOAST_TYPE.ERROR, title: t("zil_portal.send_error") });
+          setToast({ type: "error", title: t("zil_portal.send_error") });
         });
       inFlight.current.add(request);
       void request.finally(() => inFlight.current.delete(request));
@@ -202,7 +203,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
       await saveAll();
       await portalService.sendScriptReview(projectId, batchId);
       setConfirmingSend(false);
-      setToast({ type: TOAST_TYPE.SUCCESS, title: t("zil_portal.scripts.sent") });
+      setToast({ type: "success", title: t("zil_portal.scripts.sent") });
       await mutate();
       // the batch's card above the calendar shows what is left (or goes away)
       await refresh(`PORTAL_SCRIPT_BATCHES_${projectId}`);
@@ -213,7 +214,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
       const known = ["changes_closed", "changes_empty", "reason_missing"];
       setConfirmingSend(false);
       setToast({
-        type: TOAST_TYPE.ERROR,
+        type: "error",
         title: code && known.includes(code) ? t(`zil_portal.scripts.errors.${code}`) : t("zil_portal.send_error"),
       });
     } finally {
@@ -231,314 +232,315 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   const toSend = scripts.filter((item) => item.waiting !== false && verdicts[item.id]?.decision).length;
   const onSummary = scripts.length > 0 && index >= scripts.length;
 
+  // hand-rolled like the post's view (post-detail.tsx): Escape closes it (not while a confirmation
+  // is open over it), focus moves in on open and back on close
+  const isOpen = !!batchId;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const onDismiss = useEffectEvent(() => {
+    if (!discarding && !confirmingSend) onClose();
+  });
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('[role="menu"], [role="alertdialog"]')) return;
+      onDismiss();
+    };
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panelRef.current?.focus();
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
   return (
-    <Transition.Root appear show={!!batchId} as={Fragment}>
-      <Dialog as="div" onClose={onClose}>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-300"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-200"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 z-[28] bg-backdrop transition-opacity" />
-        </Transition.Child>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-300"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-200"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <Dialog.Panel>
-            {/* the post detail's modal size on a computer; the whole screen on a phone */}
-            <div className="fixed inset-0 z-[28] bg-surface-1 transition-all duration-300 md:inset-auto md:top-1/2 md:left-1/2 md:h-[80%] md:w-3/5 md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg">
-              <div className="flex size-full flex-col overflow-hidden">
-                {/* header: close, batch, position and its bar */}
-                <div className="w-full flex-shrink-0 space-y-3 border-b border-subtle px-5 pt-5 pb-3">
-                  <div className="flex items-center justify-between gap-3">
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-[28] animate-fade-in bg-backdrop motion-reduce:animate-none" />
+      {/* the post detail's modal size on a computer; the whole screen on a phone */}
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="fixed inset-0 z-[28] animate-fade-in bg-surface-1 transition-all duration-300 outline-none motion-reduce:animate-none md:inset-auto md:top-1/2 md:left-1/2 md:h-[80%] md:w-3/5 md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg"
+      >
+        <div className="flex size-full flex-col overflow-hidden">
+          {/* header: close, batch, position and its bar */}
+          <div className="w-full flex-shrink-0 space-y-3 border-b border-subtle px-5 pt-5 pb-3">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t("zil_portal.close")}
+                className="text-tertiary hover:text-secondary"
+              >
+                <MoveRight className="size-4" />
+              </button>
+              <p id={titleId} className="min-w-0 flex-1 truncate text-center text-13 text-secondary">
+                {data?.batch.title}
+              </p>
+              {scripts.length > 0 && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setIndex((at) => Math.max(0, at - 1))}
+                    disabled={index === 0}
+                    aria-label={t("zil_portal.scripts.previous_script")}
+                    className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
+                  >
+                    <ChevronLeft className="size-4" />
+                  </button>
+                  <span className="text-13 font-medium text-primary tabular-nums">
+                    {onSummary
+                      ? t("zil_portal.scripts.position", { current: scripts.length, total: scripts.length })
+                      : t("zil_portal.scripts.position", { current: index + 1, total: scripts.length })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIndex((at) => Math.min(scripts.length, at + 1))}
+                    disabled={onSummary}
+                    aria-label={t("zil_portal.scripts.next_script")}
+                    className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
+                  >
+                    <ChevronRight className="size-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+            {scripts.length > 0 && (
+              <div className="h-1 w-full overflow-hidden rounded-full bg-layer-3">
+                <div
+                  className="h-full rounded-full bg-accent-primary transition-all duration-300"
+                  style={{ width: `${(reviewed / scripts.length) * 100}%` }}
+                />
+              </div>
+            )}
+            {undo && (
+              <div className="flex items-center justify-between gap-3 rounded-md bg-success-subtle px-3 py-1.5 text-13 text-success-primary">
+                <span className="flex items-center gap-1.5">
+                  <Check className="size-3.5" aria-hidden="true" />
+                  {t("zil_portal.scripts.approved_toast", { code: undo.code })}
+                </span>
+                <button
+                  type="button"
+                  className="font-medium hover:underline"
+                  onClick={() => {
+                    save(undo.scriptId, undo.previous);
+                    setIndex(undo.at);
+                    setUndo(null);
+                  }}
+                >
+                  {t("zil_portal.scripts.undo")}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {error ? (
+            <p className="p-6 text-13 text-tertiary">{t("zil_portal.scripts.load_error")}</p>
+          ) : !data ? (
+            <Loader className="p-6">
+              <Loader.Item height="30px" />
+              <div className="mt-3 space-y-2">
+                <Loader.Item height="20px" width="70%" />
+                <Loader.Item height="20px" width="60%" />
+              </div>
+            </Loader>
+          ) : onSummary ? (
+            /* the summary: what was decided, and "Enviar revisión" */
+            <div ref={scroller} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6">
+              <div className="space-y-1">
+                <h4 className="text-20 font-medium text-primary">{t("zil_portal.scripts.summary_title")}</h4>
+                <p className="text-13 text-secondary">{t("zil_portal.scripts.summary_text")}</p>
+              </div>
+              <p className="text-14 font-medium text-primary">{t("zil_portal.scripts.summary_counts", counts)}</p>
+              {pending > 0 && (
+                <p className="rounded-md bg-layer-1 px-3 py-2 text-13 text-secondary">
+                  {t("zil_portal.scripts.summary_pending", { count: pending })}
+                </p>
+              )}
+              <ul className="divide-y divide-subtle rounded-md border border-subtle">
+                {scripts.map((item, at) => (
+                  <li key={item.id}>
                     <button
                       type="button"
-                      onClick={onClose}
-                      aria-label={t("zil_portal.close")}
-                      className="text-tertiary hover:text-secondary"
+                      onClick={() => setIndex(at)}
+                      className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-layer-1"
                     >
-                      <MoveRight className="size-4" />
+                      <span className="w-12 flex-shrink-0 text-12 text-tertiary">{item.code}</span>
+                      <span className="min-w-0 flex-1 truncate text-13 text-primary">{item.title}</span>
+                      <DecisionTag decision={verdicts[item.id]?.decision ?? null} />
                     </button>
-                    <Dialog.Title as="p" className="min-w-0 flex-1 truncate text-center text-13 text-secondary">
-                      {data?.batch.title}
-                    </Dialog.Title>
-                    {scripts.length > 0 && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setIndex((at) => Math.max(0, at - 1))}
-                          disabled={index === 0}
-                          aria-label={t("zil_portal.scripts.previous_script")}
-                          className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
-                        >
-                          <ChevronLeft className="size-4" />
-                        </button>
-                        <span className="text-13 font-medium text-primary tabular-nums">
-                          {onSummary
-                            ? t("zil_portal.scripts.position", { current: scripts.length, total: scripts.length })
-                            : t("zil_portal.scripts.position", { current: index + 1, total: scripts.length })}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setIndex((at) => Math.min(scripts.length, at + 1))}
-                          disabled={onSummary}
-                          aria-label={t("zil_portal.scripts.next_script")}
-                          className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
-                        >
-                          <ChevronRight className="size-4" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  {scripts.length > 0 && (
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-layer-3">
-                      <div
-                        className="h-full rounded-full bg-accent-primary transition-all duration-300"
-                        style={{ width: `${(reviewed / scripts.length) * 100}%` }}
-                      />
-                    </div>
-                  )}
-                  {undo && (
-                    <div className="flex items-center justify-between gap-3 rounded-md bg-success-subtle px-3 py-1.5 text-13 text-success-primary">
-                      <span className="flex items-center gap-1.5">
-                        <Check className="size-3.5" aria-hidden="true" />
-                        {t("zil_portal.scripts.approved_toast", { code: undo.code })}
-                      </span>
-                      <button
-                        type="button"
-                        className="font-medium hover:underline"
-                        onClick={() => {
-                          save(undo.scriptId, undo.previous);
-                          setIndex(undo.at);
-                          setUndo(null);
-                        }}
-                      >
-                        {t("zil_portal.scripts.undo")}
-                      </button>
-                    </div>
-                  )}
-                </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : script ? (
+            <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-6">
+              {scriptReview && script.waiting !== false && <ReviewBanner review={scriptReview} />}
+              {verdict.decision && (
+                <p className="flex items-center gap-2 text-13 text-secondary">
+                  <DecisionTag decision={verdict.decision} />
+                  {verdict.decision === "discarded" && verdict.reason && `“${verdict.reason}”`}
+                </p>
+              )}
+              <PortalScriptSheet
+                key={script.id}
+                script={script}
+                verdict={verdict}
+                editable={editable}
+                commentable={changesAllowed}
+                onChange={(next) => {
+                  setNeedFeedback(false);
+                  save(script.id, next, false);
+                }}
+              />
+            </div>
+          ) : null}
 
-                {error ? (
-                  <p className="p-6 text-13 text-tertiary">{t("zil_portal.scripts.load_error")}</p>
-                ) : !data ? (
-                  <Loader className="p-6">
-                    <Loader.Item height="30px" />
-                    <div className="mt-3 space-y-2">
-                      <Loader.Item height="20px" width="70%" />
-                      <Loader.Item height="20px" width="60%" />
-                    </div>
-                  </Loader>
-                ) : onSummary ? (
-                  /* the summary: what was decided, and "Enviar revisión" */
-                  <div ref={scroller} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6">
-                    <div className="space-y-1">
-                      <h4 className="text-20 font-medium text-primary">{t("zil_portal.scripts.summary_title")}</h4>
-                      <p className="text-13 text-secondary">{t("zil_portal.scripts.summary_text")}</p>
-                    </div>
-                    <p className="text-14 font-medium text-primary">{t("zil_portal.scripts.summary_counts", counts)}</p>
-                    {pending > 0 && (
-                      <p className="rounded-md bg-layer-1 px-3 py-2 text-13 text-secondary">
-                        {t("zil_portal.scripts.summary_pending", { count: pending })}
-                      </p>
-                    )}
-                    <ul className="divide-y divide-subtle rounded-md border border-subtle">
-                      {scripts.map((item, at) => (
-                        <li key={item.id}>
+          {/* the decisions, always at hand */}
+          {data && editable && (
+            <div className="flex-shrink-0 space-y-2 border-t border-subtle px-5 py-3">
+              {noMoreChanges && (
+                <p className="text-13 text-danger-primary">{t("zil_portal.scripts.no_more_changes")}</p>
+              )}
+              {needFeedback && (
+                <p className="text-13 text-danger-primary">{t("zil_portal.scripts.changes_need_comment")}</p>
+              )}
+              {onSummary ? (
+                <div className="flex flex-wrap justify-end gap-2">
+                  {pending > 0 && (
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      stretch="auto"
+                      label={t("zil_portal.scripts.review_pending")}
+                      onClick={() => setIndex(scripts.findIndex((item) => !verdicts[item.id]?.decision))}
+                    />
+                  )}
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    stretch="auto"
+                    label={t("zil_portal.scripts.send_review")}
+                    disabled={toSend === 0}
+                    onClick={() => setConfirmingSend(true)}
+                  />
+                </div>
+              ) : (
+                script && (
+                  <div className="flex items-center gap-2">
+                    <Menu>
+                      <MenuTrigger
+                        render={
                           <button
                             type="button"
-                            onClick={() => setIndex(at)}
-                            className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-layer-1"
+                            aria-label={t("zil_portal.scripts.more")}
+                            className="grid size-8 flex-shrink-0 place-items-center rounded-md border border-strong text-secondary hover:bg-layer-1"
                           >
-                            <span className="w-12 flex-shrink-0 text-12 text-tertiary">{item.code}</span>
-                            <span className="min-w-0 flex-1 truncate text-13 text-primary">{item.title}</span>
-                            <DecisionTag decision={verdicts[item.id]?.decision ?? null} />
+                            <Ellipsis className="size-4" />
                           </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : script ? (
-                  <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-6">
-                    {scriptReview && script.waiting !== false && <ReviewBanner review={scriptReview} />}
-                    {verdict.decision && (
-                      <p className="flex items-center gap-2 text-13 text-secondary">
-                        <DecisionTag decision={verdict.decision} />
-                        {verdict.decision === "discarded" && verdict.reason && `“${verdict.reason}”`}
-                      </p>
-                    )}
-                    <PortalScriptSheet
-                      key={script.id}
-                      script={script}
-                      verdict={verdict}
-                      editable={editable}
-                      commentable={changesAllowed}
-                      onChange={(next) => {
-                        setNeedFeedback(false);
-                        save(script.id, next, false);
-                      }}
+                        }
+                      />
+                      <MenuContent side="top" align="start" sizing="auto">
+                        <MenuItem
+                          label={t("zil_portal.scripts.later")}
+                          onClick={() => setIndex((at) => Math.min(scripts.length, at + 1))}
+                        />
+                        <MenuItem
+                          variant="danger"
+                          label={t("zil_portal.scripts.discard")}
+                          onClick={() => {
+                            setReason(verdict.reason);
+                            setDiscarding(true);
+                          }}
+                        />
+                      </MenuContent>
+                    </Menu>
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      stretch="full"
+                      label={
+                        hasFeedback(verdict)
+                          ? t("zil_portal.scripts.request_changes_count", {
+                              count:
+                                verdict.comments.length +
+                                Object.values(verdict.answers).filter((answer) => answer.trim()).length,
+                            })
+                          : t("zil_portal.scripts.request_changes")
+                      }
+                      onClick={requestChanges}
+                    />
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      stretch="full"
+                      icon={<Check className="size-4" />}
+                      label={t("zil_portal.scripts.approve")}
+                      onClick={approve}
                     />
                   </div>
-                ) : null}
-
-                {/* the decisions, always at hand */}
-                {data && editable && (
-                  <div className="flex-shrink-0 space-y-2 border-t border-subtle px-5 py-3">
-                    {noMoreChanges && (
-                      <p className="text-13 text-danger-primary">{t("zil_portal.scripts.no_more_changes")}</p>
-                    )}
-                    {needFeedback && (
-                      <p className="text-13 text-danger-primary">{t("zil_portal.scripts.changes_need_comment")}</p>
-                    )}
-                    {onSummary ? (
-                      <div className="flex flex-wrap justify-end gap-2">
-                        {pending > 0 && (
-                          <Button
-                            variant="secondary"
-                            size="xl"
-                            onClick={() => setIndex(scripts.findIndex((item) => !verdicts[item.id]?.decision))}
-                          >
-                            {t("zil_portal.scripts.review_pending")}
-                          </Button>
-                        )}
-                        <Button
-                          variant="primary"
-                          size="xl"
-                          disabled={toSend === 0}
-                          onClick={() => setConfirmingSend(true)}
-                        >
-                          {t("zil_portal.scripts.send_review")}
-                        </Button>
-                      </div>
-                    ) : (
-                      script && (
-                        <div className="flex items-center gap-2">
-                          <Menu as="div" className="relative">
-                            <Menu.Button
-                              aria-label={t("zil_portal.scripts.more")}
-                              className="grid size-8 place-items-center rounded-md border border-strong text-secondary hover:bg-layer-1"
-                            >
-                              <Ellipsis className="size-4" />
-                            </Menu.Button>
-                            <Menu.Items className="absolute bottom-10 left-0 z-30 w-44 rounded-md border border-subtle bg-surface-1 p-1 shadow-raised-200 focus:outline-none">
-                              <Menu.Item>
-                                {({ active }) => (
-                                  <button
-                                    type="button"
-                                    onClick={() => setIndex((at) => Math.min(scripts.length, at + 1))}
-                                    className={cn(
-                                      "w-full rounded-sm px-2 py-1.5 text-left text-13 text-secondary",
-                                      active && "bg-layer-1"
-                                    )}
-                                  >
-                                    {t("zil_portal.scripts.later")}
-                                  </button>
-                                )}
-                              </Menu.Item>
-                              <Menu.Item>
-                                {({ active }) => (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setReason(verdict.reason);
-                                      setDiscarding(true);
-                                    }}
-                                    className={cn(
-                                      "w-full rounded-sm px-2 py-1.5 text-left text-13 text-danger-primary",
-                                      active && "bg-layer-1"
-                                    )}
-                                  >
-                                    {t("zil_portal.scripts.discard")}
-                                  </button>
-                                )}
-                              </Menu.Item>
-                            </Menu.Items>
-                          </Menu>
-                          <Button variant="secondary" size="xl" className="flex-1" onClick={requestChanges}>
-                            {hasFeedback(verdict)
-                              ? t("zil_portal.scripts.request_changes_count", {
-                                  count:
-                                    verdict.comments.length +
-                                    Object.values(verdict.answers).filter((answer) => answer.trim()).length,
-                                })
-                              : t("zil_portal.scripts.request_changes")}
-                          </Button>
-                          <Button
-                            variant="primary"
-                            size="xl"
-                            className="flex-1"
-                            prependIcon={<Check className="size-4" />}
-                            onClick={approve}
-                          >
-                            {t("zil_portal.scripts.approve")}
-                          </Button>
-                        </div>
-                      )
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </Dialog.Panel>
-        </Transition.Child>
-
-        <AlertModalCore
-          isOpen={discarding}
-          variant="danger"
-          title={t("zil_portal.scripts.discard_title")}
-          content={
-            <span className="mt-2 block space-y-2">
-              <span className="block">{t("zil_portal.scripts.discard_text")}</span>
-              <textarea
-                value={reason}
-                onChange={(event) => {
-                  setReason(event.target.value);
-                  setNeedReason(false);
-                }}
-                placeholder={t("zil_portal.scripts.discard_placeholder")}
-                rows={3}
-                maxLength={2000}
-                className="block w-full resize-none rounded-md border border-subtle bg-surface-1 p-3 text-13 text-primary placeholder:text-placeholder focus:border-accent-strong focus:outline-none"
-              />
-              {needReason && (
-                <span className="block text-13 text-danger-primary">{t("zil_portal.scripts.discard_need_reason")}</span>
+                )
               )}
-            </span>
-          }
-          primaryButtonText={{
-            default: t("zil_portal.scripts.discard_confirm"),
-            loading: t("zil_portal.scripts.discard_confirm"),
-          }}
-          secondaryButtonText={t("cancel")}
-          isSubmitting={false}
-          handleClose={() => {
-            setDiscarding(false);
-            setNeedReason(false);
-          }}
-          handleSubmit={discard}
-        />
-        <AlertModalCore
-          isOpen={confirmingSend}
-          variant="primary"
-          title={t("zil_portal.scripts.send_confirm_title")}
-          content={t("zil_portal.scripts.send_confirm_text")}
-          primaryButtonText={{ default: t("zil_portal.scripts.send_review"), loading: t("zil_portal.sending") }}
-          secondaryButtonText={t("cancel")}
-          isSubmitting={sending}
-          handleClose={() => !sending && setConfirmingSend(false)}
-          handleSubmit={() => void send()}
-        />
-      </Dialog>
-    </Transition.Root>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        isOpen={discarding}
+        variant="danger"
+        title={t("zil_portal.scripts.discard_title")}
+        content={
+          <span className="mt-2 block space-y-2">
+            <span className="block">{t("zil_portal.scripts.discard_text")}</span>
+            <textarea
+              value={reason}
+              onChange={(event) => {
+                setReason(event.target.value);
+                setNeedReason(false);
+              }}
+              placeholder={t("zil_portal.scripts.discard_placeholder")}
+              rows={3}
+              maxLength={2000}
+              className="block w-full resize-none rounded-md border border-subtle bg-surface-1 p-3 text-13 text-primary placeholder:text-placeholder focus:border-accent-strong focus:outline-none"
+            />
+            {needReason && (
+              <span className="block text-13 text-danger-primary">{t("zil_portal.scripts.discard_need_reason")}</span>
+            )}
+          </span>
+        }
+        primaryButtonText={{
+          default: t("zil_portal.scripts.discard_confirm"),
+          loading: t("zil_portal.scripts.discard_confirm"),
+        }}
+        secondaryButtonText={t("cancel")}
+        isSubmitting={false}
+        handleClose={() => {
+          setDiscarding(false);
+          setNeedReason(false);
+        }}
+        handleSubmit={discard}
+      />
+      <ConfirmDialog
+        isOpen={confirmingSend}
+        variant="primary"
+        title={t("zil_portal.scripts.send_confirm_title")}
+        content={t("zil_portal.scripts.send_confirm_text")}
+        primaryButtonText={{ default: t("zil_portal.scripts.send_review"), loading: t("zil_portal.sending") }}
+        secondaryButtonText={t("cancel")}
+        isSubmitting={sending}
+        handleClose={() => !sending && setConfirmingSend(false)}
+        handleSubmit={() => void send()}
+      />
+    </>
   );
 }

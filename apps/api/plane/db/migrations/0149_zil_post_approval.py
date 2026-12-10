@@ -7,7 +7,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("db", "0147_zil_script_versions"),
+        ("db", "0148_zil_script_versions"),
     ]
 
     operations = [

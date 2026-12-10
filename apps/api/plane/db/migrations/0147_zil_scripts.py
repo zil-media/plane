@@ -8,7 +8,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("db", "0145_zil_change_rounds"),
+        ("db", "0146_merge_0139_merge_20261123_0923_0145_zil_change_rounds"),
     ]
 
     operations = [

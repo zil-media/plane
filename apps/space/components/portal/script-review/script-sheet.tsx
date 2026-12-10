@@ -4,13 +4,12 @@
  * See the LICENSE file for details.
  */
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Disclosure } from "@headlessui/react";
 import { ChevronDown, CircleHelp, MessageSquare, Trash2 } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
+import { Button } from "@makeplane/propel/components/button";
 import type {
   TZilPortalScript,
   TZilPortalScriptComment,
@@ -193,12 +192,15 @@ function ScriptPart({
             className={TEXTAREA}
           />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="lg" onClick={() => setQuote(null)}>
-              {t("cancel")}
-            </Button>
-            <Button variant="primary" size="lg" disabled={!text.trim()} onClick={add}>
-              {t("zil_portal.scripts.comment_add")}
-            </Button>
+            <Button variant="secondary" size="lg" stretch="auto" label={t("cancel")} onClick={() => setQuote(null)} />
+            <Button
+              variant="primary"
+              size="lg"
+              stretch="auto"
+              label={t("zil_portal.scripts.comment_add")}
+              disabled={!text.trim()}
+              onClick={add}
+            />
           </div>
         </div>
       )}
@@ -339,27 +341,21 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
       {sections.length > 0 && (
         <div className="divide-y divide-subtle border-y border-subtle">
           {sections.map((section) => (
-            <Disclosure key={section.id} as="div">
-              {({ open }) => (
-                <>
-                  <Disclosure.Button className="flex w-full items-center justify-between py-3 text-left text-14 text-primary">
-                    <span className={cn(section.kind === "production" && "text-secondary")}>
-                      {t(`zil_portal.scripts.section.${section.kind}`)}
-                    </span>
-                    <ChevronDown
-                      className={cn("size-4 text-tertiary transition-transform", open && "rotate-180")}
-                      aria-hidden="true"
-                    />
-                  </Disclosure.Button>
-                  <Disclosure.Panel as={Fragment}>
-                    <div
-                      className="pb-4 text-13 leading-relaxed text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
-                      dangerouslySetInnerHTML={{ __html: section.html }}
-                    />
-                  </Disclosure.Panel>
-                </>
-              )}
-            </Disclosure>
+            <details key={section.id} className="group">
+              <summary className="flex w-full cursor-pointer list-none items-center justify-between py-3 text-left text-14 text-primary [&::-webkit-details-marker]:hidden">
+                <span className={cn(section.kind === "production" && "text-secondary")}>
+                  {t(`zil_portal.scripts.section.${section.kind}`)}
+                </span>
+                <ChevronDown
+                  className="size-4 text-tertiary transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div
+                className="pb-4 text-13 leading-relaxed text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
+                dangerouslySetInnerHTML={{ __html: section.html }}
+              />
+            </details>
           ))}
         </div>
       )}

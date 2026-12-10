@@ -586,6 +586,7 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
                     <Button
                       variant="secondary"
                       size="lg"
+                      stretch="auto"
                       label={t("zil_portal.undo")}
                       onClick={() => void approval(true)}
                       disabled={approving}
@@ -594,6 +595,7 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
                       <Button
                         variant="primary"
                         size="lg"
+                        stretch="auto"
                         label={t("zil_portal.next")}
                         onClick={() => onNavigate(nextId)}
                       />
@@ -608,7 +610,7 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
                   <Button
                     variant="primary"
                     size="lg"
-                    className="flex-shrink-0"
+                    stretch="auto"
                     icon={<Check className="size-4" />}
                     label={t("zil_portal.approve")}
                     onClick={() => void approval(false)}
