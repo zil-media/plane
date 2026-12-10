@@ -96,12 +96,15 @@ Los dos caminos terminan en lo mismo: un lote con una publicación por guion y s
 
 **Directo en Ops**
 
-- «Nuevo lote de guiones» en el proyecto de la marca: título del lote y cuántos guiones. Se crean
-  las publicaciones en estado Guion, cada una con la plantilla vacía (los cajones de la sección 2).
-- Se escribe en la pestaña Guion de cada publicación (4.2), con «Siguiente guion» para pasar de una
-  a otra sin volver a la lista. Un guion suelto se suma al lote desde cualquier publicación.
+- Pestaña **Guiones** del proyecto de la marca (hecho). Cada lote es una pestaña, como los meses en
+  los docs de hoy (Diciembre, Enero…): «Nueva pestaña» sugiere el mes que sigue y crea las
+  publicaciones en estado Guion, todas con Hook · Cuerpo · Cierre (en los docs todos los guiones
+  tienen esos tres; el equipo suma o renombra tramos por guion).
+- Varias entregas en el mes van en la misma pestaña: se suman guiones y se mandan solo los listos.
+  Un guion con cambios se corrige ahí mismo y vuelve al cliente como versión 2, 3…
+- Se escribe en el editor del panel, con «Siguiente guion» (⌘ Enter) para pasar de uno a otro.
 
-**Desde un Google Doc**
+**Desde un Google Doc** (queda para después: primero que el equipo escriba directo en Ops)
 
 1. **Plantilla Zil de guiones** en Drive, hecha con la tabla de la sección 2: un título por lote,
    y por pieza un **Título 2** «NN · Título» con los cajones como rótulos fijos (Ficha, Guion,
