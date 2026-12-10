@@ -89,7 +89,19 @@ Esta tabla es la plantilla: no agrega campos que el equipo no use hoy, solo les 
 
 ## 4. La propuesta
 
-### 4.1 El equipo arma el lote donde ya escribe: un Google Doc con la plantilla
+### 4.1 El equipo arma el lote: en un Google Doc o directo en Ops
+
+Los dos caminos terminan en lo mismo: un lote con una publicación por guion y sus cajones
+(`ZilScriptVersion.blocks`). Desde ahí todo es igual, venga de donde venga.
+
+**Directo en Ops**
+
+- «Nuevo lote de guiones» en el proyecto de la marca: título del lote y cuántos guiones. Se crean
+  las publicaciones en estado Guion, cada una con la plantilla vacía (los cajones de la sección 2).
+- Se escribe en la pestaña Guion de cada publicación (4.2), con «Siguiente guion» para pasar de una
+  a otra sin volver a la lista. Un guion suelto se suma al lote desde cualquier publicación.
+
+**Desde un Google Doc**
 
 1. **Plantilla Zil de guiones** en Drive, hecha con la tabla de la sección 2: un título por lote,
    y por pieza un **Título 2** «NN · Título» con los cajones como rótulos fijos (Ficha, Guion,
@@ -108,6 +120,9 @@ Esta tabla es la plantilla: no agrega campos que el equipo no use hoy, solo les 
    etiquetas de red y formato.
 5. Volver a importar el mismo Doc actualiza las piezas que cambiaron (nueva versión) y avisa cuáles
    ya estaban aprobadas, sin pisarlas.
+6. Después de importar, Ops es la versión vigente: lo que se corrija en Ops no vuelve al Doc. Si
+   alguien reimporta un guion que ya se editó en Ops, la pantalla de revisión del corte lo muestra
+   y se elige cuál queda.
 
 ### 4.2 En Ops: el guion vive en la publicación
 
@@ -179,7 +194,7 @@ Regla: el cliente nunca ve una lista larga de guiones juntos. Ve uno, decide, pa
 
 ## 6. Orden de trabajo
 
-1. Plantilla en Drive + importador (lectura del Doc, corte, pantalla de revisión del corte) y modelos.
+1. Modelos, «Nuevo lote» en Ops con la plantilla, y plantilla en Drive + importador (lectura del Doc, corte, pantalla de revisión del corte).
 2. Pestaña Guion en la publicación, vista de lote y «Enviar al cliente».
 3. Portal: pantalla de revisión de a uno, comentarios sobre la frase, preguntas, decisiones,
    resumen y envío.
@@ -189,7 +204,7 @@ Regla: el cliente nunca ve una lista larga de guiones juntos. Ve uno, decide, pa
 
 ## 7. Decisiones abiertas
 
-1. **Dónde escribe el equipo**: Google Doc con plantilla + importar (propuesta) o directo en Ops.
+1. ~~Dónde escribe el equipo~~: resuelto, los dos (4.1).
 2. **Al aprobar**: a qué estado pasa la publicación (¿Diseño? ¿uno nuevo «Producción»?).
 3. **Descartar**: ¿el cliente puede descartar una idea o solo aprobar / pedir cambios?
 4. **Producción**: ¿oculta por defecto (propuesta) o visible?
