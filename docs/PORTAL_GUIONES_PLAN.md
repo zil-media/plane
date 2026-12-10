@@ -63,15 +63,15 @@ Lo mismo en las 13 marcas, aunque con otros nombres:
 
 Y alrededor de cada pieza, siempre en alguno de estos cajones:
 
-| Cajón              | Qué trae                                                                                                         | Aparece en           | ¿Lo ve el cliente?              |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------- |
-| **Ficha**          | formato, red, duración, objetivo, público, quién habla, lugar, fecha sugerida, pilar, producto, pauta u orgánico | casi todos (parcial) | Sí, en chips arriba             |
-| **Guion**          | gancho (con variantes A/B/C u «Opción 1/2»), desarrollo, cierre, llamado; voz + texto + visual                   | todos                | Sí, es lo que revisa            |
-| **Copy**           | copy del posteo, caption, texto del anuncio, botón                                                               | 4 de 21              | Sí                              |
-| **Para confirmar** | «Validar:», «[VALIDAR]», datos entre corchetes que da el cliente (stock, años, ranking, permisos)                | 5 de 21              | Sí, como preguntas              |
-| **Referencias**    | links a reels de ejemplo                                                                                         | pocos (Hábitat)      | Sí                              |
-| **Producción**     | lista de planos o tomas, notas de grabación, vestuario, cámara, música, inserts de edición, KPI                  | 12 de 21             | No, salvo que el equipo lo abra |
-| **Notas internas** | ideas sueltas, propuestas alternativas, comentarios entre el equipo                                              | varios               | Nunca                           |
+| Cajón              | Qué trae                                                                                                         | Aparece en           | ¿Lo ve el cliente?     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------- | ---------------------- |
+| **Ficha**          | formato, red, duración, objetivo, público, quién habla, lugar, fecha sugerida, pilar, producto, pauta u orgánico | casi todos (parcial) | Sí, en chips arriba    |
+| **Guion**          | gancho (con variantes A/B/C u «Opción 1/2»), desarrollo, cierre, llamado; voz + texto + visual                   | todos                | Sí, es lo que revisa   |
+| **Copy**           | copy del posteo, caption, texto del anuncio, botón                                                               | 4 de 21              | Sí                     |
+| **Para confirmar** | «Validar:», «[VALIDAR]», datos entre corchetes que da el cliente (stock, años, ranking, permisos)                | 5 de 21              | Sí, como preguntas     |
+| **Referencias**    | links a reels de ejemplo                                                                                         | pocos (Hábitat)      | Sí                     |
+| **Producción**     | lista de planos o tomas, notas de grabación, vestuario, cámara, música, inserts de edición, KPI                  | 12 de 21             | Sí, al final y plegado |
+| **Notas internas** | ideas sueltas, propuestas alternativas, comentarios entre el equipo                                              | varios               | Nunca                  |
 
 Esta tabla es la plantilla: no agrega campos que el equipo no use hoy, solo les da un lugar fijo.
 
@@ -126,8 +126,8 @@ Los dos caminos terminan en lo mismo: un lote con una publicación por guion y s
 
 ### 4.2 En Ops: el guion vive en la publicación
 
-1. Pestaña **Guion** en el detalle de la publicación: los cajones en orden, editables. Producción
-   arranca oculta al cliente; cada cajón tiene «Visible al cliente» (el mismo gesto que las páginas
+1. Pestaña **Guion** en el detalle de la publicación: los cajones en orden, editables. Todos
+   los cajones salen al cliente salvo las notas internas; cada cajón tiene «Visible al cliente» (el mismo gesto que las páginas
    de la carpeta Cliente).
 2. **Vista de lote** (filtro del proyecto por lote importado): cada guion con su estado de revisión
    (sin enviar · en revisión · aprobado · con cambios · descartado), rondas usadas y comentarios.
@@ -152,6 +152,9 @@ Regla: el cliente nunca ve una lista larga de guiones juntos. Ve uno, decide, pa
    - **Para confirmar**: cada dato entre corchetes es una pregunta con su campo («¿Qué modelos de
      soldadora hay en stock?»). Lo que responde vuelve al equipo con la revisión.
    - Copy y referencias plegados debajo («Ver copy del posteo», «Ver referencias»).
+   - Al final, plegado, «Cómo lo vamos a grabar»: la producción (planos, notas de grabación,
+     música, inserts). Primero va todo lo que el cliente decide; la producción queda a mano si
+     quiere mirarla, sin alargar la lectura.
 3. **Comentar sobre la frase**: el cliente selecciona un pedazo del texto → «Comentar esto». Queda
    marcado en el texto (como las marcas en la línea de tiempo del video) y como borrador suyo.
 4. **Tres decisiones**, en una barra fija abajo:
@@ -217,7 +220,7 @@ video y sale en el calendario del cliente. Nada se vuelve a cargar.
 - `ZilCommentQuote(comment 1:1, version, block_id, quote, start, end)`: el ancla a la frase, par de
   `ZilCommentMoment`.
 - Endpoints nuevos en `space/urls/zil_portal.py` bajo `portal/<project>/scripts/…` con la misma
-  guardia del portal; serializer con lista blanca (nunca Producción oculta ni notas internas).
+  guardia del portal; serializer con lista blanca (nunca un cajón que el equipo ocultó ni notas internas).
 
 ## 6. Orden de trabajo
 
@@ -234,4 +237,4 @@ video y sale en el calendario del cliente. Nada se vuelve a cargar.
 1. ~~Dónde escribe el equipo~~: resuelto, los dos (4.1).
 2. ~~Al aprobar~~: resuelto, pasa a Producción y sigue en la misma publicación hasta el video (4.4, 4.5).
 3. ~~Descartar~~: resuelto, sí, con motivo obligatorio (4.3, 4.4).
-4. ~~Producción~~: resuelto, existe y arranca oculta al cliente; el equipo la abre por guion con «Visible al cliente» (4.2).
+4. ~~Producción~~: resuelto, el cliente la ve al final de cada guion, plegada; el equipo puede ocultarla en un guion con «Visible al cliente» (4.2, 4.3).
