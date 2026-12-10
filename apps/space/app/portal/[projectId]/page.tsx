@@ -20,6 +20,8 @@ import { PortalDocuments } from "@/components/portal/documents";
 import { PortalMessage, PortalShell } from "@/components/portal/portal-shell";
 import { PortalPostDetail } from "@/components/portal/post-detail";
 import { PortalReviewStrip } from "@/components/portal/review-strip";
+import { PortalScriptReview } from "@/components/portal/script-review/script-review";
+import { PortalScriptStrip } from "@/components/portal/script-review/script-strip";
 import { PortalTour } from "@/components/portal/tour";
 import { usePortalGuard } from "@/components/portal/use-portal-guard";
 import { useUserProfile } from "@/hooks/store/use-user-profile";
@@ -37,6 +39,7 @@ const PortalBrandPage = observer(function PortalBrandPage() {
   const router = useRouter();
   const postId = searchParams.get("post");
   const documentId = searchParams.get("doc");
+  const scriptsId = searchParams.get("scripts");
   const tab: TTab = searchParams.get("tab") === "documents" || documentId ? "documents" : "calendar";
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   // the welcome tour: once on a client's first visit (skippable), and again from "Guía"
@@ -55,6 +58,11 @@ const PortalBrandPage = observer(function PortalBrandPage() {
   } = useSWR(brand ? `PORTAL_POSTS_${projectId}_${range.start}` : null, () => portalService.posts(projectId, range), {
     keepPreviousData: true,
   });
+
+  // the batches of scripts waiting for the client (reviewed one at a time, from a card each)
+  const { data: scriptBatches } = useSWR(brand ? `PORTAL_SCRIPT_BATCHES_${projectId}` : null, () =>
+    portalService.scriptBatches(projectId)
+  );
 
   const go = (params: Record<string, string | null>) => {
     const next = new URLSearchParams(searchParams.toString());
@@ -134,6 +142,7 @@ const PortalBrandPage = observer(function PortalBrandPage() {
               {t("zil_portal.calendar_load_error")}
             </p>
           )}
+          <PortalScriptStrip batches={scriptBatches?.batches ?? []} onOpen={(id) => go({ scripts: id })} />
           <PortalReviewStrip posts={posts?.to_review ?? []} onOpen={(id) => go({ post: id })} />
           <PortalCalendar
             month={month}
@@ -158,6 +167,12 @@ const PortalBrandPage = observer(function PortalBrandPage() {
         postId={postId}
         preview={!!brand.preview}
         onClose={() => go({ post: null })}
+      />
+      <PortalScriptReview
+        projectId={projectId}
+        batchId={scriptsId}
+        preview={!!brand.preview}
+        onClose={() => go({ scripts: null })}
       />
     </PortalShell>
   );

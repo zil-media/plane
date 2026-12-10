@@ -1,0 +1,309 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import { Fragment, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { Disclosure } from "@headlessui/react";
+import { ChevronDown, CircleHelp, MessageSquare, Trash2 } from "lucide-react";
+// plane imports
+import { useTranslation } from "@plane/i18n";
+import { Button } from "@plane/propel/button";
+import type {
+  TZilPortalScript,
+  TZilPortalScriptComment,
+  TZilPortalScriptPart,
+  TZilPortalScriptVerdict,
+} from "@plane/types";
+import { cn } from "@plane/utils";
+
+const TEXTAREA =
+  "w-full resize-none rounded-md border border-subtle bg-surface-1 p-3 text-13 text-primary placeholder:text-placeholder focus:border-accent-strong focus:outline-none";
+
+/** The text of a part with the passages the client commented marked. */
+function Marked({ text, quotes }: { text: string; quotes: string[] }) {
+  // in reading order (inserted by position: apps/space can't use toSorted)
+  const found: { quote: string; at: number }[] = [];
+  for (const quote of quotes) {
+    const at = quote ? text.indexOf(quote) : -1;
+    if (at < 0) continue;
+    const index = found.findIndex((item) => item.at > at);
+    found.splice(index < 0 ? found.length : index, 0, { quote, at });
+  }
+  const pieces: ReactNode[] = [];
+  let from = 0;
+  for (const { quote, at } of found) {
+    if (at < from) continue;
+    pieces.push(text.slice(from, at));
+    pieces.push(
+      <mark key={at} className="rounded-xs border-b-2 border-warning-strong bg-warning-subtle text-primary">
+        {quote}
+      </mark>
+    );
+    from = at + quote.length;
+  }
+  pieces.push(text.slice(from));
+  return <>{pieces}</>;
+}
+
+/** One timed part: its name and time, what is said (big), the on-screen text and what is shown. */
+function ScriptPart({
+  part,
+  comments,
+  editable,
+  onComment,
+  onRemoveComment,
+}: {
+  part: TZilPortalScriptPart;
+  comments: TZilPortalScriptComment[];
+  editable: boolean;
+  onComment: (comment: Omit<TZilPortalScriptComment, "id">) => void;
+  onRemoveComment: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const body = useRef<HTMLDivElement>(null);
+  const [quote, setQuote] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  // the comment box (right under the selection) takes the focus without scrolling the panel
+  useEffect(() => {
+    if (!quote || !box.current) return;
+    box.current.focus({ preventScroll: true });
+  }, [quote]);
+
+  // a phrase selected inside this part opens the comment box under it
+  const pick = () => {
+    if (!editable) return;
+    const selection = window.getSelection();
+    const picked = selection?.toString().trim() ?? "";
+    if (!picked || !selection?.anchorNode || !body.current?.contains(selection.anchorNode)) return;
+    setQuote(picked.slice(0, 500));
+  };
+  const add = () => {
+    if (!quote || !text.trim()) return;
+    onComment({ part_id: part.id, quote, text: text.trim() });
+    setQuote(null);
+    setText("");
+    window.getSelection()?.removeAllRanges();
+  };
+
+  const quotes = comments.map((comment) => comment.quote);
+  return (
+    <div className="border-l-2 border-strong py-0.5 pl-4">
+      <p className="text-12 text-tertiary">
+        {part.label}
+        {part.time && ` · ${part.time}`}
+      </p>
+      <div
+        ref={body}
+        role="group"
+        aria-label={part.label}
+        onMouseUp={pick}
+        onTouchEnd={pick}
+        className="mt-1 space-y-2"
+      >
+        {part.voice && (
+          <p className="text-16 leading-relaxed whitespace-pre-wrap text-primary">
+            <Marked text={part.voice} quotes={quotes} />
+          </p>
+        )}
+        {part.screen && (
+          <p>
+            <span className="inline-block rounded-sm bg-layer-3 px-2 py-0.5 text-13 font-medium text-primary">
+              <span className="sr-only">{t("zil_portal.scripts.part_on_screen")}: </span>
+              <Marked text={part.screen} quotes={quotes} />
+            </span>
+          </p>
+        )}
+        {part.visual && (
+          <p className="text-13 leading-relaxed whitespace-pre-wrap text-tertiary">
+            <Marked text={part.visual} quotes={quotes} />
+          </p>
+        )}
+      </div>
+      {comments.length > 0 && (
+        <ul className="mt-3 space-y-2">
+          {comments.map((comment) => (
+            <li
+              key={comment.id}
+              className="flex items-start gap-2 rounded-md border border-dashed border-subtle bg-layer-1 px-3 py-2"
+            >
+              <MessageSquare className="mt-0.5 size-3.5 flex-shrink-0 text-tertiary" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-11 text-tertiary">{t("zil_portal.scripts.your_comment")}</p>
+                <p className="text-13 whitespace-pre-wrap text-primary">{comment.text}</p>
+              </div>
+              {editable && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveComment(comment.id)}
+                  aria-label={t("delete")}
+                  className="rounded-sm p-1 text-tertiary hover:bg-layer-1 hover:text-danger-primary"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {quote && (
+        <div className="mt-3 space-y-2 rounded-md border border-subtle bg-surface-1 p-3">
+          <p className="border-l-2 border-warning-strong pl-2 text-13 text-secondary">“{quote}”</p>
+          <textarea
+            ref={box}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={t("zil_portal.scripts.comment_placeholder")}
+            rows={2}
+            maxLength={5000}
+            className={TEXTAREA}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="lg" onClick={() => setQuote(null)}>
+              {t("cancel")}
+            </Button>
+            <Button variant="primary" size="lg" disabled={!text.trim()} onClick={add}>
+              {t("zil_portal.scripts.comment_add")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Props = {
+  script: TZilPortalScript;
+  verdict: TZilPortalScriptVerdict;
+  /** false once the review was sent or the window closed */
+  editable: boolean;
+  onChange: (verdict: TZilPortalScriptVerdict) => void;
+};
+
+/**
+ * A script as the client reads it, top to bottom: its number and title, the details box as chips
+ * and the goal; the script part by part; what the team needs confirmed; and folded under it the
+ * copy, the references and, last, how it will be shot.
+ */
+export function PortalScriptSheet({ script, verdict, editable, onChange }: Props) {
+  const { t } = useTranslation();
+  const comment = (value: Omit<TZilPortalScriptComment, "id">) =>
+    onChange({ ...verdict, comments: [...verdict.comments, { ...value, id: crypto.randomUUID() }] });
+  const removeComment = (id: string) =>
+    onChange({ ...verdict, comments: verdict.comments.filter((item) => item.id !== id) });
+  const sections = (["copy", "references", "production"] as const)
+    .map((kind) => script.sections.find((section) => section.kind === kind))
+    .filter((section) => !!section);
+
+  return (
+    <article className="space-y-6">
+      {/* number, title, details and goal */}
+      <header className="space-y-3">
+        <div className="space-y-1">
+          <p className="text-12 text-tertiary">{script.code}</p>
+          <h4 className="text-20 font-medium break-words text-primary">{script.title}</h4>
+        </div>
+        {script.details.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {script.details.map((detail) => (
+              <span
+                key={detail}
+                className="inline-flex items-center rounded-sm border border-subtle px-1.5 py-0.5 text-11 text-secondary"
+              >
+                {detail}
+              </span>
+            ))}
+          </div>
+        )}
+        {script.objective && (
+          <p className="text-13 text-secondary">
+            <span className="text-tertiary">{t("zil_portal.scripts.objective")}: </span>
+            {script.objective}
+          </p>
+        )}
+      </header>
+
+      {/* the script */}
+      <div className="space-y-5">
+        {script.parts.map((part) => (
+          <ScriptPart
+            key={part.id}
+            part={part}
+            comments={verdict.comments.filter((item) => item.part_id === part.id)}
+            editable={editable}
+            onComment={comment}
+            onRemoveComment={removeComment}
+          />
+        ))}
+        {script.body_html && (
+          <div
+            className="text-16 leading-relaxed text-primary"
+            // the team's own text, sanitized by the API like every portal page
+            dangerouslySetInnerHTML={{ __html: script.body_html }}
+          />
+        )}
+        {editable && script.parts.length > 0 && (
+          <p className="text-12 text-tertiary">{t("zil_portal.scripts.select_hint")}</p>
+        )}
+      </div>
+
+      {/* what the team needs the client to confirm */}
+      {script.questions.length > 0 && (
+        <section className="space-y-3 rounded-md border border-warning-strong bg-warning-subtle p-4">
+          <h5 className="flex items-center gap-1.5 text-13 font-medium text-warning-primary">
+            <CircleHelp className="size-4" aria-hidden="true" />
+            {t("zil_portal.scripts.confirm_title")}
+          </h5>
+          {script.questions.map((question) => (
+            <label key={question.id} className="block space-y-1.5">
+              <span className="text-13 text-primary">{question.text}</span>
+              <textarea
+                value={verdict.answers[question.id] ?? ""}
+                onChange={(event) =>
+                  onChange({ ...verdict, answers: { ...verdict.answers, [question.id]: event.target.value } })
+                }
+                disabled={!editable}
+                placeholder={t("zil_portal.scripts.answer_placeholder")}
+                rows={1}
+                maxLength={2000}
+                className={TEXTAREA}
+              />
+            </label>
+          ))}
+        </section>
+      )}
+
+      {/* folded: copy, references, how it will be shot */}
+      {sections.length > 0 && (
+        <div className="divide-y divide-subtle border-y border-subtle">
+          {sections.map((section) => (
+            <Disclosure key={section.id} as="div">
+              {({ open }) => (
+                <>
+                  <Disclosure.Button className="flex w-full items-center justify-between py-3 text-left text-14 text-primary">
+                    <span className={cn(section.kind === "production" && "text-secondary")}>
+                      {t(`zil_portal.scripts.section.${section.kind}`)}
+                    </span>
+                    <ChevronDown
+                      className={cn("size-4 text-tertiary transition-transform", open && "rotate-180")}
+                      aria-hidden="true"
+                    />
+                  </Disclosure.Button>
+                  <Disclosure.Panel as={Fragment}>
+                    <div
+                      className="pb-4 text-13 leading-relaxed text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
+                      dangerouslySetInnerHTML={{ __html: section.html }}
+                    />
+                  </Disclosure.Panel>
+                </>
+              )}
+            </Disclosure>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}

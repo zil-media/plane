@@ -156,3 +156,74 @@ export type TZilPublishablePost = {
   /** when it went out to the client; null: not yet */
   published_at: string | null;
 };
+
+/** One timed part of a script (Gancho, Desarrollo, Cierre…, named as the team wrote it): what is
+ * said, what reads on screen and what is shown. Any of the three can be missing. */
+export type TZilPortalScriptPart = {
+  id: string;
+  label: string;
+  /** "0–3 s"; null when the script has no times */
+  time: string | null;
+  voice: string | null;
+  screen: string | null;
+  visual: string | null;
+};
+
+/** A box of a script the client reads folded under it, in this order: copy, references, production. */
+export type TZilPortalScriptSection = {
+  id: string;
+  kind: "copy" | "references" | "production";
+  html: string;
+};
+
+/** A script as the client reviews it. */
+export type TZilPortalScript = {
+  id: string;
+  /** the number the team gave it: "P1", "Reel 03" */
+  code: string;
+  title: string;
+  /** the details box, as chips: format, network, length, who speaks */
+  details: string[];
+  objective: string | null;
+  parts: TZilPortalScriptPart[];
+  /** a script written as running text, with no parts */
+  body_html: string | null;
+  /** what the team needs the client to confirm ("[VALIDAR]") */
+  questions: { id: string; text: string }[];
+  sections: TZilPortalScriptSection[];
+};
+
+export type TZilPortalScriptDecision = "approved" | "changes" | "discarded";
+
+/** A comment of the client on a passage of a script, not sent yet. */
+export type TZilPortalScriptComment = {
+  id: string;
+  part_id: string;
+  quote: string;
+  text: string;
+};
+
+/** What the client decided on a script, not sent yet. */
+export type TZilPortalScriptVerdict = {
+  decision: TZilPortalScriptDecision | null;
+  comments: TZilPortalScriptComment[];
+  answers: Record<string, string>;
+  reason: string;
+};
+
+/** A batch of scripts the team sent ("Guiones de diciembre"), reviewed one at a time. */
+export type TZilPortalScriptBatch = {
+  id: string;
+  title: string;
+  scripts: TZilPortalScript[];
+  /** rounds of changes left and until when (the brand's rules) */
+  review: TZilPortalReview | null;
+};
+
+/** A batch in the portal's "to review" strip. */
+export type TZilPortalScriptBatchCard = {
+  id: string;
+  title: string;
+  count: number;
+  reviewed: number;
+};

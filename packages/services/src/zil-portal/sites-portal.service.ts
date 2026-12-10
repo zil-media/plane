@@ -16,6 +16,9 @@ import type {
   TZilPortalPost,
   TZilPortalPostDetail,
   TZilPortalReview,
+  TZilPortalScriptBatch,
+  TZilPortalScriptBatchCard,
+  TZilPortalScriptVerdict,
 } from "@plane/types";
 // api service
 import { APIService } from "../api.service";
@@ -90,6 +93,34 @@ export class SitesPortalService extends APIService {
     postId: string
   ): Promise<{ comments: TZilPortalComment[]; review: TZilPortalReview }> {
     return this.read(this.post(`/api/public/portal/${projectId}/posts/${postId}/send-changes/`, { confirm: true }));
+  }
+
+  /** The batches of scripts waiting for the client's review. */
+  async scriptBatches(projectId: string): Promise<{ batches: TZilPortalScriptBatchCard[] }> {
+    return this.read(this.get(`/api/public/portal/${projectId}/scripts/`));
+  }
+
+  /** A batch of scripts and the client's decisions not sent yet. */
+  async scriptBatch(
+    projectId: string,
+    batchId: string
+  ): Promise<{ batch: TZilPortalScriptBatch; verdicts: Record<string, TZilPortalScriptVerdict> }> {
+    return this.read(this.get(`/api/public/portal/${projectId}/scripts/${batchId}/`));
+  }
+
+  /** Keep the client's decision on one script (only they see it until they send the review). */
+  async saveScriptVerdict(
+    projectId: string,
+    batchId: string,
+    scriptId: string,
+    verdict: TZilPortalScriptVerdict
+  ): Promise<TZilPortalScriptVerdict> {
+    return this.read(this.put(`/api/public/portal/${projectId}/scripts/${batchId}/${scriptId}/verdict/`, verdict));
+  }
+
+  /** Send the whole review of a batch to the team (after the client confirmed). */
+  async sendScriptReview(projectId: string, batchId: string): Promise<{ review: TZilPortalReview | null }> {
+    return this.read(this.post(`/api/public/portal/${projectId}/scripts/${batchId}/send/`, { confirm: true }));
   }
 
   async documents(projectId: string): Promise<{ folders: TZilPortalFolder[]; documents: TZilPortalDocument[] }> {
