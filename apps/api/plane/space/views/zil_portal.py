@@ -57,9 +57,12 @@ from plane.utils.zil_client_portal import (
     notify_page_comment,
     portal_for,
     portal_unit,
+    STATUS_REVIEW,
+    can_undo_approval,
     review_for,
     review_status,
     simple_status,
+    state_after_review,
     use_invite,
     visible_issues,
 )
@@ -321,7 +324,7 @@ class PortalPostEndpoint(PortalBaseEndpoint):
 
     def get(self, request, project_id, issue_id):
         try:
-            portal, project, _, _ = self.guard(request, project_id)
+            portal, project, _, is_client = self.guard(request, project_id)
         except PortalDenied as exc:
             return _denied(exc)
         issue = visible_issues(project).select_related("state", "created_by", "updated_by").filter(pk=issue_id).first()
@@ -330,9 +333,11 @@ class PortalPostEndpoint(PortalBaseEndpoint):
         labels = _labels([issue.id]).get(issue.id, [])
         rows = _link_rows(issue)
         attachments = _attachments([issue.id]).get(issue.id, [])
+        review = review_for(issue)
         return Response(
             {
-                **_post(issue, labels, attachments, review_status(portal, review_for(issue))),
+                **_post(issue, labels, attachments, review_status(portal, review)),
+                **_approval(issue, review, request.user, is_client),
                 "description_html": issue.description_html or "<p></p>",
                 "media": _post_media(project.id, issue, rows),
                 # a Drive file or folder is shown as the post's media, not as a link (it may not open for them)
@@ -630,6 +635,99 @@ class PortalSendChangesEndpoint(PortalRoundBaseEndpoint):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+def _approval(issue, review, user, is_client):
+    """What the client can do about approving: approve it (it's waiting for them) or take back the
+    approval they just gave. The team previewing can do neither."""
+    return {
+        "can_approve": bool(is_client and review and simple_status(issue.state) == STATUS_REVIEW),
+        "can_undo_approval": bool(is_client and review and review.approved_from_id and can_undo_approval(review, user)),
+    }
+
+
+class PortalApproveEndpoint(PortalRoundBaseEndpoint):
+    """POST: the client approves a post waiting for them: it moves on to "Programado" (or the state after
+    "Aprobación cliente"), even once the window for changes is over. DELETE: take it back, for a few
+    minutes, while nobody moved the post since. The team hears the move like any state change."""
+
+    def _move(self, request, project, issue, to_state):
+        before = json.dumps({"state_id": str(issue.state_id)}, cls=DjangoJSONEncoder)
+        issue.state = to_state
+        issue.updated_by = request.user
+        issue.save(update_fields=["state", "updated_by", "updated_at"])
+        issue_activity.delay(
+            type="issue.activity.updated",
+            requested_data=json.dumps({"state_id": str(to_state.id)}, cls=DjangoJSONEncoder),
+            actor_id=str(request.user.id),
+            issue_id=str(issue.id),
+            project_id=str(project.id),
+            current_instance=before,
+            epoch=int(timezone.now().timestamp()),
+            notification=True,
+        )
+
+    def _answer(self, issue, review, user):
+        return Response(
+            {
+                "status": simple_status(issue.state),
+                "status_color": issue.state.color if issue.state else None,
+                **_approval(issue, review, user, True),
+            }
+        )
+
+    def post(self, request, project_id, issue_id):
+        context = self._context(request, project_id, issue_id)
+        if isinstance(context, Response):
+            return context
+        _, project, issue, _ = context
+        with transaction.atomic():
+            review = ZilPostReview.objects.select_for_update().filter(issue_id=issue.id).first()
+            if review is None or simple_status(issue.state) != STATUS_REVIEW:
+                return Response(
+                    {"error": "Not waiting for approval", "code": "not_in_review"}, status=status.HTTP_409_CONFLICT
+                )
+            if ZilChangeDraft.objects.filter(issue_id=issue.id, actor=request.user).exists():
+                return Response(
+                    {"error": "Send or drop your changes first", "code": "unsent_changes"},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            to_state = state_after_review(project)
+            if to_state is None:
+                return Response({"error": "No state to move to", "code": "no_state"}, status=status.HTTP_409_CONFLICT)
+            review.approved_at = timezone.now()
+            review.approved_by = request.user
+            review.approved_from_id = issue.state_id
+            review.save(update_fields=["approved_at", "approved_by", "approved_from", "updated_at"])
+            self._move(request, project, issue, to_state)
+        return self._answer(issue, review, request.user)
+
+    def delete(self, request, project_id, issue_id):
+        context = self._context(request, project_id, issue_id)
+        if isinstance(context, Response):
+            return context
+        _, project, issue, _ = context
+        with transaction.atomic():
+            review = (
+                ZilPostReview.objects.select_for_update(of=("self",))
+                .select_related("approved_from")
+                .filter(issue_id=issue.id)
+                .first()
+            )
+            if (
+                review is None
+                or review.approved_from is None
+                or not can_undo_approval(review, request.user)
+                or simple_status(issue.state) == STATUS_REVIEW
+            ):
+                return Response({"error": "Can't undo", "code": "cannot_undo"}, status=status.HTTP_409_CONFLICT)
+            back = review.approved_from
+            review.approved_at = None
+            review.approved_by = None
+            review.approved_from = None
+            review.save(update_fields=["approved_at", "approved_by", "approved_from", "updated_at"])
+            self._move(request, project, issue, back)
+        return self._answer(issue, review, request.user)
 
 
 class PortalDocumentsEndpoint(PortalBaseEndpoint):

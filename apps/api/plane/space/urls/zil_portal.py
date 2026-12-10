@@ -5,6 +5,7 @@
 from django.urls import path
 
 from plane.space.views.zil_portal import (
+    PortalApproveEndpoint,
     PortalAssetEndpoint,
     PortalBrandEndpoint,
     PortalBrandsEndpoint,
@@ -63,6 +64,11 @@ urlpatterns = [
         "portal/<uuid:project_id>/posts/<uuid:issue_id>/send-changes/",
         PortalSendChangesEndpoint.as_view(),
         name="zil-portal-send-changes",
+    ),
+    path(
+        "portal/<uuid:project_id>/posts/<uuid:issue_id>/approve/",
+        PortalApproveEndpoint.as_view(),
+        name="zil-portal-approve",
     ),
     path(
         "portal/<uuid:project_id>/posts/<uuid:issue_id>/drive/<str:file_id>/",

@@ -80,7 +80,17 @@ export type TZilPortalPostDetail = TZilPortalPost & {
   description_html: string;
   media: TZilPortalMedia[];
   links: { title: string; url: string }[];
+  /** it waits for this client's OK: "Aprobar" moves it on to Programado */
+  can_approve?: boolean;
+  /** this client just approved it and can still take it back */
+  can_undo_approval?: boolean;
 };
+
+/** What approving (or taking it back) leaves the post as. */
+export type TZilPortalApproval = Pick<
+  TZilPortalPostDetail,
+  "status" | "status_color" | "can_approve" | "can_undo_approval"
+>;
 
 export type TZilPortalComment = {
   id: string;

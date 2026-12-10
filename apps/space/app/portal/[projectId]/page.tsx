@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { startOfMonth } from "date-fns";
+import { orderBy } from "lodash-es";
 import { observer } from "mobx-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
@@ -75,6 +76,14 @@ const PortalBrandPage = observer(function PortalBrandPage() {
   };
 
   const showMyBrands = (brands?.brands.length ?? 0) > 1;
+  // what the post's arrows step through: the month's posts by date and hour, or the posts to review
+  // when it was opened from those cards (and isn't in this month)
+  const byDate = orderBy(posts?.posts ?? [], [
+    (post) => post.publish_date ?? "",
+    (post) => post.publish_time ?? "",
+  ]).map((post) => post.id);
+  const toReview = (posts?.to_review ?? []).map((post) => post.id);
+  const sequence = postId && !byDate.includes(postId) && toReview.includes(postId) ? toReview : byDate;
 
   if (brandError)
     return (
@@ -166,6 +175,8 @@ const PortalBrandPage = observer(function PortalBrandPage() {
         projectId={projectId}
         postId={postId}
         preview={!!brand.preview}
+        sequence={sequence}
+        onNavigate={(id) => go({ post: id })}
         onClose={() => go({ post: null })}
       />
       <PortalScriptReview

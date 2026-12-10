@@ -7,6 +7,7 @@
 // plane imports
 import { API_BASE_URL } from "@plane/constants";
 import type {
+  TZilPortalApproval,
   TZilPortalBrand,
   TZilPortalComment,
   TZilPortalDocument,
@@ -81,6 +82,14 @@ export class SitesPortalService extends APIService {
 
   async updateDraft(projectId: string, postId: string, draftId: string, text: string): Promise<TZilPortalDraft> {
     return this.read(this.patch(`/api/public/portal/${projectId}/posts/${postId}/drafts/${draftId}/`, { text }));
+  }
+
+  async approvePost(projectId: string, postId: string): Promise<TZilPortalApproval> {
+    return this.read(this.post(`/api/public/portal/${projectId}/posts/${postId}/approve/`));
+  }
+
+  async undoApprovePost(projectId: string, postId: string): Promise<TZilPortalApproval> {
+    return this.read(this.delete(`/api/public/portal/${projectId}/posts/${postId}/approve/`));
   }
 
   async deleteDraft(projectId: string, postId: string, draftId: string): Promise<void> {

@@ -10,12 +10,14 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Clock,
   ExternalLink,
   FileText,
   History,
   MessageSquare,
   Plus,
   Send,
+  X,
 } from "lucide-react";
 import { orderBy } from "lodash-es";
 import Link from "next/link";
@@ -425,7 +427,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                     style={{ width: `${scripts.length ? (readyTotal / scripts.length) * 100 : 0}%` }}
                   />
                 </div>
-                <span className="text-12 text-tertiary">
+                <span className="text-12 whitespace-nowrap text-tertiary">
                   {t("zil_scripts.ready_count", { ready: readyTotal, total: scripts.length })}
                 </span>
               </div>
@@ -503,10 +505,20 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                       <CircleAlert className="size-4 flex-shrink-0 text-warning-primary" aria-hidden="true" />
                       {missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · ")}
                     </p>
+                  ) : script.status === "review" ? (
+                    <p className="flex items-center gap-2 rounded-md bg-accent-subtle px-3 py-2 text-13 text-accent-primary">
+                      <Clock className="size-4 flex-shrink-0" aria-hidden="true" />
+                      {t("zil_scripts.waiting_client", { version: script.version })}
+                    </p>
+                  ) : script.status === "discarded" ? (
+                    <p className="flex items-center gap-2 rounded-md bg-layer-1 px-3 py-2 text-13 text-secondary">
+                      <X className="size-4 flex-shrink-0" aria-hidden="true" />
+                      {t("zil_scripts.discarded_hint")}
+                    </p>
                   ) : (
                     <p className="flex items-center gap-2 rounded-md bg-success-subtle px-3 py-2 text-13 text-success-primary">
                       <Check className="size-4 flex-shrink-0" aria-hidden="true" />
-                      {script.status === "draft" ? t("zil_scripts.ready") : t(`zil_scripts.status.${script.status}`)}
+                      {script.status === "draft" ? t("zil_scripts.ready") : t("zil_scripts.approved_hint")}
                     </p>
                   )}
                 </div>

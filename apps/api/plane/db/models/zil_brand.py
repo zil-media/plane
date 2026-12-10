@@ -317,6 +317,13 @@ class ZilPostReview(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="zil_published_posts"
     )
     rounds_used = models.PositiveSmallIntegerField(default=0)
+    # the client who approved it from the portal (it moved on to "Programado"); cleared by "Deshacer"
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="zil_approved_posts"
+    )
+    # the state the post was in before the approval, to go back to on "Deshacer"
+    approved_from = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         verbose_name = "Zil Post Review"

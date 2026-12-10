@@ -618,6 +618,16 @@
     "mute": "Silenciar",
     "unmute": "Activar sonido",
     "fullscreen": "Pantalla completa",
+    "post_position": "{current} de {total}",
+    "previous_post": "Publicación anterior",
+    "next_post": "Publicación siguiente",
+    "approve_hint": "¿Está todo bien? Aprobala y pasa a programada.",
+    "approve": "Aprobar",
+    "approve_drafts_hint": "Enviá o borrá tus cambios para poder aprobar.",
+    "approved_post": "Aprobaste esta publicación",
+    "undo": "Deshacer",
+    "next": "Siguiente",
+    "approve_error": "No pudimos aprobarla. Probá de nuevo.",
     "video_processing_title": "Estamos procesando este video",
     "video_processing_text": "Va a estar disponible en un rato.",
     "image_failed_title": "No pudimos cargar esta imagen",
@@ -762,7 +772,7 @@
     "paid": "Pauta",
     "organic": "Orgánico",
     "speaker": "Quién habla",
-    "speaker_placeholder": "Orly",
+    "speaker_placeholder": "Ej.: el dueño, voz en off",
     "publish_date": "Publicación",
     "objective": "Objetivo",
     "objective_placeholder": "Qué tiene que lograr este video",
@@ -793,7 +803,7 @@
     "missing": {
       "title": "Falta el título",
       "voice": "Falta lo que se dice en algún tramo",
-      "hook": "Falta el gancho"
+      "hook": "Falta lo que se dice en el Hook"
     },
     "ready": "Listo para enviar",
     "status": {
@@ -839,6 +849,9 @@
       "changed": "Cambió en esta versión",
       "new_part": "Nuevo en esta versión"
     },
+    "waiting_client": "Enviado al cliente (v{version}). Esperamos su revisión.",
+    "discarded_hint": "El cliente lo descartó. El motivo está en los comentarios de la publicación.",
+    "approved_hint": "El cliente lo aprobó: la publicación pasó a Producción.",
     "unsent_hint": "Cambiaste el guion desde la v{version} que tiene el cliente. «Enviar» le manda la v{next}.",
     "unsent": "Sin enviar",
     "conflict": "Otra persona cambió este guion mientras escribías. Cargamos su versión: revisala y seguí desde ahí."

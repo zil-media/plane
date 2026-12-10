@@ -343,6 +343,33 @@ def simple_status(state):
     return STATUS_PREPARING
 
 
+# how long a client can take back their approval ("Deshacer" in the portal)
+UNDO_APPROVAL_MINUTES = 10
+
+
+def state_after_review(project):
+    """Where a post the client approves goes: "Programado", else the state after "Aprobación cliente"
+    in the project's order (a workspace whose client states come from a model project), else None."""
+    scheduled = State.objects.filter(project=project, name__iexact=SCHEDULED_STATE).first()
+    if scheduled is not None:
+        return scheduled
+    review = State.objects.filter(project=project, name__iexact=REVIEW_STATE).first()
+    if review is None:
+        return None
+    return State.objects.filter(project=project, sequence__gt=review.sequence).order_by("sequence").first()
+
+
+def can_undo_approval(review, user, now=None):
+    """Whether `user` can still take back their approval of this post."""
+    now = now or timezone.now()
+    return bool(
+        review
+        and review.approved_at
+        and review.approved_by_id == user.id
+        and now - review.approved_at < timedelta(minutes=UNDO_APPROVAL_MINUTES)
+    )
+
+
 def is_visible(issue):
     return (
         IssueLabel.objects.filter(

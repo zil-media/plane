@@ -1956,3 +1956,76 @@ class TestVideoUploadCap:
 
         assert [film.status_code, huge.status_code, pdf.status_code] == [200, 200, 200]
         assert caps == [80 * 1024 * 1024, 95 * 1024 * 1024, 5 * 1024 * 1024]
+
+
+@pytest.mark.contract
+class TestApproval:
+    def _url(self, project, issue):
+        return f"/api/public/portal/{project.id}/posts/{issue.id}/approve/"
+
+    @pytest.mark.django_db
+    def test_the_client_approves_a_post_and_it_moves_to_scheduled(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        detail = as_user(cliente).get(f"/api/public/portal/{project.id}/posts/{post.id}/").json()
+
+        approved = as_user(cliente).post(self._url(project, post))
+
+        assert detail["can_approve"] is True and detail["can_undo_approval"] is False
+        assert approved.status_code == 200
+        assert approved.json()["status"] == "scheduled" and approved.json()["can_undo_approval"] is True
+        post.refresh_from_db()
+        assert post.state.name == "Programado"
+        review = ZilPostReview.objects.get(issue=post)
+        assert review.approved_by_id == cliente.id
+
+    @pytest.mark.django_db
+    def test_approving_works_after_the_window_closed(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        ZilPostReview.objects.filter(issue=post).update(started_at=timezone.now() - timedelta(days=60))
+
+        assert as_user(cliente).post(self._url(project, post)).status_code == 200
+
+    @pytest.mark.django_db
+    def test_undo_puts_it_back_and_only_for_a_while(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        as_user(cliente).post(self._url(project, post))
+
+        undone = as_user(cliente).delete(self._url(project, post))
+        post.refresh_from_db()
+        assert undone.status_code == 200 and undone.json()["can_approve"] is True
+        assert post.state.name == "Aprobación cliente"
+        assert as_user(cliente).delete(self._url(project, post)).status_code == 409
+
+        as_user(cliente).post(self._url(project, post))
+        ZilPostReview.objects.filter(issue=post).update(approved_at=timezone.now() - timedelta(minutes=30))
+        assert as_user(cliente).delete(self._url(project, post)).status_code == 409
+
+    @pytest.mark.django_db
+    def test_only_posts_waiting_for_the_client_and_without_pending_changes(self, kfc, cliente):
+        project = kfc.project
+        designing = item(project, "En diseño", state_name="Diseño")
+        hidden = item(project, "Sin publicar", state_name="Aprobación cliente", published=False)
+        drafted = item(project, "Con cambios", state_name="Aprobación cliente")
+        as_user(cliente).post(
+            f"/api/public/portal/{project.id}/posts/{drafted.id}/drafts/", {"text": "Cambiar música"}, format="json"
+        )
+
+        assert as_user(cliente).post(self._url(project, designing)).json()["code"] == "not_in_review"
+        assert as_user(cliente).post(self._url(project, hidden)).status_code == 404
+        response = as_user(cliente).post(self._url(project, drafted))
+        assert response.status_code == 409 and response.json()["code"] == "unsent_changes"
+
+    @pytest.mark.django_db
+    def test_the_team_previewing_cannot_approve(self, kfc, create_user):
+        project = kfc.project
+        ProjectMember.objects.update_or_create(
+            project=project, member=create_user, defaults={"workspace_id": project.workspace_id, "role": 20}
+        )
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        detail = as_user(create_user).get(f"/api/public/portal/{project.id}/posts/{post.id}/").json()
+
+        assert detail["can_approve"] is False
+        assert as_user(create_user).post(self._url(project, post)).status_code == 403

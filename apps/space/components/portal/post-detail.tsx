@@ -6,14 +6,16 @@
 
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Clapperboard, ExternalLink, ImageOff, MoveRight } from "lucide-react";
-import useSWR from "swr";
+import { Check, Clapperboard, ExternalLink, ImageOff, MoveRight } from "lucide-react";
+import useSWR, { useSWRConfig } from "swr";
+import { Button } from "@makeplane/propel/components/button";
 // plane imports
 import { ChevronLeftOutline, ChevronRightOutline, DueDateOutline, StateOutline } from "@makeplane/propel/icons";
 import { LabelPropertyIcon, StateGroupIcon } from "@plane/blocks/icons";
 import { Loader } from "@plane/blocks/skeleton";
 import { useTranslation } from "@plane/i18n";
 import { SitesPortalService } from "@plane/services";
+import { setToast } from "@plane/blocks/toast";
 import type { TZilPortalComment, TZilPortalDraft, TZilPortalMedia, TZilPortalPostDetail } from "@plane/types";
 import { cn, getFileURL } from "@plane/utils";
 // local imports
@@ -209,6 +211,9 @@ type Props = {
   projectId: string;
   postId: string | null;
   preview: boolean;
+  /** the posts the arrows step through, in order (the calendar's, by date) */
+  sequence: string[];
+  onNavigate: (postId: string) => void;
   onClose: () => void;
 };
 
@@ -217,8 +222,9 @@ type Props = {
  * (components/issues/peek-overview/layout.tsx + side-peek-view.tsx): header, title and copy, the
  * properties rows (estado, fecha, red/formato), divider, comments. Media go above the copy, big.
  */
-export function PortalPostDetail({ projectId, postId, preview, onClose }: Props) {
+export function PortalPostDetail({ projectId, postId, preview, sequence, onNavigate, onClose }: Props) {
   const { t, currentLocale } = useTranslation();
+  const { mutate } = useSWRConfig();
   const {
     data: post,
     error,
@@ -243,6 +249,62 @@ export function PortalPostDetail({ projectId, postId, preview, onClose }: Props)
   const { data: drafted } = useSWR(postId && !preview ? draftsKey(projectId, postId) : null, () =>
     portalService.drafts(projectId, postId as string)
   );
+
+  // the order the arrows follow, kept while the dialog is open: approving a post takes it out of the
+  // list it was opened from, and the arrows must still know where they are
+  const [order, setOrder] = useState<string[]>([]);
+  const sequenceKey = sequence.join(",");
+  useEffect(() => {
+    if (!postId) {
+      setOrder((now) => (now.length > 0 ? [] : now));
+      return;
+    }
+    // follow the page's list while it has this post; when it drops out of it (approved, it leaves
+    // "Para revisar"), keep the last one
+    const next = sequenceKey ? sequenceKey.split(",") : [];
+    setOrder((now) => {
+      if (next.includes(postId)) return now.join(",") === sequenceKey ? now : next;
+      return now.includes(postId) ? now : [postId];
+    });
+  }, [postId, sequenceKey]);
+  const position = postId ? order.indexOf(postId) : -1;
+  const previousId = position > 0 ? order[position - 1] : null;
+  const nextId = position >= 0 && position < order.length - 1 ? order[position + 1] : null;
+  // ← and → go to the previous and next post (not while typing or on a video's timeline)
+  useEffect(() => {
+    if (!postId) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable=true], [role=slider], video")) return;
+      if (event.key === "ArrowLeft" && previousId) onNavigate(previousId);
+      if (event.key === "ArrowRight" && nextId) onNavigate(nextId);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [postId, previousId, nextId, onNavigate]);
+
+  // approving: the post moves on to Programado; "Deshacer" takes it back for a few minutes
+  const [approving, setApproving] = useState(false);
+  const hasDrafts = (drafted?.drafts.length ?? 0) > 0;
+  const approval = async (undo: boolean) => {
+    if (!postId || approving) return;
+    setApproving(true);
+    try {
+      const next = undo
+        ? await portalService.undoApprovePost(projectId, postId)
+        : await portalService.approvePost(projectId, postId);
+      await mutatePost((now: TZilPortalPostDetail | undefined) => (now ? { ...now, ...next } : now), {
+        revalidate: false,
+      });
+      // the calendar's colors and the "Para revisar" cards follow
+      void mutate((key) => typeof key === "string" && key.startsWith(`PORTAL_POSTS_${projectId}_`));
+    } catch {
+      setToast({ type: "error", title: t("zil_portal.approve_error") });
+      void mutatePost();
+    } finally {
+      setApproving(false);
+    }
+  };
 
   const track = (item: TZilPortalMedia) => (seconds: number) => {
     const at = Math.floor(seconds);
@@ -329,7 +391,7 @@ export function PortalPostDetail({ projectId, postId, preview, onClose }: Props)
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-20 animate-fade-in bg-backdrop motion-reduce:animate-none" />
+      <div aria-hidden="true" className="fixed inset-0 z-[28] animate-fade-in bg-backdrop motion-reduce:animate-none" />
       {/* the peek's modal size on a computer; the whole screen on a phone */}
       <div
         ref={panelRef}
@@ -337,11 +399,11 @@ export function PortalPostDetail({ projectId, postId, preview, onClose }: Props)
         aria-modal="true"
         aria-labelledby={post ? titleId : undefined}
         tabIndex={-1}
-        className="fixed inset-0 z-20 animate-fade-in bg-surface-1 transition-all duration-300 outline-none motion-reduce:animate-none md:inset-auto md:top-1/2 md:left-1/2 md:h-[80%] md:w-3/5 md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg"
+        className="fixed inset-0 z-[28] animate-fade-in bg-surface-1 transition-all duration-300 outline-none motion-reduce:animate-none md:inset-auto md:top-1/2 md:left-1/2 md:h-[80%] md:w-3/5 md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg"
       >
         <div className="flex size-full flex-col overflow-hidden">
           {/* header (PeekOverviewHeader) */}
-          <div className="w-full p-5">
+          <div className="w-full flex-shrink-0 p-5">
             <div className="flex items-center justify-between">
               <button
                 type="button"
@@ -351,6 +413,31 @@ export function PortalPostDetail({ projectId, postId, preview, onClose }: Props)
               >
                 <MoveRight className="size-4" />
               </button>
+              {order.length > 1 && position >= 0 && (
+                <div className="flex items-center gap-1 text-13 text-secondary">
+                  <button
+                    type="button"
+                    disabled={!previousId}
+                    onClick={() => previousId && onNavigate(previousId)}
+                    aria-label={t("zil_portal.previous_post")}
+                    className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
+                  >
+                    <ChevronLeftOutline className="size-4" />
+                  </button>
+                  <span className="tabular-nums">
+                    {t("zil_portal.post_position", { current: position + 1, total: order.length })}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!nextId}
+                    onClick={() => nextId && onNavigate(nextId)}
+                    aria-label={t("zil_portal.next_post")}
+                    className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
+                  >
+                    <ChevronRightOutline className="size-4" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
           {error ? (
@@ -486,6 +573,51 @@ export function PortalPostDetail({ projectId, postId, preview, onClose }: Props)
                 <Loader.Item height="20px" width="60%" />
               </div>
             </Loader>
+          )}
+          {post && !preview && (post.can_approve || post.can_undo_approval) && (
+            <div className="flex w-full flex-shrink-0 items-center justify-between gap-3 border-t border-subtle px-5 py-3">
+              {post.can_undo_approval ? (
+                <>
+                  <span className="flex min-w-0 items-center gap-1.5 text-13 text-success-primary">
+                    <Check className="size-4 flex-shrink-0" aria-hidden="true" />
+                    {t("zil_portal.approved_post")}
+                  </span>
+                  <div className="flex flex-shrink-0 items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      label={t("zil_portal.undo")}
+                      onClick={() => void approval(true)}
+                      disabled={approving}
+                    />
+                    {nextId && (
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        label={t("zil_portal.next")}
+                        onClick={() => onNavigate(nextId)}
+                      />
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 text-13 text-secondary">
+                    {hasDrafts ? t("zil_portal.approve_drafts_hint") : t("zil_portal.approve_hint")}
+                  </span>
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    className="flex-shrink-0"
+                    icon={<Check className="size-4" />}
+                    label={t("zil_portal.approve")}
+                    onClick={() => void approval(false)}
+                    disabled={approving || hasDrafts}
+                    loading={approving}
+                  />
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>

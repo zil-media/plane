@@ -618,6 +618,16 @@
     "mute": "Mute",
     "unmute": "Unmute",
     "fullscreen": "Full screen",
+    "post_position": "{current} of {total}",
+    "previous_post": "Previous post",
+    "next_post": "Next post",
+    "approve_hint": "All good? Approve it and it gets scheduled.",
+    "approve": "Approve",
+    "approve_drafts_hint": "Send or delete your changes to approve.",
+    "approved_post": "You approved this post",
+    "undo": "Undo",
+    "next": "Next",
+    "approve_error": "We couldn't approve it. Try again.",
     "video_processing_title": "This video is being processed",
     "video_processing_text": "It will be available in a while.",
     "image_failed_title": "We couldn't load this image",
@@ -762,7 +772,7 @@
     "paid": "Paid",
     "organic": "Organic",
     "speaker": "Who speaks",
-    "speaker_placeholder": "Orly",
+    "speaker_placeholder": "E.g. the owner, voice-over",
     "publish_date": "Publish date",
     "objective": "Goal",
     "objective_placeholder": "What this video has to achieve",
@@ -793,7 +803,7 @@
     "missing": {
       "title": "The title is missing",
       "voice": "A part has nothing said",
-      "hook": "The hook is missing"
+      "hook": "The Hook has no voice-over"
     },
     "ready": "Ready to send",
     "status": {
@@ -839,6 +849,9 @@
       "changed": "Changed in this version",
       "new_part": "New in this version"
     },
+    "waiting_client": "Sent to the client (v{version}). Waiting for their review.",
+    "discarded_hint": "The client discarded it. The reason is in the post's comments.",
+    "approved_hint": "The client approved it: the post moved to Production.",
     "unsent_hint": "You changed the script since the v{version} the client has. \"Send\" sends them v{next}.",
     "unsent": "Not sent",
     "conflict": "Someone else changed this script while you were writing. Their version is loaded: check it and continue from there."
