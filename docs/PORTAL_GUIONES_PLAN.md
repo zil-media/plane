@@ -158,7 +158,8 @@ Regla: el cliente nunca ve una lista larga de guiones juntos. Ve uno, decide, pa
    - **Aprobar** (un toque): marca el guion y pasa solo al siguiente, con «Deshacer» unos segundos.
    - **Pedir cambios**: pide al menos un comentario o una respuesta; cuenta como ronda con las
      mismas reglas de hoy (rondas y días hábiles de la hoja Marca).
-   - **Descartar** (en «Más»): la idea no va; pide un motivo en una línea.
+   - **Descartar** (en «Más»): la idea no va. El motivo es obligatorio (sin motivo no se puede
+     descartar) y llega al equipo como comentario externo en la publicación.
    - «Después» deja ese guion para el final sin decidir.
 5. **Nada sale hasta el final**: cada decisión se guarda como borrador (como `ZilChangeDraft`), el
    cliente puede cortar y seguir otro día donde quedó. Al terminar ve un resumen: «Aprobaste 18,
@@ -232,5 +233,5 @@ video y sale en el calendario del cliente. Nada se vuelve a cargar.
 
 1. ~~Dónde escribe el equipo~~: resuelto, los dos (4.1).
 2. ~~Al aprobar~~: resuelto, pasa a Producción y sigue en la misma publicación hasta el video (4.4, 4.5).
-3. **Descartar**: ¿el cliente puede descartar una idea o solo aprobar / pedir cambios?
+3. ~~Descartar~~: resuelto, sí, con motivo obligatorio (4.3, 4.4).
 4. **Producción**: ¿oculta por defecto (propuesta) o visible?
