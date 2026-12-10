@@ -234,4 +234,4 @@ video y sale en el calendario del cliente. Nada se vuelve a cargar.
 1. ~~Dónde escribe el equipo~~: resuelto, los dos (4.1).
 2. ~~Al aprobar~~: resuelto, pasa a Producción y sigue en la misma publicación hasta el video (4.4, 4.5).
 3. ~~Descartar~~: resuelto, sí, con motivo obligatorio (4.3, 4.4).
-4. **Producción**: ¿oculta por defecto (propuesta) o visible?
+4. ~~Producción~~: resuelto, existe y arranca oculta al cliente; el equipo la abre por guion con «Visible al cliente» (4.2).
