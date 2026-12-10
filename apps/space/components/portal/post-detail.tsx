@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Clapperboard, ExternalLink, MoveRight } from "lucide-react";
+import { Clapperboard, ExternalLink, ImageOff, MoveRight } from "lucide-react";
 import useSWR from "swr";
 // plane imports
 import { ChevronLeftOutline, ChevronRightOutline, DueDateOutline, StateOutline } from "@makeplane/propel/icons";
@@ -94,7 +94,47 @@ function PostMediaItem({
         onMarker={onMarker}
       />
     );
-  return <img src={src} alt={item.name} className="max-h-[60vh] w-full object-contain" />;
+  return <PostMediaImage src={src} name={item.name} />;
+}
+
+/** An image of the post: a skeleton while it comes (a Drive image goes through Ops and can take a
+ * couple of seconds), then the whole image at once; a card when it doesn't come. */
+function PostMediaImage({ src, name }: { src: string | undefined; name: string }) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    // already in the browser's cache: loaded before React listened
+    if (image.current?.complete) setState(image.current.naturalWidth ? "ready" : "failed");
+  }, []);
+  if (state === "failed" || !src)
+    return (
+      <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 p-6 text-center">
+        <ImageOff className="size-6 text-tertiary" aria-hidden="true" />
+        <p className="text-14 font-medium text-primary">{t("zil_portal.image_failed_title")}</p>
+        <p className="text-13 text-tertiary">{t("zil_portal.image_failed_text")}</p>
+      </div>
+    );
+  return (
+    <div className="relative">
+      {state === "loading" && (
+        <Loader className="absolute inset-0">
+          <Loader.Item height="100%" width="100%" className="rounded-none bg-layer-3" />
+        </Loader>
+      )}
+      <img
+        ref={image}
+        src={src}
+        alt={name}
+        onLoad={() => setState("ready")}
+        onError={() => setState("failed")}
+        className={cn(
+          "max-h-[60vh] w-full object-contain transition-opacity duration-300",
+          state === "loading" ? "h-[60vh] opacity-0" : "opacity-100"
+        )}
+      />
+    </div>
+  );
 }
 
 /** The post's media side by side, one at a time: a carousel's slides (a Drive folder's images, in

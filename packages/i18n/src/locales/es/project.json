@@ -620,6 +620,8 @@
     "fullscreen": "Pantalla completa",
     "video_processing_title": "Estamos procesando este video",
     "video_processing_text": "Va a estar disponible en un rato.",
+    "image_failed_title": "No pudimos cargar esta imagen",
+    "image_failed_text": "Probá de nuevo en un rato.",
     "comments_load_error": "No pudimos cargar los comentarios.",
     "comment_placeholder": "Escribí tu comentario",
     "send": "Enviar",

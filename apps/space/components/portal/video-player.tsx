@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
 // plane imports
+import { Loader } from "@plane/blocks/skeleton";
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
 import { cn } from "@plane/utils";
@@ -50,6 +51,7 @@ export function PortalVideoPlayer({ src, name, markers, activeMarker, onPlayer, 
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const toggle = () => {
     const element = video.current;
@@ -77,30 +79,42 @@ export function PortalVideoPlayer({ src, name, markers, activeMarker, onPlayer, 
 
   return (
     <div ref={frame} className="group relative flex w-full flex-col bg-black">
-      <video
-        ref={(element) => {
-          video.current = element;
-          onPlayer(element);
-        }}
-        src={src}
-        preload="metadata"
-        playsInline
-        onClick={toggle}
-        onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
-        onDurationChange={(event) => setDuration(event.currentTarget.duration || 0)}
-        onTimeUpdate={(event) => {
-          if (!dragging) setTime(event.currentTarget.currentTime);
-          onTime(event.currentTarget.currentTime);
-        }}
-        onSeeked={(event) => onTime(event.currentTarget.currentTime)}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onVolumeChange={(event) => setMuted(event.currentTarget.muted)}
-        className="max-h-[60vh] w-full cursor-pointer object-contain"
-        aria-label={name}
-      >
-        <track kind="captions" />
-      </video>
+      <div className={cn("relative", loading && "aspect-video")}>
+        <video
+          ref={(element) => {
+            video.current = element;
+            onPlayer(element);
+          }}
+          src={src}
+          preload="metadata"
+          playsInline
+          onClick={toggle}
+          onLoadedMetadata={(event) => {
+            setDuration(event.currentTarget.duration || 0);
+            setLoading(false);
+          }}
+          onError={() => setLoading(false)}
+          onDurationChange={(event) => setDuration(event.currentTarget.duration || 0)}
+          onTimeUpdate={(event) => {
+            if (!dragging) setTime(event.currentTarget.currentTime);
+            onTime(event.currentTarget.currentTime);
+          }}
+          onSeeked={(event) => onTime(event.currentTarget.currentTime)}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onVolumeChange={(event) => setMuted(event.currentTarget.muted)}
+          className="max-h-[60vh] w-full cursor-pointer object-contain"
+          aria-label={name}
+        >
+          <track kind="captions" />
+        </video>
+        {/* while the video's first piece comes through Ops */}
+        {loading && (
+          <Loader className="absolute inset-0">
+            <Loader.Item height="100%" width="100%" className="rounded-none bg-layer-3" />
+          </Loader>
+        )}
+      </div>
 
       {/* controls: the timeline with the comments' marks, then play, time, sound, full screen */}
       <div className="flex flex-col gap-1 bg-surface-1 px-3 pt-3 pb-2">
