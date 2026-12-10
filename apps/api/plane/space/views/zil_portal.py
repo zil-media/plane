@@ -64,7 +64,7 @@ from plane.utils.zil_client_portal import (
     visible_issues,
 )
 
-from plane.utils.zil_drive import check_link, drive_file_id, drive_media, open_stream, playable
+from plane.utils.zil_drive import check_link, drive_id, drive_ids_in, drive_media, open_stream, streamable
 
 from .base import BaseAPIView
 
@@ -132,29 +132,63 @@ def _link_rows(issue):
     ]
 
 
-def _drive_links(rows):
-    """{file_id: row} of the Drive files linked on the post, the first link of each."""
+def _drive_sources(issue, rows):
+    """{drive id: {title, by: [emails], link}} of the Drive files and folders of the post: those
+    linked on it (read as whoever pasted the link), then those written in its copy (read as whoever
+    edited the item last, else whoever made it), the first time each."""
     out = {}
     for row in rows:
-        file_id = drive_file_id(row["url"])
-        if file_id and file_id not in out:
-            out[file_id] = row
+        source_id = drive_id(row["url"])
+        if source_id and source_id not in out:
+            out[source_id] = {"title": row["title"], "by": [row["by"]], "link": row["link"]}
+    writers = []
+    for person in (issue.updated_by, issue.created_by):
+        email = (person.email if person else "") or ""
+        if email and email not in writers:
+            writers.append(email)
+    for source_id in drive_ids_in(issue.description_html):
+        if source_id not in out:
+            out[source_id] = {"title": "", "by": writers, "link": None}
     return out
 
 
-def _drive_url(project_id, issue_id, file_id):
-    return f"/api/public/portal/{project_id}/posts/{issue_id}/drive/{file_id}/"
+def _drive_url(project_id, issue_id):
+    return lambda file_id: f"/api/public/portal/{project_id}/posts/{issue_id}/drive/{file_id}/"
 
 
 def _post_media(project_id, issue, rows):
-    """A post's media: its uploaded images and videos, then the Drive files linked on it, each read
-    as the person who pasted the link."""
+    """A post's media: its uploaded images and videos, then the Drive files and folders linked on it
+    or written in its copy, a folder's images and videos one after the other (a carousel)."""
     media = _media(project_id, _attachments([issue.id]).get(issue.id, []))
-    for file_id, row in _drive_links(rows).items():
-        media.append(drive_media(file_id, row["title"], row["by"], _drive_url(project_id, issue.id, file_id)))
-        # what the client just got, for the team's warning in Ops
-        check_link(row["link"])
+    seen = {m["id"] for m in media}
+    stream_url = _drive_url(project_id, issue.id)
+    for source_id, source in _drive_sources(issue, rows).items():
+        if source["link"] is not None:
+            found = drive_media(source_id, source["title"], source["by"][0], stream_url)
+            # what the client just got, for the team's warning in Ops
+            check_link(source["link"])
+        else:
+            # a link in the copy may be a doc or anything else: only what is media shows
+            found = next(
+                (f for f in (drive_media(source_id, "", by, stream_url, only_media=True) for by in source["by"]) if f),
+                [],
+            )
+        for entry in found:
+            if entry["id"] not in seen:
+                seen.add(entry["id"])
+                media.append(entry)
     return media
+
+
+def _drive_file(issue, file_id):
+    """(email, {name, mimeType}) to stream one of the post's Drive media as, or None: a file linked
+    on it or written in its copy, or an image or video of such a folder."""
+    for source_id, source in _drive_sources(issue, _link_rows(issue)).items():
+        for by in source["by"]:
+            meta = streamable(source_id, file_id, by)
+            if meta:
+                return by, meta
+    return None
 
 
 def clock(seconds):
@@ -290,7 +324,7 @@ class PortalPostEndpoint(PortalBaseEndpoint):
             portal, project, _, _ = self.guard(request, project_id)
         except PortalDenied as exc:
             return _denied(exc)
-        issue = visible_issues(project).select_related("state").filter(pk=issue_id).first()
+        issue = visible_issues(project).select_related("state", "created_by", "updated_by").filter(pk=issue_id).first()
         if issue is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
         labels = _labels([issue.id]).get(issue.id, [])
@@ -301,8 +335,8 @@ class PortalPostEndpoint(PortalBaseEndpoint):
                 **_post(issue, labels, attachments, review_status(portal, review_for(issue))),
                 "description_html": issue.description_html or "<p></p>",
                 "media": _post_media(project.id, issue, rows),
-                # a Drive file is shown as the post's media, not as a link (it may not open for them)
-                "links": [{"title": row["title"], "url": row["url"]} for row in rows if not drive_file_id(row["url"])],
+                # a Drive file or folder is shown as the post's media, not as a link (it may not open for them)
+                "links": [{"title": row["title"], "url": row["url"]} for row in rows if not drive_id(row["url"])],
             }
         )
 
@@ -713,21 +747,22 @@ class PortalDocumentCommentsEndpoint(PortalBaseEndpoint):
 
 
 class PortalDriveStreamEndpoint(PortalBaseEndpoint):
-    """GET: the bytes of a Drive video (or image) linked on a visible post, read as whoever pasted
-    the link, in pieces (HTTP Range) so the player can jump to any second. Nothing else of Drive
-    goes through here: a file not linked on this post is a 404."""
+    """GET: the bytes of a Drive video (or image) of a visible post (linked on it, written in its
+    copy, or inside such a folder), read as whoever pasted the link, in pieces (HTTP Range) so the
+    player can jump to any second. Nothing else of Drive goes through here: a file not of this post
+    is a 404."""
 
     def get(self, request, project_id, issue_id, file_id):
         try:
             _, project, _, _ = self.guard(request, project_id)
         except PortalDenied as exc:
             return _denied(exc)
-        issue = visible_issues(project).filter(pk=issue_id).first()
-        row = _drive_links(_link_rows(issue)).get(file_id) if issue else None
-        meta = playable(file_id, row["by"]) if row else None
-        if meta is None:
+        issue = visible_issues(project).select_related("created_by", "updated_by").filter(pk=issue_id).first()
+        found = _drive_file(issue, file_id) if issue else None
+        if found is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        upstream = open_stream(file_id, row["by"], _bounded_range(request.headers.get("Range")))
+        by, meta = found
+        upstream = open_stream(file_id, by, _bounded_range(request.headers.get("Range")))
         if upstream is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 

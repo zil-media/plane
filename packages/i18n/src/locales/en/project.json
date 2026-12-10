@@ -539,6 +539,9 @@
     "to_review": "To review",
     "previous_month": "Previous month",
     "next_month": "Next month",
+    "previous_slide": "Previous image",
+    "next_slide": "Next image",
+    "slide_of": "{current} of {total}",
     "no_posts_day": "No posts this day.",
     "preview_notice": "Preview: this is what the client sees in their portal.",
     "status": {

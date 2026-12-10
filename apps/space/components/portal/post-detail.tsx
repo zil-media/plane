@@ -5,16 +5,17 @@
  */
 
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Clapperboard, ExternalLink, MoveRight } from "lucide-react";
 import useSWR from "swr";
 // plane imports
-import { DueDateOutline, StateOutline } from "@makeplane/propel/icons";
+import { ChevronLeftOutline, ChevronRightOutline, DueDateOutline, StateOutline } from "@makeplane/propel/icons";
 import { LabelPropertyIcon, StateGroupIcon } from "@plane/blocks/icons";
 import { Loader } from "@plane/blocks/skeleton";
 import { useTranslation } from "@plane/i18n";
 import { SitesPortalService } from "@plane/services";
 import type { TZilPortalComment, TZilPortalDraft, TZilPortalMedia, TZilPortalPostDetail } from "@plane/types";
-import { getFileURL } from "@plane/utils";
+import { cn, getFileURL } from "@plane/utils";
 // local imports
 import { draftsKey } from "./changes";
 import { PortalComments } from "./comments";
@@ -94,6 +95,74 @@ function PostMediaItem({
       />
     );
   return <img src={src} alt={item.name} className="max-h-[60vh] w-full object-contain" />;
+}
+
+/** The post's media side by side, one at a time: a carousel's slides (a Drive folder's images, in
+ * order) or a reel and its cover. Swipe or scroll, or the arrows; the counter says which one. */
+function PostMediaStrip({ count, children }: { count: number; children: ReactNode }) {
+  const { t } = useTranslation();
+  const strip = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const slides = () => Array.from(strip.current?.children ?? []) as HTMLElement[];
+  const onScroll = () => {
+    const left = strip.current?.scrollLeft ?? 0;
+    const offsets = slides().map((slide) => Math.abs(slide.offsetLeft - left));
+    setIndex(offsets.indexOf(Math.min(...offsets)));
+  };
+  const go = (to: number) => {
+    const slide = slides()[Math.max(0, Math.min(count - 1, to))];
+    if (slide) strip.current?.scrollTo({ left: slide.offsetLeft, behavior: "smooth" });
+  };
+  return (
+    <div className="py-2">
+      <div className="relative">
+        <div ref={strip} onScroll={onScroll} className="relative flex snap-x snap-mandatory gap-2 overflow-x-auto">
+          {children}
+        </div>
+        {count > 1 && (
+          <>
+            <span className="absolute top-2 right-2 rounded-sm bg-surface-1 px-1.5 py-0.5 text-11 text-secondary">
+              {t("zil_portal.slide_of", { current: index + 1, total: count })}
+            </span>
+            {index > 0 && (
+              <button
+                type="button"
+                aria-label={t("zil_portal.previous_slide")}
+                onClick={() => go(index - 1)}
+                className="absolute top-1/2 left-2 grid size-8 -translate-y-1/2 place-items-center rounded-full border border-subtle bg-surface-1 text-secondary hover:text-primary"
+              >
+                <ChevronLeftOutline height={16} width={16} strokeWidth={2} />
+              </button>
+            )}
+            {index < count - 1 && (
+              <button
+                type="button"
+                aria-label={t("zil_portal.next_slide")}
+                onClick={() => go(index + 1)}
+                className="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-full border border-subtle bg-surface-1 text-secondary hover:text-primary"
+              >
+                <ChevronRightOutline height={16} width={16} strokeWidth={2} />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {count > 1 && (
+        <div className="mt-2 flex justify-center gap-1.5">
+          {Array.from({ length: count }, (_, dot) => (
+            <button
+              key={dot}
+              type="button"
+              aria-label={t("zil_portal.slide_of", { current: dot + 1, total: count })}
+              aria-current={dot === index}
+              onClick={() => go(dot)}
+              className={cn("size-1.5 rounded-full", dot === index ? "bg-accent-primary" : "bg-layer-3")}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 type Props = {
@@ -254,7 +323,7 @@ export function PortalPostDetail({ projectId, postId, preview, onClose }: Props)
                   {post.name}
                 </h4>
                 {post.media.length > 0 && (
-                  <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto py-2">
+                  <PostMediaStrip key={post.id} count={post.media.length}>
                     {post.media.map((item) => (
                       <div
                         key={item.id}
@@ -280,7 +349,7 @@ export function PortalPostDetail({ projectId, postId, preview, onClose }: Props)
                         />
                       </div>
                     ))}
-                  </div>
+                  </PostMediaStrip>
                 )}
                 <PortalContent id={post.id} projectId={projectId} html={post.description_html} />
                 {post.links.length > 0 && (

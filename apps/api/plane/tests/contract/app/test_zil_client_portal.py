@@ -58,7 +58,7 @@ from plane.utils.zil_client_portal import (
 from plane.bgtasks.work_item_link_task import crawl_work_item_link_title
 from plane.bgtasks.zil_drive_task import check_drive_link, check_portal_drive_links
 from plane.utils.zil_client import ZilUnavailable
-from plane.utils.zil_drive import drive_file_id
+from plane.utils.zil_drive import drive_file_id, drive_folder_id, drive_ids_in
 
 KFC = "0123456789abcdef0123c001"
 WENDYS = "0123456789abcdef0123c002"
@@ -1118,6 +1118,140 @@ class TestDriveFileIds:
     def test_only_drive_file_links_give_a_file_id(self, url, expected):
         assert drive_file_id(url) == expected
 
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            (f"https://drive.google.com/drive/folders/{DRIVE_ID}?usp=sharing", DRIVE_ID),
+            (f"https://drive.google.com/drive/u/0/folders/{DRIVE_ID}", DRIVE_ID),
+            (f"https://drive.google.com.evil.test/drive/folders/{DRIVE_ID}", None),
+            (f"https://drive.google.com/file/d/{DRIVE_ID}/view", None),
+        ],
+    )
+    def test_drive_folder_links_give_a_folder_id(self, url, expected):
+        assert drive_folder_id(url) == expected
+
+    def test_the_drive_links_written_in_a_copy_linked_or_as_is(self):
+        html = (
+            f'<p>Drive: <a href="https://drive.google.com/open?id={DRIVE_ID}&amp;usp=drive_copy">CARRUSEL 1</a></p>'
+            f"<p>Reel: https://drive.google.com/file/d/1ReelFileAbcdefghij/view.</p>"
+            f"<p>Again https://drive.google.com/drive/folders/{DRIVE_ID} and https://evil.test/drive.google.com</p>"
+        )
+        assert drive_ids_in(html) == [DRIVE_ID, "1ReelFileAbcdefghij"]
+        assert drive_ids_in(None) == []
+
+
+FOLDER_ID = "1CarruselFolderAbcdef"
+FOLDER = "application/vnd.google-apps.folder"
+
+
+def fake_drive(files, folders=None, upstream=None):
+    """requests.get as Google answers: {id: (name, mime)} metadata, {folder id: [ids]} listings."""
+    folders = folders or {}
+
+    def get(url, params=None, headers=None, **kwargs):
+        if url.endswith("/files"):
+            parent = params["q"].split("'")[1]
+            response = mock.Mock(status_code=200)
+            response.json.return_value = {
+                "files": [{"id": i, "name": files[i][0], "mimeType": files[i][1]} for i in folders.get(parent, [])]
+            }
+            return response
+        file_id = url.rsplit("/", 1)[1]
+        if params.get("alt") == "media":
+            return upstream
+        if file_id not in files:
+            return drive_meta(status_code=404)
+        return drive_meta(name=files[file_id][0], mime=files[file_id][1])
+
+    return get
+
+
+def written_by(issue, user, html):
+    Issue.objects.filter(pk=issue.pk).update(created_by=user, updated_by=None, description_html=html)
+
+
+@pytest.mark.contract
+class TestDriveCarousels:
+    FILES = {
+        FOLDER_ID: ("CARRUSEL 1", FOLDER),
+        "1SlideOneAbcdefghij": ("Carrusel 1 - 1.jpg", "image/jpeg"),
+        "1SlideTwoAbcdefghij": ("Carrusel 1 - 2.jpg", "image/jpeg"),
+        "1BriefDocAbcdefghij": ("Brief", "application/vnd.google-apps.document"),
+    }
+    FOLDERS = {FOLDER_ID: ["1SlideOneAbcdefghij", "1SlideTwoAbcdefghij"]}
+
+    @pytest.mark.django_db
+    def test_a_drive_folder_in_the_copy_is_the_posts_carousel(self, kfc, cliente, cm, workspace_bridge):
+        project = kfc.project
+        issue = item(project, "Carrusel")
+        written_by(
+            issue,
+            cm,
+            f'<p>Drive: <a href="https://drive.google.com/open?id={FOLDER_ID}&amp;usp=drive_copy">CARRUSEL 1</a></p>'
+            "<p>Brief: https://drive.google.com/file/d/1BriefDocAbcdefghij/view</p>",
+        )
+        base = f"/api/public/portal/{project.id}/posts/{issue.id}"
+
+        with (
+            mock.patch(WORKSPACE_POST, return_value=workspace_token()) as workspace,
+            mock.patch(DRIVE_GET, side_effect=fake_drive(self.FILES, self.FOLDERS)) as google,
+        ):
+            body = as_user(cliente).get(f"{base}/").json()
+
+        # the folder's images, in Drive's name order; the doc is no media (it stays a link in the copy)
+        assert body["media"] == [
+            {
+                "id": f"drive:{i}",
+                "kind": "drive",
+                "name": self.FILES[i][0],
+                "type": "image/jpeg",
+                "url": f"{base}/drive/{i}/",
+            }
+            for i in self.FOLDERS[FOLDER_ID]
+        ]
+        assert body["links"] == []
+        # read as whoever wrote the copy
+        workspace.assert_called_once_with("/api/zil/drive-token", {"email": "cm@zil.test"})
+        listing = next(c for c in google.call_args_list if c.args[0].endswith("/files"))
+        assert listing.kwargs["params"]["orderBy"] == "name_natural"
+
+    @pytest.mark.django_db
+    def test_a_slide_of_the_folder_streams_and_nothing_else_of_the_drive(self, kfc, cliente, cm, workspace_bridge):
+        project = kfc.project
+        issue = item(project, "Carrusel")
+        written_by(issue, cm, f"<p>https://drive.google.com/drive/folders/{FOLDER_ID}</p>")
+        base = f"/api/public/portal/{project.id}/posts/{issue.id}/drive"
+        upstream = mock.Mock(status_code=200, headers={"Content-Length": "3"})
+        upstream.iter_content.return_value = iter([b"jpg"])
+        files = {**self.FILES, "1OtherFileAbcdefghij": ("otro.jpg", "image/jpeg")}
+
+        with (
+            mock.patch(WORKSPACE_POST, return_value=workspace_token()),
+            mock.patch(DRIVE_GET, side_effect=fake_drive(files, self.FOLDERS, upstream)),
+        ):
+            slide = as_user(cliente).get(f"{base}/1SlideTwoAbcdefghij/")
+            slide_body = b"".join(slide.streaming_content)
+            outside = as_user(cliente).get(f"{base}/1OtherFileAbcdefghij/")
+            folder = as_user(cliente).get(f"{base}/{FOLDER_ID}/")
+
+        assert slide.status_code == 200 and slide_body == b"jpg" and slide["Content-Type"] == "image/jpeg"
+        assert outside.status_code == 404 and folder.status_code == 404
+
+    @pytest.mark.django_db
+    def test_a_drive_folder_linked_on_the_item_is_a_carousel_too(self, kfc, cliente, cm, workspace_bridge):
+        project = kfc.project
+        issue = item(project, "Carrusel")
+        drive_link(issue, cm, url=f"https://drive.google.com/drive/folders/{FOLDER_ID}", title="Carrusel")
+
+        with (
+            mock.patch(WORKSPACE_POST, return_value=workspace_token()),
+            mock.patch(DRIVE_GET, side_effect=fake_drive(self.FILES, self.FOLDERS)),
+        ):
+            body = as_user(cliente).get(f"/api/public/portal/{project.id}/posts/{issue.id}/").json()
+
+        assert [m["id"] for m in body["media"]] == [f"drive:{i}" for i in self.FOLDERS[FOLDER_ID]]
+        assert body["links"] == []
+
 
 @pytest.mark.contract
 class TestDriveVideos:
@@ -1345,8 +1479,11 @@ class TestDriveStream:
             ]
 
         assert answers == [404, 404, 404]
-        workspace.assert_not_called()
-        google.assert_not_called()
+        # only the linked file is looked at (whether it is a folder holding the one asked for): the
+        # other file and the hidden post's are never asked to Google, and no bytes are read
+        workspace.assert_called_once_with("/api/zil/drive-token", {"email": "cm@zil.test"})
+        assert [c.args[0].rsplit("/", 1)[1] for c in google.call_args_list] == [DRIVE_ID]
+        assert all("alt" not in c.kwargs["params"] for c in google.call_args_list)
 
     @pytest.mark.django_db
     def test_a_file_that_is_not_a_video_or_an_image_is_not_streamed(self, kfc, cliente, cm, workspace_bridge):
