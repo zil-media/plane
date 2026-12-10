@@ -23,6 +23,7 @@ import { draftsKey } from "./changes";
 import { PortalComments } from "./comments";
 import type { TPortalPlayback } from "./comments";
 import { dateLocale, dayLabel, isVideo } from "./helpers";
+import { MediaLoading } from "./media-loading";
 import { PortalContent } from "./portal-content";
 import { PortalVideoPlayer } from "./video-player";
 import type { TVideoMarker } from "./video-player";
@@ -119,11 +120,7 @@ function PostMediaImage({ src, name }: { src: string | undefined; name: string }
     );
   return (
     <div className="relative">
-      {state === "loading" && (
-        <Loader className="absolute inset-0">
-          <Loader.Item height="100%" width="100%" className="rounded-none bg-layer-3" />
-        </Loader>
-      )}
+      {state === "loading" && <MediaLoading />}
       <img
         ref={image}
         src={src}

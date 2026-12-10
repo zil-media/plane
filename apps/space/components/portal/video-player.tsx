@@ -8,12 +8,13 @@ import { useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
 // plane imports
-import { Loader } from "@plane/blocks/skeleton";
+
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
 import { cn } from "@plane/utils";
 // local imports
 import { clock } from "./helpers";
+import { MediaLoading } from "./media-loading";
 
 /** A comment pinned to a second of the video: a mark on its timeline. */
 export type TVideoMarker = {
@@ -109,11 +110,7 @@ export function PortalVideoPlayer({ src, name, markers, activeMarker, onPlayer, 
           <track kind="captions" />
         </video>
         {/* while the video's first piece comes through Ops */}
-        {loading && (
-          <Loader className="absolute inset-0">
-            <Loader.Item height="100%" width="100%" className="rounded-none bg-layer-3" />
-          </Loader>
-        )}
+        {loading && <MediaLoading />}
       </div>
 
       {/* controls: the timeline with the comments' marks, then play, time, sound, full screen */}
