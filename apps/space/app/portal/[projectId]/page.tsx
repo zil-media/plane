@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { startOfMonth } from "date-fns";
 import { orderBy } from "lodash-es";
 import { observer } from "mobx-react";
@@ -52,6 +52,19 @@ const PortalBrandPage = observer(function PortalBrandPage() {
     portalService.brand(projectId)
   );
   const { data: brands } = useSWR(ready ? "PORTAL_BRANDS" : null, () => portalService.brands());
+
+  // the team sees when its clients were last in here ("Último ingreso"): on load, and when they come
+  // back to a tab they left open (the API ignores the team previewing, and a visit lasts a while)
+  const isClient = !!brand && !brand.preview;
+  useEffect(() => {
+    if (!isClient) return;
+    const report = () => {
+      if (document.visibilityState === "visible") void portalService.recordVisit(projectId).catch(() => undefined);
+    };
+    report();
+    document.addEventListener("visibilitychange", report);
+    return () => document.removeEventListener("visibilitychange", report);
+  }, [isClient, projectId]);
   const {
     data: posts,
     isLoading,

@@ -134,6 +134,8 @@ export type TZilPortalClientAccess = {
   has_account: boolean;
   invited_at: string | null;
   last_login: string | null;
+  /** the last time they were in the portal (a session lasts weeks, so not their last login) */
+  last_visit: string | null;
 };
 
 export type TZilPortalSettings = {
@@ -150,6 +152,23 @@ export type TZilPortalSettings = {
 /** The work items of a brand whose Drive video its clients can't open (Ops' calendar marks them). */
 export type TZilVideoAlerts = {
   issues: Record<string, { link_id: string; title: string; url: string }[]>;
+};
+
+/** What the brand's clients did on a post published to them, for its work item in Ops. */
+export type TZilPostClientActivity = {
+  published_at: string;
+  clients: {
+    email: string;
+    name: string;
+    first_seen_at: string | null;
+    last_seen_at: string | null;
+    /** times they opened it (openings a few minutes apart count once) */
+    views: number;
+    /** seconds of each video they played, each second once, out of its length */
+    videos: { media: string; name: string; watched: number; duration: number; last_watched_at: string }[];
+  }[];
+  approved_at: string | null;
+  approved_by: string | null;
 };
 
 /** A post the team can publish to the brand's clients (Ops' "Publicar al cliente"). */

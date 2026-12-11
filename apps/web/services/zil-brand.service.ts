@@ -5,7 +5,13 @@
  */
 
 import { API_BASE_URL } from "@plane/constants";
-import type { TIssueComment, TZilPortalSettings, TZilPublishablePost, TZilVideoAlerts } from "@plane/types";
+import type {
+  TIssueComment,
+  TZilPortalSettings,
+  TZilPostClientActivity,
+  TZilPublishablePost,
+  TZilVideoAlerts,
+} from "@plane/types";
 // services
 import { APIService } from "@/services/api.service";
 
@@ -123,6 +129,19 @@ export class ZilBrandService extends APIService {
     return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/publish/`, {
       issue_ids: issueIds,
     })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** What the brand's clients did on a post published to them (null when it wasn't). */
+  async getPostClientActivity(
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string
+  ): Promise<{ activity: TZilPostClientActivity | null }> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/activity/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

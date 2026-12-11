@@ -67,6 +67,7 @@ from plane.utils.zil_client_portal import (
     visible_issues,
 )
 
+from plane.utils.zil_portal_activity import MAX_DURATION, clean_ranges, record_post_view, record_visit, record_watch
 from plane.utils.zil_drive import check_link, drive_id, drive_ids_in, drive_media, open_stream, streamable
 
 from .base import BaseAPIView
@@ -728,6 +729,89 @@ class PortalApproveEndpoint(PortalRoundBaseEndpoint):
             review.save(update_fields=["approved_at", "approved_by", "approved_from", "updated_at"])
             self._move(request, project, issue, back)
         return self._answer(issue, review, request.user)
+
+
+class PortalVisitEndpoint(PortalBaseEndpoint):
+    """POST: the client is in the portal (it says so when it loads), for the team's "Último ingreso".
+    The team previewing it isn't recorded."""
+
+    def post(self, request, project_id):
+        try:
+            _, project, _, is_client = self.guard(request, project_id)
+        except PortalDenied as exc:
+            return _denied(exc)
+        if is_client:
+            record_visit(project, request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PortalPostActivityEndpoint(PortalBaseEndpoint):
+    """A client's activity on a post they see, for the team (the team previewing isn't recorded)."""
+
+    def _issue(self, request, project_id, issue_id):
+        """(project, issue) for a client, None for the team, or a Response (denied / 404)."""
+        try:
+            _, project, _, is_client = self.guard(request, project_id)
+        except PortalDenied as exc:
+            return _denied(exc)
+        issue = visible_issues(project).filter(pk=issue_id).first()
+        if issue is None:
+            return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
+        return (project, issue) if is_client else None
+
+
+class PortalPostViewEndpoint(PortalPostActivityEndpoint):
+    """POST: the client opened the post."""
+
+    def post(self, request, project_id, issue_id):
+        found = self._issue(request, project_id, issue_id)
+        if isinstance(found, Response):
+            return found
+        if found:
+            record_post_view(*found, request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+VIDEO_ID = re.compile(r"^(drive:[A-Za-z0-9_-]{10,100}|[0-9a-f-]{36})$")
+
+
+class PortalVideoWatchEndpoint(PortalPostActivityEndpoint):
+    """POST {media, name, duration, ranges: [[start, end]]}: seconds of one of the post's videos the
+    client just played (the portal reports them every few seconds while it plays and when it stops)."""
+
+    def post(self, request, project_id, issue_id):
+        found = self._issue(request, project_id, issue_id)
+        if isinstance(found, Response):
+            return found
+        media = str(request.data.get("media") or "")
+        duration = request.data.get("duration")
+        if (
+            not VIDEO_ID.match(media)
+            or isinstance(duration, bool)
+            or not isinstance(duration, (int, float))
+            or not 0 < duration <= MAX_DURATION
+        ):
+            return Response({"error": "Invalid video"}, status=status.HTTP_400_BAD_REQUEST)
+        duration = int(round(duration))
+        ranges = clean_ranges(request.data.get("ranges"), duration)
+        if ranges is None:
+            return Response({"error": "Invalid ranges"}, status=status.HTTP_400_BAD_REQUEST)
+        if not found:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        project, issue = found
+        name = str(request.data.get("name") or "")
+        if not media.startswith("drive:"):
+            # an attachment: one of this post's own videos, under its own name
+            asset = next((a for a in _attachments([issue.id]).get(issue.id, []) if str(a.id) == media), None)
+            if asset is None or not _is_video_asset(asset):
+                return Response({"error": "Invalid video"}, status=status.HTTP_400_BAD_REQUEST)
+            name = (asset.attributes or {}).get("name") or name
+        record_watch(project, issue, request.user, media, name, ranges, duration)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _is_video_asset(asset):
+    return str((asset.attributes or {}).get("type") or "").lower().startswith("video/")
 
 
 class PortalDocumentsEndpoint(PortalBaseEndpoint):

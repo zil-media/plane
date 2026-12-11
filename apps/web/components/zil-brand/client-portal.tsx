@@ -35,6 +35,14 @@ const STATUS_KEY: Record<TZilPortalClientAccess["status"], string> = {
   never: "zil_brand.portal_status_never",
 };
 
+/** When a client was last in the portal (before it recorded visits: their last login), day and hour. */
+const seenOf = (client: TZilPortalClientAccess) => {
+  const when = client.last_visit ?? client.last_login;
+  return when
+    ? new Date(when).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    : null;
+};
+
 /** One of the client's limits on changes: a whole number, saved when it changes and the field is left. */
 function ChangeLimit(props: {
   id: string;
@@ -197,8 +205,8 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
                 <span className="truncate text-13 text-primary">{client.email}</span>
                 <span className="text-11 text-tertiary">
                   {t(STATUS_KEY[client.status])}
-                  {client.last_login &&
-                    ` · ${t("zil_brand.portal_last_login")} ${new Date(client.last_login).toLocaleDateString()}`}
+                  {/* the last time they were in the portal; before it recorded visits, their last login */}
+                  {seenOf(client) && ` · ${t("zil_brand.portal_last_login")} ${seenOf(client)}`}
                 </span>
               </div>
               {isEditable && portal.enabled && !portal.paused && client.has_account && client.status !== "active" && (

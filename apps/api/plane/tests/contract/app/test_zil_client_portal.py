@@ -44,6 +44,9 @@ from plane.db.models import (
     ZilCommentMoment,
     ZilPageComment,
     ZilPostReview,
+    ZilPortalVisit,
+    ZilPostView,
+    ZilVideoWatch,
 )
 from plane.utils.zil_client_portal import (
     CLIENT_FOLDER,
@@ -2029,3 +2032,153 @@ class TestApproval:
 
         assert detail["can_approve"] is False
         assert as_user(create_user).post(self._url(project, post)).status_code == 403
+
+
+def video(issue, name="reel-final-version-aprobada.mp4", type_="video/mp4"):
+    return FileAsset.objects.create(
+        asset=f"kfc/{issue.id}-{name}",
+        attributes={"name": name, "type": type_, "size": 10},
+        entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+        issue=issue,
+        project=issue.project,
+        workspace_id=issue.workspace_id,
+        is_uploaded=True,
+    )
+
+
+def team_member(project, user):
+    ProjectMember.objects.update_or_create(
+        project=project, member=user, defaults={"workspace_id": project.workspace_id, "role": 20}
+    )
+    return user
+
+
+@pytest.mark.contract
+class TestPortalActivity:
+    def _post(self, project, issue, what):
+        return f"/api/public/portal/{project.id}/posts/{issue.id}/{what}/"
+
+    @pytest.mark.django_db
+    def test_a_visit_extends_for_a_while_then_a_new_one_starts(self, kfc, cliente, create_user):
+        project = kfc.project
+        url = f"/api/public/portal/{project.id}/visit/"
+
+        assert as_user(cliente).post(url).status_code == 204
+        as_user(cliente).post(url)
+        assert ZilPortalVisit.objects.filter(user=cliente).count() == 1
+        ZilPortalVisit.objects.filter(user=cliente).update(last_seen_at=timezone.now() - timedelta(minutes=31))
+        as_user(cliente).post(url)
+        assert ZilPortalVisit.objects.filter(user=cliente).count() == 2
+
+        portal = as_user(team_member(project, create_user)).get(
+            f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/"
+        )
+        (client,) = portal.json()["clients"]
+        assert client["last_visit"] is not None
+
+    @pytest.mark.django_db
+    def test_the_team_previewing_is_never_recorded(self, kfc, create_user):
+        project = kfc.project
+        team = team_member(project, create_user)
+        post = item(project, "Reel")
+        clip = video(post)
+
+        assert as_user(team).post(f"/api/public/portal/{project.id}/visit/").status_code == 204
+        assert as_user(team).post(self._post(project, post, "view")).status_code == 204
+        watched = as_user(team).post(
+            self._post(project, post, "watch"),
+            {"media": str(clip.id), "duration": 30, "ranges": [[0, 10]]},
+            format="json",
+        )
+
+        assert watched.status_code == 204
+        assert not ZilPortalVisit.objects.exists()
+        assert not ZilPostView.objects.exists()
+        assert not ZilVideoWatch.objects.exists()
+
+    @pytest.mark.django_db
+    def test_opening_a_post_counts_once_per_stretch(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel")
+        hidden = item(project, "Sin publicar", published=False)
+
+        as_user(cliente).post(self._post(project, post, "view"))
+        as_user(cliente).post(self._post(project, post, "view"))
+        view = ZilPostView.objects.get(issue=post, user=cliente)
+        assert view.views == 1
+        ZilPostView.objects.filter(pk=view.pk).update(last_seen_at=timezone.now() - timedelta(minutes=11))
+        as_user(cliente).post(self._post(project, post, "view"))
+
+        assert ZilPostView.objects.get(pk=view.pk).views == 2
+        assert ZilPortalVisit.objects.filter(user=cliente).count() == 1
+        assert as_user(cliente).post(self._post(project, hidden, "view")).status_code == 404
+
+    @pytest.mark.django_db
+    def test_watching_counts_each_second_once(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel")
+        clip = video(post)
+        url = self._post(project, post, "watch")
+
+        def watch(ranges, duration=30, media=None):
+            body = {"media": media or str(clip.id), "name": "otro.mp4", "duration": duration, "ranges": ranges}
+            return as_user(cliente).post(url, body, format="json")
+
+        assert watch([[0, 10.4]]).status_code == 204
+        watch([[5, 20]])
+        watch([[0, 5], [28, 45]])  # replayed the start, jumped to the end (past it: clamped)
+
+        row = ZilVideoWatch.objects.get(issue=post, user=cliente, media=str(clip.id))
+        assert row.seen == [[0, 20], [28, 30]]
+        assert row.watched == 22 and row.duration == 30
+        assert row.name == "reel-final-version-aprobada.mp4"  # an attachment keeps its own name
+
+    @pytest.mark.django_db
+    def test_a_watch_report_must_be_one_of_the_posts_videos(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel")
+        other = item(project, "Otro")
+        theirs = video(other)
+        picture = video(post, "portada.jpg", "image/jpeg")
+        url = self._post(project, post, "watch")
+
+        def watch(**body):
+            return as_user(cliente).post(url, {"duration": 30, "ranges": [[0, 3]], **body}, format="json").status_code
+
+        assert watch(media=str(theirs.id)) == 400
+        assert watch(media=str(picture.id)) == 400
+        assert watch(media="../../etc") == 400
+        assert watch(media="drive:1AbCdEfGhIjKlMnOp", duration=0) == 400
+        assert watch(media="drive:1AbCdEfGhIjKlMnOp", ranges="0-3") == 400
+        assert watch(media="drive:1AbCdEfGhIjKlMnOp", name="Reel de Drive") == 204
+        assert ZilVideoWatch.objects.get(media="drive:1AbCdEfGhIjKlMnOp").name == "Reel de Drive"
+
+    @pytest.mark.django_db
+    def test_the_work_item_shows_what_the_clients_did(self, kfc, cliente, create_user):
+        project = kfc.project
+        team = team_member(project, create_user)
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        unpublished = item(project, "Borrador", published=False)
+        clip = video(post)
+        as_user(cliente).post(self._post(project, post, "view"))
+        as_user(cliente).post(
+            self._post(project, post, "watch"),
+            {"media": str(clip.id), "duration": 40, "ranges": [[0, 30]]},
+            format="json",
+        )
+        as_user(cliente).post(f"/api/public/portal/{project.id}/posts/{post.id}/approve/")
+        base = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/posts"
+
+        activity = as_user(team).get(f"{base}/{post.id}/activity/").json()["activity"]
+        nothing = as_user(team).get(f"{base}/{unpublished.id}/activity/").json()["activity"]
+        denied = as_user(cliente).get(f"{base}/{post.id}/activity/")
+
+        (person,) = activity["clients"]
+        assert person["email"] == "cliente@kfc.test" and person["views"] == 1
+        assert person["videos"][0]["watched"] == 30 and person["videos"][0]["duration"] == 40
+        assert activity["approved_by"] == "cliente@kfc.test" and activity["approved_at"]
+        User.objects.filter(pk=cliente.pk).update(first_name="Ana", last_name="Pérez")
+        again = as_user(team).get(f"{base}/{post.id}/activity/").json()["activity"]
+        assert again["approved_by"] == "Ana Pérez" and again["clients"][0]["name"] == "Ana Pérez"
+        assert nothing is None
+        assert denied.status_code == 403

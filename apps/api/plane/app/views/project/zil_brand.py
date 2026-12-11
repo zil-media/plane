@@ -349,8 +349,10 @@ class ZilProjectBrandEndpoint(BaseAPIView):
 def serialize_portal(mapping, portal):
     """The "Portal del cliente" section of the Marca tab: on/off, its link and the client accounts."""
     from plane.utils.zil_client_portal import access_status, is_paused, portal_url
+    from plane.utils.zil_portal_activity import last_visits
 
     clients = ZilBrandClient.objects.filter(brand_project=mapping).select_related("user").order_by("email")
+    visits = last_visits(mapping.project_id)
     return {
         "enabled": bool(portal and portal.enabled),
         "paused": is_paused(mapping.project, mapping),
@@ -367,6 +369,8 @@ def serialize_portal(mapping, portal):
                 "has_account": client.user_id is not None,
                 "invited_at": client.invited_at,
                 "last_login": client.user.last_login_time if client.user_id else None,
+                # the last time they were in the portal (a session lasts weeks, so not their last login)
+                "last_visit": visits.get(client.user_id) if client.user_id else None,
             }
             for client in clients
         ],
@@ -528,6 +532,24 @@ class ZilProjectVideoAlertsEndpoint(BaseAPIView):
                 {"link_id": str(row["id"]), "title": row["title"] or row["url"], "url": row["url"]}
             )
         return Response({"issues": issues}, status=status.HTTP_200_OK)
+
+
+class ZilProjectPostActivityEndpoint(BaseAPIView):
+    """GET → {"activity": …}: what the brand's clients did on a post published to them, for its work
+    item (who opened it and when, how much of each video they watched, who approved it); null when
+    it isn't a brand's post published to its clients."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, issue_id):
+        from plane.db.models import Issue
+        from plane.utils.zil_portal_activity import post_activity
+
+        if brand_mapping(slug, project_id) is None:
+            return Response({"activity": None}, status=status.HTTP_200_OK)
+        issue = Issue.issue_objects.filter(project_id=project_id, pk=issue_id).select_related("zil_review").first()
+        if issue is None:
+            return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"activity": post_activity(issue)}, status=status.HTTP_200_OK)
 
 
 class ZilProjectPortalInviteEndpoint(BaseAPIView):

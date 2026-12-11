@@ -15,6 +15,8 @@ import { cn } from "@plane/utils";
 // local imports
 import { clock } from "./helpers";
 import { MediaLoading } from "./media-loading";
+import { useWatched } from "./use-watched";
+import type { TWatchedReport } from "./use-watched";
 
 /** A comment pinned to a second of the video: a mark on its timeline. */
 export type TVideoMarker = {
@@ -35,6 +37,8 @@ type Props = {
   onPlayer: (element: HTMLVideoElement | null) => void;
   onTime: (seconds: number) => void;
   onMarker: (marker: TVideoMarker) => void;
+  /** where the seconds the client played go, for the team (none when the team previews) */
+  onWatched?: TWatchedReport;
 };
 
 /**
@@ -42,7 +46,7 @@ type Props = {
  * pinned to a second is a mark on the bar (like YouTube's), its text on hover, and a click on it
  * goes to that second and to the comment.
  */
-export function PortalVideoPlayer({ src, name, markers, activeMarker, onPlayer, onTime, onMarker }: Props) {
+export function PortalVideoPlayer({ src, name, markers, activeMarker, onPlayer, onTime, onMarker, onWatched }: Props) {
   const { t } = useTranslation();
   const frame = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement | null>(null);
@@ -53,6 +57,7 @@ export function PortalVideoPlayer({ src, name, markers, activeMarker, onPlayer, 
   const [muted, setMuted] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(true);
+  const watched = useWatched(onWatched);
 
   const toggle = () => {
     const element = video.current;
@@ -99,10 +104,16 @@ export function PortalVideoPlayer({ src, name, markers, activeMarker, onPlayer, 
           onTimeUpdate={(event) => {
             if (!dragging) setTime(event.currentTarget.currentTime);
             onTime(event.currentTarget.currentTime);
+            watched.onTime(event.currentTarget);
           }}
+          onSeeking={() => watched.onSeek()}
           onSeeked={(event) => onTime(event.currentTarget.currentTime)}
           onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
+          onPause={(event) => {
+            setPlaying(false);
+            watched.onStop(event.currentTarget);
+          }}
+          onEnded={(event) => watched.onStop(event.currentTarget)}
           onVolumeChange={(event) => setMuted(event.currentTarget.muted)}
           className="max-h-[60vh] w-full cursor-pointer object-contain"
           aria-label={name}

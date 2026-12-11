@@ -19,7 +19,10 @@ from plane.space.views.zil_portal import (
     PortalInviteEndpoint,
     PortalPostEndpoint,
     PortalPostsEndpoint,
+    PortalPostViewEndpoint,
     PortalSendChangesEndpoint,
+    PortalVideoWatchEndpoint,
+    PortalVisitEndpoint,
 )
 from plane.space.views.zil_portal_scripts import (
     PortalScriptBatchEndpoint,
@@ -34,6 +37,17 @@ urlpatterns = [
     path("portal/<uuid:project_id>/", PortalBrandEndpoint.as_view(), name="zil-portal-brand"),
     path("portal/<uuid:project_id>/posts/", PortalPostsEndpoint.as_view(), name="zil-portal-posts"),
     path("portal/<uuid:project_id>/posts/<uuid:issue_id>/", PortalPostEndpoint.as_view(), name="zil-portal-post"),
+    path("portal/<uuid:project_id>/visit/", PortalVisitEndpoint.as_view(), name="zil-portal-visit"),
+    path(
+        "portal/<uuid:project_id>/posts/<uuid:issue_id>/view/",
+        PortalPostViewEndpoint.as_view(),
+        name="zil-portal-post-view",
+    ),
+    path(
+        "portal/<uuid:project_id>/posts/<uuid:issue_id>/watch/",
+        PortalVideoWatchEndpoint.as_view(),
+        name="zil-portal-video-watch",
+    ),
     path(
         "portal/<uuid:project_id>/posts/<uuid:issue_id>/comments/",
         PortalCommentsEndpoint.as_view(),

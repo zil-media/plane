@@ -37,6 +37,7 @@ import { IssueLabel } from "./label";
 import { IssueModuleSelect } from "./module-select";
 import type { TIssueOperations } from "./root";
 import { IssueDetailSidebarGroup } from "./sidebar-group";
+import { IssueZilClientActivity } from "./zil-client-activity";
 import { IssueZilErpProperties } from "./zil-erp-properties";
 
 type Props = {
@@ -147,6 +148,8 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
           )}
 
           <IssueZilErpProperties workspaceSlug={workspaceSlug} issueId={issueId} disabled={disabled} />
+
+          <IssueZilClientActivity workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
           {projectId && areEstimateEnabledByProjectId(projectId) && (
             <SidebarPropertyListItem icon={EstimateOutline} label={t("common.estimate")}>
