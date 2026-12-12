@@ -93,7 +93,9 @@ function buildRow(brand: TCmBoardBrand): TRow {
   };
 }
 
+/** A count and what it counts; nothing for a zero (the row stays short and the non-zero ones stand out). */
 function Count({ value, label }: { value: number; label: string }) {
+  if (value === 0) return null;
   return (
     <span className="flex items-baseline gap-1 text-12">
       <span className={cn("font-medium tabular-nums", value === 0 ? "text-placeholder" : "text-primary")}>{value}</span>
@@ -253,7 +255,7 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
             </div>
           ) : (
             <div className="overflow-x-auto rounded-md border border-subtle">
-              <table className="w-full min-w-[68rem] border-collapse">
+              <table className="w-full min-w-[56rem] border-collapse">
                 <thead className="border-b border-subtle bg-layer-1">
                   <tr>
                     <ColumnHead label={t("zil_brand.board.col_brand")} hint={t("zil_brand.board.col_brand_hint")} />
@@ -283,7 +285,7 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
                         className="cursor-pointer border-b border-subtle align-top last:border-b-0 hover:bg-layer-1"
                         onClick={() => router.push(href)}
                       >
-                        <td className="w-72 max-w-72 px-3 py-3">
+                        <td className="w-64 max-w-64 px-3 py-3">
                           <div className="flex items-center gap-3">
                             <ZilBrandLogo name={brand.name} color={brand.color} size={32} />
                             <div className="flex min-w-0 flex-col gap-0.5">
@@ -310,7 +312,10 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
                           </div>
                         </td>
                         <td className="px-3 py-3">
-                          <div className="flex flex-col gap-0.5">
+                          <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                            {Object.values(brand.scripts).every((value) => value === 0) && (
+                              <span className="text-12 text-placeholder">—</span>
+                            )}
                             <Count value={brand.scripts.draft} label={t("zil_brand.board.scripts_draft")} />
                             <Count value={brand.scripts.withClient} label={t("zil_brand.board.scripts_with_client")} />
                             <Count value={brand.scripts.changes} label={t("zil_brand.board.scripts_changes")} />
@@ -318,8 +323,8 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
                           </div>
                         </td>
                         <td className="px-3 py-3">
-                          <div className="flex flex-col gap-0.5">
-                            <span className="text-12 font-medium text-primary">
+                          <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                            <span className="w-full text-12 font-medium text-primary">
                               {t("zil_brand.board.posts_total", { count: total })}
                             </span>
                             <Count value={brand.calendar.unsent} label={t("zil_brand.board.calendar_unsent")} />
@@ -330,7 +335,7 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
                         </td>
                         <td className="px-3 py-3">
                           {brand.metricool ? (
-                            <div className="flex flex-col gap-0.5">
+                            <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                               <Count
                                 value={brand.metricool.scheduled}
                                 label={t("zil_brand.board.metricool_scheduled")}
@@ -339,24 +344,12 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
                                 value={brand.metricool.published}
                                 label={t("zil_brand.board.metricool_published")}
                               />
-                              <span
-                                className={cn(
-                                  "flex items-baseline gap-1 text-12",
-                                  brand.metricool.failed > 0 && "text-danger-primary"
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    "font-medium tabular-nums",
-                                    brand.metricool.failed === 0 && "text-placeholder"
-                                  )}
-                                >
-                                  {brand.metricool.failed}
+                              {brand.metricool.failed > 0 && (
+                                <span className="flex items-baseline gap-1 text-12 text-danger-primary">
+                                  <span className="font-medium tabular-nums">{brand.metricool.failed}</span>
+                                  <span>{t("zil_brand.board.metricool_failed")}</span>
                                 </span>
-                                <span className={brand.metricool.failed > 0 ? undefined : "text-tertiary"}>
-                                  {t("zil_brand.board.metricool_failed")}
-                                </span>
-                              </span>
+                              )}
                             </div>
                           ) : (
                             <span className="text-12 text-tertiary">{t("zil_brand.board.metricool_no_account")}</span>
