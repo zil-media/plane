@@ -316,17 +316,22 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
                   {seenOf(client) && ` · ${t("zil_brand.portal_last_login")} ${seenOf(client)}`}
                 </span>
               </div>
-              {isEditable && portal.enabled && !portal.paused && client.has_account && client.status !== "active" && (
-                <Button
-                  stretch="auto"
-                  variant="ghost"
-                  size="xs"
-                  icon={<Icon icon={Mail} />}
-                  disabled={busy === client.id}
-                  onClick={() => void run(client.id, () => resendInvite(client.id), t("zil_brand.portal_resent"))}
-                  label={t("zil_brand.portal_resend")}
-                />
-              )}
+              {isEditable &&
+                portal.enabled &&
+                !portal.paused &&
+                client.has_account &&
+                client.status !== "active" &&
+                !revoking.includes(client.email) && (
+                  <Button
+                    stretch="auto"
+                    variant="ghost"
+                    size="xs"
+                    icon={<Icon icon={Mail} />}
+                    disabled={busy === client.id}
+                    onClick={() => void run(client.id, () => resendInvite(client.id), t("zil_brand.portal_resent"))}
+                    label={t("zil_brand.portal_resend")}
+                  />
+                )}
               {canInvite && access?.can_manage && inviteOf(client.email) && !revoking.includes(client.email) && (
                 <Button
                   stretch="auto"
