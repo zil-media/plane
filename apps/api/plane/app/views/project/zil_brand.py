@@ -591,7 +591,7 @@ def _relay_result(code, body, ok_body):
     if 200 <= code < 300:
         return Response(ok_body, status=status.HTTP_200_OK)
     if code in (400, 403, 404):
-        return Response({"error": body.get("error") or "Rejected by Zil Workspace"}, status=code)
+        return Response({"error": body.get("message") or body.get("error") or "Rejected by Zil Workspace"}, status=code)
     return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
@@ -640,7 +640,7 @@ class ZilProjectClientAccessEndpoint(BaseAPIView):
             return Response({"error": "Name must be text"}, status=status.HTTP_400_BAD_REQUEST)
         try:
             code, body = invite_brand_client(
-                slug, mapping.zil_brand_id, request.user.email, email.strip(), (name or "").strip()[:255] or None
+                slug, mapping.zil_brand_id, request.user.email, email.strip(), (name or "").strip()[:200] or None
             )
         except ZilUnavailable:
             return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)

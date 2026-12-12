@@ -120,11 +120,11 @@ class TestClientAccess:
 
     @pytest.mark.django_db
     def test_invalid_email_from_zil_passes_through_as_400(self, brand, create_user):
-        with mock.patch(REQUEST, return_value=FakeResponse(400, {"error": "Invalid email"})):
+        with mock.patch(REQUEST, return_value=FakeResponse(400, {"message": "El email no es válido"})):
             response = as_user(create_user).post(url(brand), {"email": "maria.fernanda.rodriguez@"}, format="json")
 
         assert response.status_code == 400
-        assert response.json() == {"error": "Invalid email"}
+        assert response.json() == {"error": "El email no es válido"}  # Zil answers {message}
 
     @pytest.mark.django_db
     def test_missing_email_is_400_without_calling_zil(self, brand, create_user):
