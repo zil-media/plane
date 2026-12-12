@@ -7,6 +7,8 @@
 import { API_BASE_URL } from "@plane/constants";
 import type {
   TIssueComment,
+  TZilClientAccess,
+  TZilClientAccessInvite,
   TZilPortalSettings,
   TZilPostClientActivity,
   TZilPublishablePost,
@@ -151,6 +153,37 @@ export class ZilBrandService extends APIService {
   /** The work items whose Drive video the brand's clients can't open. */
   async getVideoAlerts(workspaceSlug: string, projectId: string): Promise<TZilVideoAlerts> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/video-alerts/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Who can be invited to the brand's portal and who already was (relayed from Zil Workspace). */
+  async getClientAccess(workspaceSlug: string, projectId: string): Promise<TZilClientAccess> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/client-access/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Invite a client to the brand's portal; Zil re-pushes the roster and Ops sends the invitation. */
+  async inviteClient(
+    workspaceSlug: string,
+    projectId: string,
+    data: { email: string; name?: string }
+  ): Promise<{ invite: TZilClientAccessInvite }> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/client-access/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Remove a client's access to the brand's portal (their Zil invite id). */
+  async revokeClientAccess(workspaceSlug: string, projectId: string, inviteId: string): Promise<{ success: true }> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/client-access/${inviteId}/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

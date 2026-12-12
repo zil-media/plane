@@ -302,3 +302,50 @@ def zil_client_relay(method, client_id, subpath, workspace_slug, actor_email, js
     except ValueError:
         body = {}
     return resp.status_code, body
+
+
+def _brand_client_access(method, brand_id, subpath, workspace_slug, actor_email, json=None):
+    """One call to a brand's client-access endpoints in Zil, as `actor_email`.
+
+    Zil decides who may manage a brand's client access. Returns (status_code, body dict); 400/403/404
+    come back as they are. Raises ZilUnavailable on a network failure or a 5xx.
+    """
+    base = os.environ.get("ZIL_BASE_URL", "").rstrip("/")
+    secret = os.environ.get("ZIL_SERVICE_SECRET", "")
+    try:
+        resp = requests.request(
+            method,
+            f"{base}/api/sso/brands/{brand_id}/client-access{subpath}",
+            params={"workspaceSlug": workspace_slug, "actor": actor_email},
+            json=json,
+            headers={"X-Zil-Service-Key": secret},
+            timeout=ZIL_RELAY_TIMEOUT_SECONDS,
+        )
+    except Exception as e:
+        log_exception(e)
+        raise ZilUnavailable() from e
+    if resp.status_code >= 500:
+        raise ZilUnavailable()
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    return resp.status_code, body if isinstance(body, dict) else {}
+
+
+def list_brand_client_access(workspace_slug, brand_id, actor_email):
+    """(status, {invites, contacts}) of a brand's client access. Raises ZilUnavailable."""
+    return _brand_client_access("GET", brand_id, "", workspace_slug, actor_email)
+
+
+def invite_brand_client(workspace_slug, brand_id, actor_email, email, name=None):
+    """(status, {invite}) after inviting `email` to the brand's client portal. Raises ZilUnavailable."""
+    payload = {"email": email}
+    if name:
+        payload["name"] = name
+    return _brand_client_access("POST", brand_id, "", workspace_slug, actor_email, json=payload)
+
+
+def revoke_brand_client(workspace_slug, brand_id, actor_email, invite_id):
+    """(status, {success}) after removing a client's access. Raises ZilUnavailable."""
+    return _brand_client_access("DELETE", brand_id, f"/{invite_id}", workspace_slug, actor_email)

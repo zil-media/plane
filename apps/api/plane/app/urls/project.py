@@ -27,6 +27,8 @@ from plane.app.views.project.zil_brand import (
     ZilProjectPortalEndpoint,
     ZilProjectPostActivityEndpoint,
     ZilProjectPortalInviteEndpoint,
+    ZilProjectClientAccessEndpoint,
+    ZilProjectClientAccessDetailEndpoint,
     ZilPageClientCommentsEndpoint,
     ZilPageClientCommentDetailEndpoint,
 )
@@ -92,6 +94,16 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/",
         ZilProjectPortalEndpoint.as_view(),
         name="zil-project-portal",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/client-access/",
+        ZilProjectClientAccessEndpoint.as_view(),
+        name="zil-project-client-access",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/client-access/<str:invite_id>/",
+        ZilProjectClientAccessDetailEndpoint.as_view(),
+        name="zil-project-client-access-detail",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/clients/<uuid:client_id>/invite/",

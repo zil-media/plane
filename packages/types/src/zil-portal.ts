@@ -149,6 +149,31 @@ export type TZilPortalSettings = {
   clients: TZilPortalClientAccess[];
 };
 
+/** A client invited to a brand's portal in Zil Workspace (the source of truth), as Ops relays it. */
+export type TZilClientAccessInvite = {
+  id: string;
+  email: string;
+  name: string | null;
+  invitedAt: string | null;
+  opsStatus: string | null;
+  opsInvitedAt: string | null;
+  opsLastLogin: string | null;
+};
+
+/** A contact of the brand's client in Zil Workspace, who can be invited to the portal. */
+export type TZilClientAccessContact = {
+  email: string;
+  name: string | null;
+  roles: ("primary" | "operational" | "billing")[];
+};
+
+/** `can_manage` is false when Zil says this person can't manage the brand's client access. */
+export type TZilClientAccess = {
+  can_manage: boolean;
+  invites: TZilClientAccessInvite[];
+  contacts: TZilClientAccessContact[];
+};
+
 /** The work items of a brand whose Drive video its clients can't open (Ops' calendar marks them). */
 export type TZilVideoAlerts = {
   issues: Record<string, { link_id: string; title: string; url: string }[]>;

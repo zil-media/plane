@@ -19,7 +19,15 @@ from rest_framework.response import Response
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import ProjectMember, ZilBrandClient, ZilBrandOps, ZilBrandProject, ZilBrandResponsible
-from plane.utils.zil_client import ZilUnavailable, get_zil_brand, zil_enabled
+from plane.utils.zil_client import (
+    OBJECT_ID_RE,
+    ZilUnavailable,
+    get_zil_brand,
+    invite_brand_client,
+    list_brand_client_access,
+    revoke_brand_client,
+    zil_enabled,
+)
 from ..base import BaseAPIView
 
 # what the sheet may carry, field by field: anything else Zil sends is dropped, so the client's
@@ -573,6 +581,87 @@ class ZilProjectPortalInviteEndpoint(BaseAPIView):
             )
         portal = ZilClientPortal.objects.filter(project_id=project_id).first()
         return Response(serialize_portal(mapping, portal), status=status.HTTP_200_OK)
+
+
+ZIL_UNAVAILABLE = {"error": "Zil Workspace is not available right now"}
+
+
+def _relay_result(code, body, ok_body):
+    """Zil's answer for the invite/revoke relays: `ok_body` on 2xx, 400/403/404 passed through."""
+    if 200 <= code < 300:
+        return Response(ok_body, status=status.HTTP_200_OK)
+    if code in (400, 403, 404):
+        return Response({"error": body.get("error") or "Rejected by Zil Workspace"}, status=code)
+    return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+class ZilProjectClientAccessEndpoint(BaseAPIView):
+    """Invite brand clients to the portal from the Marca tab, relayed to Zil Workspace (the source of
+    truth: it re-pushes the roster to Ops, which creates the account and sends the invitation).
+
+    GET → {can_manage, invites, contacts}; can_manage is false when Zil says this person can't manage
+    the brand's client access. POST {email, name?} → {invite}.
+    """
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            code, body = list_brand_client_access(slug, mapping.zil_brand_id, request.user.email)
+        except ZilUnavailable:
+            return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if code == status.HTTP_403_FORBIDDEN:
+            return Response({"can_manage": False, "invites": [], "contacts": []}, status=status.HTTP_200_OK)
+        if code == status.HTTP_404_NOT_FOUND:
+            return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
+        if code != status.HTTP_200_OK:
+            return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response(
+            {
+                "can_manage": True,
+                "invites": body.get("invites") or [],
+                "contacts": body.get("contacts") or [],
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+        email = request.data.get("email")
+        name = request.data.get("name")
+        if not isinstance(email, str) or not email.strip():
+            return Response({"error": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
+        if name is not None and not isinstance(name, str):
+            return Response({"error": "Name must be text"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            code, body = invite_brand_client(
+                slug, mapping.zil_brand_id, request.user.email, email.strip(), (name or "").strip()[:255] or None
+            )
+        except ZilUnavailable:
+            return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return _relay_result(code, body, {"invite": body.get("invite")})
+
+
+class ZilProjectClientAccessDetailEndpoint(BaseAPIView):
+    """DELETE → remove a client's access (their Zil invite id); Zil then drops them from the portal."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def delete(self, request, slug, project_id, invite_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+        if not OBJECT_ID_RE.match(invite_id):
+            return Response({"error": "Invalid invite id"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            code, body = revoke_brand_client(slug, mapping.zil_brand_id, request.user.email, invite_id)
+        except ZilUnavailable:
+            return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return _relay_result(code, body, {"success": True})
 
 
 def serialize_page_comment(comment):
