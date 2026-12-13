@@ -4,6 +4,7 @@
 
 from django.urls import path
 
+from plane.authentication.views.zil_brand_people import ZilBrandPeopleEndpoint
 from plane.authentication.views.zil_brand_projects import ZilBrandProjectsSyncEndpoint
 from plane.authentication.views.zil_client_folders import ZilClientFoldersSyncEndpoint
 from plane.authentication.views.zil_metrics import ZilMetricsEndpoint, ZilPersonMetricsEndpoint
@@ -51,6 +52,8 @@ urlpatterns = [
     path("sync/metrics/person/", ZilPersonMetricsEndpoint.as_view(), name="zil-sync-metrics-person"),
     # service-key: the commit this Ops build runs (Zil checks the NAS is not behind preview)
     path("sync/version/", ZilVersionEndpoint.as_view(), name="zil-sync-version"),
+    # service-key (Relaciones in Zil): each brand's Responsable per unit and CMs, read-only
+    path("sync/brand-people/", ZilBrandPeopleEndpoint.as_view(), name="zil-sync-brand-people"),
     # per-user session (Plane member → Zil doc): membership-gated 302
     path("erp-asset/", ZilErpAssetRedirectEndpoint.as_view(), name="zil-erp-asset"),
     # per-user session (web chip): ERP entities linked to a project/page

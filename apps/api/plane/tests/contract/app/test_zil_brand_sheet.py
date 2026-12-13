@@ -401,3 +401,51 @@ class TestBrandOpsSharedAcrossUnits:
         Project.objects.filter(pk=meraki_kfc.pk).update(archived_at=timezone.now())
         units = self.get_ops(session_client, workspace, brands)["responsibles"]
         assert [u["workspace_id"] for u in units] == [str(workspace.id)]
+
+
+@pytest.mark.contract
+class TestBrandPeopleForZil:
+    URL = "/api/zil/sync/brand-people/"
+
+    @pytest.fixture
+    def service_client(self, api_client):
+        with mock.patch.dict("os.environ", ZIL_ENV):
+            api_client.credentials(HTTP_X_ZIL_SERVICE_KEY="secret")
+            yield api_client
+
+    @pytest.mark.django_db
+    def test_requires_the_service_key(self, api_client):
+        with mock.patch.dict("os.environ", ZIL_ENV):
+            response = api_client.get(self.URL)
+        assert response.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN)
+
+    @pytest.mark.django_db
+    def test_each_brand_with_its_responsable_per_unit_and_its_cms(
+        self, service_client, workspace, brands, meraki, create_user
+    ):
+        meraki_ws, meraki_kfc, meraki_cm = meraki
+        ZilBrandResponsible.objects.create(zil_brand_id=KFC, workspace=workspace, member=create_user)
+        ZilBrandResponsible.objects.create(zil_brand_id=KFC, workspace=meraki_ws, member=meraki_cm)
+        ZilBrandOps.objects.create(zil_brand_id=KFC).community_managers.add(meraki_cm)
+
+        response = service_client.get(self.URL)
+        assert response.status_code == status.HTTP_200_OK
+        [kfc] = response.data["brands"]
+        assert kfc["brand_id"] == KFC
+        assert sorted(kfc["responsibles"], key=lambda r: r["workspace_slug"]) == sorted(
+            [
+                {"workspace_slug": workspace.slug, "business_unit": workspace.name, "email": create_user.email},
+                {"workspace_slug": "meraki", "business_unit": "Meraki", "email": "cm@meraki.ar"},
+            ],
+            key=lambda r: r["workspace_slug"],
+        )
+        assert kfc["community_managers"] == ["cm@meraki.ar"]
+
+    @pytest.mark.django_db
+    def test_someone_who_left_the_brand_is_not_its_responsable_and_an_empty_brand_is_left_out(
+        self, service_client, brands, meraki
+    ):
+        meraki_ws, meraki_kfc, meraki_cm = meraki
+        ZilBrandResponsible.objects.create(zil_brand_id=KFC, workspace=meraki_ws, member=meraki_cm)
+        ProjectMember.objects.filter(project=meraki_kfc, member=meraki_cm).update(is_active=False)
+        assert service_client.get(self.URL).data == {"brands": []}
