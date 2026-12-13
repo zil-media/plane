@@ -44,6 +44,7 @@ from plane.utils.zil_client_portal import (
     _clients_of,
     _portal_mapping,
     _team_to_notify,
+    assign_if_unassigned,
     portal_url,
     review_status,
 )
@@ -520,6 +521,7 @@ def send_scripts(batch, script_ids, user):
     ids = {str(value) for value in script_ids or []}
     now = timezone.now()
     sent = 0
+    sent_issues = []
     with transaction.atomic():
         scripts = ZilScript.objects.select_for_update().filter(batch=batch, issue__deleted_at__isnull=True)
         guion = _state(project, SCRIPT_STATE)
@@ -552,6 +554,9 @@ def send_scripts(batch, script_ids, user):
             # a new version starts clean: the client's old decisions don't carry over
             ZilScriptVerdict.objects.filter(script=script).delete(soft=False)
             sent += 1
+            sent_issues.append(script.issue)
+    # the post the client will read about has someone in charge: whoever sent it, unless it has one
+    assign_if_unassigned(sent_issues, user)
     if sent:
         notify_clients_scripts(project, batch, sent)
     return sent
@@ -658,6 +663,20 @@ def client_script(script, portal=None, live=False):
         # its own rounds of changes left and until when (each script has its own)
         "review": window(portal, script) if portal is not None and script.sent_at else None,
         **_previous(script, sent, content),
+    }
+
+
+def approved_script_of(issue):
+    """The approved script of a post as the client read it (the copy they were sent, never the text the
+    team keeps editing), for the post's page; None while the post has none or it is not approved."""
+    script = ZilScript.objects.filter(issue=issue, status=ZilScript.APPROVED).select_related("issue").first()
+    sent = last_sent(script) if script is not None else None
+    if sent is None:
+        return None
+    shown = client_script(script)
+    return {
+        key: shown[key]
+        for key in ("id", "code", "title", "details", "objective", "parts", "questions", "sections", "version")
     }
 
 

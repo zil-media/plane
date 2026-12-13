@@ -20,6 +20,7 @@ where they choose a password; after that they sign in with email and password.
 
 # Python imports
 import hashlib
+import json
 import logging
 import re
 import secrets
@@ -27,6 +28,7 @@ from datetime import timedelta
 
 # Django imports
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.html import strip_tags
@@ -34,6 +36,7 @@ from django.utils.html import strip_tags
 # Module imports
 from plane.db.models import (
     Issue,
+    IssueAssignee,
     IssueLabel,
     IssueView,
     Label,
@@ -738,6 +741,48 @@ def notify_clients_published(project, issues, portal):
         )
 
 
+def assign_if_unassigned(issues, user):
+    """The posts nobody is assigned to go to `user` (posts made from scripts start without one): the
+    assignment is recorded like any other (the activity tells who took it). Existing assignees are
+    never replaced, and someone who can't be assigned in the brand (a guest, a deactivated member)
+    takes nothing."""
+    from plane.bgtasks.issue_activities_task import issue_activity
+
+    issues = list(issues)
+    if (
+        not issues
+        or not ProjectMember.objects.filter(
+            project_id=issues[0].project_id, member=user, is_active=True, role__gte=ROLE.MEMBER.value
+        ).exists()
+    ):
+        return []
+    taken = set(IssueAssignee.objects.filter(issue__in=issues).values_list("issue_id", flat=True))
+    epoch = int(timezone.now().timestamp())
+    assigned = []
+    for issue in issues:
+        if issue.id in taken:
+            continue
+        IssueAssignee.objects.create(
+            issue=issue,
+            assignee=user,
+            project_id=issue.project_id,
+            workspace_id=issue.workspace_id,
+            created_by=user,
+            updated_by=user,
+        )
+        issue_activity.delay(
+            type="issue.activity.updated",
+            requested_data=json.dumps({"assignee_ids": [str(user.id)]}, cls=DjangoJSONEncoder),
+            actor_id=str(user.id),
+            issue_id=str(issue.id),
+            project_id=str(issue.project_id),
+            current_instance=json.dumps({"assignee_ids": []}),
+            epoch=epoch,
+        )
+        assigned.append(issue)
+    return assigned
+
+
 def publish_posts(portal, issue_ids, user):
     """Publish the chosen items to the client: each opens its window for changes now (an item already
     published keeps the one it has). Their clients get one email. Returns the newly published items."""
@@ -755,6 +800,7 @@ def publish_posts(portal, issue_ids, user):
         ],
         ignore_conflicts=True,
     )
+    assign_if_unassigned(chosen, user)
     if portal.enabled:
         notify_clients_published(project, fresh, portal)
     return fresh
@@ -957,8 +1003,6 @@ def notify_team_of_client_round(issue, comments, author, round_number):
 
 
 def _json(raw):
-    import json
-
     try:
         return json.loads(raw) if isinstance(raw, str) else (raw or {})
     except (TypeError, ValueError):
