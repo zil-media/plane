@@ -4,8 +4,56 @@
  * See the LICENSE file for details.
  */
 
-import { differenceInDays, format, formatDistanceToNow, isAfter, isEqual, isValid, parseISO } from "date-fns";
+import {
+  differenceInDays,
+  format,
+  formatDistanceToNow,
+  getDefaultOptions,
+  isAfter,
+  isEqual,
+  isValid,
+  parseISO,
+} from "date-fns";
 import { isNumber } from "lodash-es";
+
+// Locale-aware formatting
+// The app-wide date-fns locale is set by @plane/i18n from the user's language. The format tokens the
+// app ships are written for English ("MMM dd, yyyy" -> "Jan 12, 2027"), which date-fns would turn
+// into "ene 12, 2027" in Spanish, so for day-first languages the month/day order is flipped.
+const MONTH_FIRST_LOCALES = new Set(["en-US", "en-GB", "ja", "ko", "zh-CN", "zh-TW"]);
+
+/** True when the active date-fns locale writes the day before the month ("12 ene 2027"). */
+export const isDayFirstLocale = (): boolean => {
+  const code = getDefaultOptions().locale?.code;
+  return !!code && !MONTH_FIRST_LOCALES.has(code);
+};
+
+/**
+ * Rewrites the English month-first layouts in a date-fns format token ("MMM dd, yyyy", "MMM d",
+ * "MMM, yyyy") into day-first ones ("dd MMM yyyy", "d MMM", "MMM yyyy") for languages that read that
+ * way. Returns the token untouched for English and for tokens without those layouts.
+ */
+export const localizeDateFormatToken = (formatToken: string): string => {
+  if (!isDayFirstLocale()) return formatToken;
+  return formatToken
+    .replace(/\b(MMMM?) (dd?), (y{4})/g, "$2 $1 $3")
+    .replace(/\b(MMMM?), (y{4})/g, "$1 $2")
+    .replace(/\b(MMMM?) (dd?)\b/g, "$2 $1");
+};
+
+const capitalize = (value: string): string => value.charAt(0).toLocaleUpperCase() + value.slice(1);
+
+/** Month name in the user's language ("January" / "Jan", "Enero" / "Ene"). `monthIndex` is 0-11. */
+export const getMonthName = (monthIndex: number, short: boolean = false): string =>
+  capitalize(format(new Date(2000, monthIndex, 1), short ? "MMM" : "MMMM"));
+
+/** Weekday name in the user's language ("Sunday" / "Sun", "Domingo" / "Dom"). `dayIndex` is 0 (Sunday) - 6. */
+export const getWeekdayName = (dayIndex: number, short: boolean = false): string =>
+  capitalize(format(new Date(2000, 0, 2 + dayIndex), short ? "EEE" : "EEEE"));
+
+/** date-fns `format` in the user's language, with English month-first tokens adapted (see above). */
+export const formatLocalizedDate = (date: Date | number | string, formatToken: string): string =>
+  format(date, localizeDateFormatToken(formatToken));
 
 // Format Date Helpers
 /**
@@ -29,10 +77,10 @@ export const renderFormattedDate = (
   let formattedDate;
   try {
     // Format the date in the format provided or default format (MMM dd, yyyy)
-    formattedDate = format(parsedDate, formatToken);
+    formattedDate = formatLocalizedDate(parsedDate, formatToken);
   } catch (_e) {
     // Format the date in format (MMM dd, yyyy) in case of any error
-    formattedDate = format(parsedDate, "MMM dd, yyyy");
+    formattedDate = formatLocalizedDate(parsedDate, "MMM dd, yyyy");
   }
   return formattedDate;
 };
@@ -51,7 +99,7 @@ export const renderFormattedDateWithoutYear = (date: string | Date): string => {
   // Check if the parsed date is valid before formatting
   if (!isValid(parsedDate)) return ""; // Return empty string for invalid dates
   // Format the date in short format (MMM dd)
-  const formattedDate = format(parsedDate, "MMM dd");
+  const formattedDate = formatLocalizedDate(parsedDate, "MMM dd");
   return formattedDate;
 };
 
@@ -500,12 +548,12 @@ export const formatDateRange = (
 
   // If only start date is provided
   if (parsedStartDate && !parsedEndDate) {
-    return format(parsedStartDate, "MMM dd, yyyy");
+    return formatLocalizedDate(parsedStartDate, "MMM dd, yyyy");
   }
 
   // If only end date is provided
   if (!parsedStartDate && parsedEndDate) {
-    return format(parsedEndDate, "MMM dd, yyyy");
+    return formatLocalizedDate(parsedEndDate, "MMM dd, yyyy");
   }
 
   // If both dates are provided
@@ -514,24 +562,29 @@ export const formatDateRange = (
     const startMonth = parsedStartDate.getMonth();
     const endYear = parsedEndDate.getFullYear();
     const endMonth = parsedEndDate.getMonth();
+    const dayFirst = isDayFirstLocale();
 
     // Same year, same month
     if (startYear === endYear && startMonth === endMonth) {
       const startDay = format(parsedStartDate, "dd");
+      // "24 - 28 ene 2025" for day-first languages
+      if (dayFirst) return `${startDay} - ${format(parsedEndDate, "dd MMM yyyy")}`;
       const endDay = format(parsedEndDate, "dd");
       return `${format(parsedStartDate, "MMM")} ${startDay} - ${endDay}, ${startYear}`;
     }
 
     // Same year, different month
     if (startYear === endYear) {
-      const startFormatted = format(parsedStartDate, "MMM dd");
-      const endFormatted = format(parsedEndDate, "MMM dd");
+      const startFormatted = formatLocalizedDate(parsedStartDate, "MMM dd");
+      // "24 ene - 06 feb 2025" for day-first languages
+      if (dayFirst) return `${startFormatted} - ${format(parsedEndDate, "dd MMM yyyy")}`;
+      const endFormatted = formatLocalizedDate(parsedEndDate, "MMM dd");
       return `${startFormatted} - ${endFormatted}, ${startYear}`;
     }
 
     // Different year
-    const startFormatted = format(parsedStartDate, "MMM dd, yyyy");
-    const endFormatted = format(parsedEndDate, "MMM dd, yyyy");
+    const startFormatted = formatLocalizedDate(parsedStartDate, "MMM dd, yyyy");
+    const endFormatted = formatLocalizedDate(parsedEndDate, "MMM dd, yyyy");
     return `${startFormatted} - ${endFormatted}`;
   }
 

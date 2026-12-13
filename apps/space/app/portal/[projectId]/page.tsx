@@ -4,9 +4,9 @@
  * See the LICENSE file for details.
  */
 
-import { useEffect, useState } from "react";
-import { startOfMonth } from "date-fns";
-import { orderBy } from "lodash-es";
+import { useEffect, useRef, useState } from "react";
+import { format, parseISO, startOfMonth } from "date-fns";
+import { min, orderBy } from "lodash-es";
 import { observer } from "mobx-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
@@ -72,6 +72,19 @@ const PortalBrandPage = observer(function PortalBrandPage() {
   } = useSWR(brand ? `PORTAL_POSTS_${projectId}_${range.start}` : null, () => portalService.posts(projectId, range), {
     keepPreviousData: true,
   });
+
+  // the calendar opens on the current month; if that one is empty but posts wait for review, it opens
+  // on the month of the earliest of them instead. Only on the first response: after that the client
+  // moves between months on their own.
+  const openedOnFirstResponse = useRef(false);
+  useEffect(() => {
+    if (!posts || openedOnFirstResponse.current) return;
+    openedOnFirstResponse.current = true;
+    const monthKey = format(month, "yyyy-MM");
+    if (posts.posts.some((post) => post.publish_date?.startsWith(monthKey))) return;
+    const earliest = min(posts.to_review.map((post) => post.publish_date).filter((date): date is string => !!date));
+    if (earliest) setMonth(startOfMonth(parseISO(earliest)));
+  }, [posts, month]);
 
   // the batches of scripts waiting for the client (reviewed one at a time, from a card each)
   const { data: scriptBatches } = useSWR(brand ? `PORTAL_SCRIPT_BATCHES_${projectId}` : null, () =>

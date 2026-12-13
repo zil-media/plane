@@ -14,6 +14,7 @@
   },
   "scripts": {
     "build": "tsdown",
+    "test": "vitest run",
     "dev": "tsdown --watch --no-clean",
     "check:lint": "oxlint --max-warnings=38 .",
     "check:types": "tsc --noEmit",
@@ -54,6 +55,7 @@
     "@types/react": "catalog:",
     "@types/sanitize-html": "catalog:",
     "tsdown": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

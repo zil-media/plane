@@ -5,7 +5,8 @@
  */
 
 import { useState } from "react";
-import { format } from "date-fns";
+import { useDateLocale } from "@plane/i18n";
+import { formatLocalizedDate } from "@plane/utils";
 import { Calendar } from "@makeplane/propel/components/calendar";
 import type { DateSelectCommonProps } from "./date-select-shell";
 import { DateSelectShell } from "./date-select-shell";
@@ -36,10 +37,12 @@ export function DateSelect(props: DateSelectProps) {
     clearable = false,
     onClose,
   } = props;
+  // locale of the calendar, from the user's language
+  const locale = useDateLocale();
   // states
   const [isOpen, setIsOpen] = useState(props.defaultOpen ?? false);
   // derived values
-  const formatted = value ? format(value, formatToken) : "";
+  const formatted = value ? formatLocalizedDate(value, formatToken) : "";
   const disabledMatchers = buildDisabledMatchers(minDate, maxDate);
 
   const handleOpenChange = (open: boolean) => {
@@ -67,6 +70,7 @@ export function DateSelect(props: DateSelectProps) {
         defaultMonth={value ?? defaultMonth}
         disabled={disabledMatchers}
         weekStartsOn={weekStartsOn}
+        locale={locale}
         onSelect={(date) => {
           // A repeat click on the selected day deselects it in react-day-picker; treat that as a
           // clear only when the caller allows one, otherwise keep the current value.

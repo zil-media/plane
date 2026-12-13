@@ -19,7 +19,7 @@ import {
 import { Icon } from "@makeplane/propel/components/icon";
 import { IconButton } from "@makeplane/propel/components/icon-button";
 import { CloseOutline } from "@makeplane/propel/icons";
-import { useTranslation } from "@plane/i18n";
+import { useDateLocale, useTranslation } from "@plane/i18n";
 import { renderFormattedPayloadDate, renderFormattedDate, getDate } from "@plane/utils";
 import { DateFilterSelect } from "./date-filter-select";
 type Props = {
@@ -44,6 +44,7 @@ const defaultValues: TFormValues = {
 export function DateFilterModal({ title, handleClose, isOpen, onSelect }: Props) {
   // plane hooks
   const { t } = useTranslation();
+  const dateLocale = useDateLocale();
   const { handleSubmit, watch, control } = useForm<TFormValues>({
     defaultValues,
   });
@@ -109,6 +110,7 @@ export function DateFilterModal({ title, handleClose, isOpen, onSelect }: Props)
                             onChange(date);
                           }}
                           mode="single"
+                          locale={dateLocale}
                           showOutsideDays
                           disabled={date2Value ? [{ after: date2Value }] : undefined}
                         />
@@ -131,6 +133,7 @@ export function DateFilterModal({ title, handleClose, isOpen, onSelect }: Props)
                               onChange(date);
                             }}
                             mode="single"
+                            locale={dateLocale}
                             showOutsideDays
                             disabled={date1Value ? [{ before: date1Value }] : undefined}
                           />
