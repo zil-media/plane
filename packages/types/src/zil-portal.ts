@@ -255,6 +255,8 @@ export type TZilPortalScriptSection = {
   id: string;
   kind: "copy" | "references" | "production";
   html: string;
+  /** references only: one entry per line (video links are played in place) */
+  lines?: string[];
 };
 
 /** A script as the client reviews it. */

@@ -773,6 +773,30 @@ class TestEdgeCases:
         assert "<img" not in html and "<script" not in html and 'href="javascript' not in html
 
     @pytest.mark.django_db
+    def test_the_references_reach_the_client_one_per_line_so_videos_can_play(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=2)
+        shown, hidden = write(batch["scripts"][0]), write(batch["scripts"][1])
+        shown["boxes"]["references"] = {
+            "text": "  https://www.instagram.com/reel/DgvENhohMuK/  \n\n el de Nike, segundo 3\n",
+            "client_visible": True,
+        }
+        hidden["boxes"]["references"] = {"text": "https://youtu.be/jNQXAC9IVRw", "client_visible": False}
+        save(cm, workspace, kfc.project, batch, shown)
+        save(cm, workspace, kfc.project, batch, hidden)
+        cm.post(
+            team_url(workspace, kfc.project, f"{batch['id']}/send/"),
+            {"scripts": [shown["id"], hidden["id"]]},
+            format="json",
+        )
+
+        scripts = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["batch"]["scripts"]
+        by_id = {s["id"]: s for s in scripts}
+        references = [s for s in by_id[shown["id"]]["sections"] if s["kind"] == "references"]
+        assert references[0]["lines"] == ["https://www.instagram.com/reel/DgvENhohMuK/", "el de Nike, segundo 3"]
+        assert not [s for s in by_id[hidden["id"]]["sections"] if s["kind"] == "references"]
+        assert all("lines" not in s for s in by_id[shown["id"]]["sections"] if s["kind"] != "references")
+
+    @pytest.mark.django_db
     def test_a_deleted_script_leaves_the_client_and_the_send(self, workspace, kfc, cm, cliente):
         batch = sent_batch(cm, workspace, kfc.project, count=2)
         gone = batch["scripts"][0]["id"]

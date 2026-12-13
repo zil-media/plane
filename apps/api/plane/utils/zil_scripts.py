@@ -719,7 +719,11 @@ def client_script(script, portal=None, live=False):
         if not value.get("client_visible", True) or not str(value.get("text") or "").strip():
             continue
         html = _links(value["text"]) if box == "references" else _paragraphs(value["text"])
-        sections.append({"id": f"{script.id}-{box}", "kind": box, "html": html})
+        section = {"id": f"{script.id}-{box}", "kind": box, "html": html}
+        if box == "references":
+            # one per line, so the portal can play the video links in place
+            section["lines"] = [line.strip() for line in str(value["text"]).splitlines() if line.strip()]
+        sections.append(section)
     return {
         "id": str(script.id),
         "code": script.code,

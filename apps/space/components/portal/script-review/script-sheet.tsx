@@ -17,6 +17,7 @@ import type {
   TZilPortalScriptVerdict,
 } from "@plane/types";
 import { cn } from "@plane/utils";
+import { PortalReferenceList } from "./reference-list";
 
 const TEXTAREA =
   "w-full resize-none rounded-md border border-subtle bg-surface-1 p-3 text-13 text-primary placeholder:text-placeholder focus:border-accent-strong focus:outline-none";
@@ -351,10 +352,16 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
                   aria-hidden="true"
                 />
               </summary>
-              <div
-                className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
-                dangerouslySetInnerHTML={{ __html: section.html }}
-              />
+              {section.kind === "references" && section.lines ? (
+                <div className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary">
+                  <PortalReferenceList lines={section.lines} />
+                </div>
+              ) : (
+                <div
+                  className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
+                  dangerouslySetInnerHTML={{ __html: section.html }}
+                />
+              )}
             </details>
           ))}
         </div>

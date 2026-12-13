@@ -1,0 +1,95 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+export type TVideoEmbed = {
+  provider: "instagram" | "tiktok" | "youtube" | "vimeo" | "drive" | "facebook";
+  /** the player to load in an iframe */
+  src: string;
+  /** the link as it was written, to open it on the network */
+  url: string;
+  /** a reel/short/TikTok (9:16) or a regular video (16:9) */
+  vertical: boolean;
+};
+
+const parse = (value: string): URL | null => {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The player of a video link pasted as a reference (an Instagram reel or post, a TikTok, a YouTube video
+ * or short, a Vimeo, a Drive file, a Facebook video), or null when the link is not one we can play here.
+ * Short share links (vm.tiktok.com, fb.watch) can't be resolved from the browser and stay links.
+ */
+export function videoEmbedOf(value: string): TVideoEmbed | null {
+  const url = parse(value);
+  if (!url) return null;
+  const host = url.hostname.replace(/^(www\.|m\.)/, "");
+  const path = url.pathname.split("/").filter(Boolean);
+  const written = value.trim();
+
+  if (host === "instagram.com") {
+    const at = path.findIndex((part) => ["reel", "reels", "p", "tv"].includes(part));
+    const id = at >= 0 ? path[at + 1] : undefined;
+    if (!id || !/^[\w-]+$/.test(id)) return null;
+    const kind = path[at] === "p" ? "p" : "reel";
+    return {
+      provider: "instagram",
+      src: `https://www.instagram.com/${kind}/${id}/embed/`,
+      url: written,
+      vertical: true,
+    };
+  }
+  if (host === "tiktok.com") {
+    const at = path.indexOf("video");
+    const id = at >= 0 ? path[at + 1] : undefined;
+    if (!id || !/^\d+$/.test(id)) return null;
+    return {
+      provider: "tiktok",
+      src: `https://www.tiktok.com/player/v1/${id}?rel=0&description=1&music_info=0`,
+      url: written,
+      vertical: true,
+    };
+  }
+  if (host === "youtube.com" || host === "youtu.be") {
+    let id: string | null | undefined;
+    let vertical = false;
+    if (host === "youtu.be") id = path[0];
+    else if (path[0] === "watch") id = url.searchParams.get("v");
+    else if (path[0] === "shorts" || path[0] === "embed" || path[0] === "live") {
+      id = path[1];
+      vertical = path[0] === "shorts";
+    }
+    if (!id || !/^[\w-]{6,}$/.test(id)) return null;
+    return { provider: "youtube", src: `https://www.youtube-nocookie.com/embed/${id}`, url: written, vertical };
+  }
+  if (host === "vimeo.com") {
+    const id = path.find((part) => /^\d+$/.test(part));
+    if (!id) return null;
+    return { provider: "vimeo", src: `https://player.vimeo.com/video/${id}`, url: written, vertical: false };
+  }
+  if (host === "drive.google.com") {
+    const at = path.indexOf("d");
+    const id = path[0] === "file" && at >= 0 ? path[at + 1] : url.searchParams.get("id");
+    if (!id || !/^[\w-]+$/.test(id)) return null;
+    return { provider: "drive", src: `https://drive.google.com/file/d/${id}/preview`, url: written, vertical: false };
+  }
+  if (host === "facebook.com" && (path.includes("reel") || path.includes("videos") || path[0] === "watch")) {
+    const href = encodeURIComponent(written);
+    const vertical = path.includes("reel");
+    return {
+      provider: "facebook",
+      src: `https://www.facebook.com/plugins/video.php?href=${href}&show_text=false`,
+      url: written,
+      vertical,
+    };
+  }
+  return null;
+}
