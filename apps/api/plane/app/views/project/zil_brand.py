@@ -10,7 +10,6 @@ import uuid
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
-from django.db.models import Q
 
 # Third party imports
 from rest_framework import status
@@ -448,8 +447,8 @@ class ZilProjectPublishEndpoint(BaseAPIView):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
-        from plane.db.models import FileAsset, IssueLink, ZilClientPortal, ZilPostReview
-        from plane.utils.zil_client_portal import client_candidates, has_copy
+        from plane.db.models import ZilClientPortal, ZilPostReview
+        from plane.utils.zil_client_portal import client_candidates, has_copy, media_issue_ids
 
         mapping = brand_mapping(slug, project_id)
         if mapping is None or not ZilClientPortal.objects.filter(project_id=project_id).exists():
@@ -461,21 +460,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
         )
         ids = [issue.id for issue in issues]
         published = dict(ZilPostReview.objects.filter(issue_id__in=ids).values_list("issue_id", "started_at"))
-        with_files = set(
-            FileAsset.objects.filter(
-                issue_id__in=ids,
-                entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
-                is_uploaded=True,
-                is_deleted=False,
-            )
-            .filter(Q(attributes__type__startswith="video/") | Q(attributes__type__startswith="image/"))
-            .values_list("issue_id", flat=True)
-        )
-        with_drive = set(
-            IssueLink.objects.filter(issue_id__in=ids, url__contains="drive.google.com").values_list(
-                "issue_id", flat=True
-            )
-        )
+        with_media = media_issue_ids(ids)
         return Response(
             {
                 "posts": [
@@ -487,7 +472,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
                         "target_time": issue.target_time.strftime("%H:%M") if issue.target_time else None,
                         "state": issue.state.name if issue.state else None,
                         "state_color": issue.state.color if issue.state else None,
-                        "has_media": issue.id in with_files or issue.id in with_drive,
+                        "has_media": issue.id in with_media,
                         # the description is the copy the client reads under the video
                         "has_copy": has_copy(issue.description_html),
                         "published_at": published.get(issue.id),
@@ -518,6 +503,90 @@ class ZilProjectPublishEndpoint(BaseAPIView):
             return Response({"issue_ids": "Unknown posts"}, status=status.HTTP_400_BAD_REQUEST)
         fresh = publish_posts(portal, issue_ids, request.user)
         return Response({"published": len(fresh)}, status=status.HTTP_200_OK)
+
+
+class ZilProjectPostSendEndpoint(BaseAPIView):
+    """Send one post to the client when it moves into "Aprobación cliente" (the Ops dialog "¿Enviar al cliente?").
+
+    GET → whether the dialog is needed: {"required", "published", "portal_enabled", "clients", "gaps",
+    "change_rounds", "change_days"}. `required` is true for a brand whose portal is on and a post not
+    published yet; `clients` are the emails that will hear of it; `gaps` (media, copy, time) are what
+    the post lacks, as warnings.
+    POST → in one transaction: the post goes to "Aprobación cliente", gets "Visible al cliente" when it
+    lacks it and is published (window for changes opens, the clients get one email). Repeating it
+    changes nothing and emails nobody → {"published", "state_id", "label_ids"}.
+    """
+
+    def _context(self, slug, project_id, issue_id):
+        from plane.db.models import Issue, ZilClientPortal
+
+        mapping = brand_mapping(slug, project_id)
+        portal = ZilClientPortal.objects.filter(project_id=project_id).select_related("project").first()
+        issue = Issue.issue_objects.filter(pk=issue_id, project_id=project_id).first()
+        if mapping is None or portal is None or issue is None:
+            return None
+        return mapping, portal, issue
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, issue_id):
+        from plane.db.models import ZilPostReview
+        from plane.utils.zil_client_portal import _clients_of, post_gaps
+
+        context = self._context(slug, project_id, issue_id)
+        if context is None:
+            return Response({"error": "Not a brand post"}, status=status.HTTP_404_NOT_FOUND)
+        mapping, portal, issue = context
+        published = ZilPostReview.objects.filter(issue_id=issue.id).exists()
+        required = portal.enabled and not published
+        return Response(
+            {
+                "required": required,
+                "published": published,
+                "portal_enabled": portal.enabled,
+                "clients": sorted(_clients_of(mapping)) if required else [],
+                "gaps": post_gaps(issue) if required else [],
+                "change_rounds": portal.change_rounds,
+                "change_days": portal.change_days,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, issue_id):
+        import json
+
+        from django.core.serializers.json import DjangoJSONEncoder
+        from django.utils import timezone
+
+        from plane.bgtasks.issue_activities_task import issue_activity
+        from plane.utils.zil_client_portal import send_to_client
+
+        context = self._context(slug, project_id, issue_id)
+        if context is None:
+            return Response({"error": "Not a brand post"}, status=status.HTTP_404_NOT_FOUND)
+        _, portal, issue = context
+        if not portal.enabled:
+            return Response({"error": "Turn the portal on first"}, status=status.HTTP_409_CONFLICT)
+        result = send_to_client(portal, issue, request.user)
+        if result is None:
+            return Response({"error": "The project has no review state"}, status=status.HTTP_409_CONFLICT)
+        published, before, after = result
+        changes = {key: value for key, value in after.items() if before[key] != value}
+        if changes:
+            issue_activity.delay(
+                type="issue.activity.updated",
+                requested_data=json.dumps(changes, cls=DjangoJSONEncoder),
+                actor_id=str(request.user.id),
+                issue_id=str(issue.id),
+                project_id=str(project_id),
+                current_instance=json.dumps(before, cls=DjangoJSONEncoder),
+                epoch=int(timezone.now().timestamp()),
+                notification=True,
+            )
+        return Response(
+            {"published": published, "state_id": after["state_id"], "label_ids": after["label_ids"]},
+            status=status.HTTP_200_OK,
+        )
 
 
 class ZilProjectVideoAlertsEndpoint(BaseAPIView):
