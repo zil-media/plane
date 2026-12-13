@@ -882,7 +882,13 @@ class TestPostOwnerAndScript:
             workspace,
             kfc.project,
             batch,
-            {**script, "title": "Mantenimiento de planta", "parts": parts, "boxes": boxes},
+            {
+                **script,
+                "title": "Mantenimiento de planta",
+                "parts": parts,
+                "boxes": boxes,
+                "publish_date": "2026-12-17",
+            },
         )
         issue = publish_to_client(kfc.project, script["id"])
         post = portal_url(kfc.project).replace("/scripts/", f"/posts/{issue.id}/")

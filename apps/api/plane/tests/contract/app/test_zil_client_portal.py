@@ -2260,8 +2260,11 @@ class TestSendToClient:
         assert emails.call_args.args[0] == ["cliente@kfc.test"]
         assert any(LONG_TITLE in line for line in emails.call_args.args[3])
         # one activity (the retry changed nothing), with the state and the label
-        activity.assert_called_once()
-        assert set(json.loads(activity.call_args.kwargs["requested_data"])) == {"state_id", "label_ids"}
+        # one entry for the move and the label; publishing also assigns the publisher (its own entry)
+        moves = [c for c in activity.call_args_list if "state_id" in json.loads(c.kwargs["requested_data"])]
+        assert len(moves) == 1
+        assert set(json.loads(moves[0].kwargs["requested_data"])) == {"state_id", "label_ids"}
+        assert IssueAssignee.objects.filter(issue=issue, assignee=create_user).exists()
         # the client now sees it waiting for them
         seen = as_user(cliente).get(f"/api/public/portal/{project.id}/posts/").json()
         assert [p["name"] for p in seen["to_review"]] == [LONG_TITLE]

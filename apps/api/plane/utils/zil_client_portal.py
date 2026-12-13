@@ -809,7 +809,8 @@ def publish_posts(portal, issue_ids, user):
         ],
         ignore_conflicts=True,
     )
-    assign_if_unassigned(chosen, user)
+    # only the posts published now: re-sending an old one changes nothing about who has it
+    assign_if_unassigned(fresh, user)
     if portal.enabled:
         notify_clients_published(project, fresh, portal)
     return fresh
