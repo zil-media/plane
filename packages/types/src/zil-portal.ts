@@ -211,6 +211,23 @@ export type TZilPublishablePost = {
   published_at: string | null;
 };
 
+/** Whether moving a post into "Aprobación cliente" needs the "¿Enviar al cliente?" dialog, and what it says. */
+export type TZilSendPreview = {
+  /** the portal is on and the post is not published yet */
+  required: boolean;
+  published: boolean;
+  portal_enabled: boolean;
+  /** emails that will hear of it */
+  clients: string[];
+  /** what the post lacks (warnings, they never block) */
+  gaps: ("media" | "copy" | "time")[];
+  change_rounds: number;
+  change_days: number;
+};
+
+/** What the server did when the post was sent to the client. */
+export type TZilSendResult = { published: boolean; state_id: string; label_ids: string[] };
+
 /** One timed part of a script (Gancho, Desarrollo, Cierre…, named as the team wrote it): what is
  * said, what reads on screen and what is shown. Any of the three can be missing. */
 export type TZilPortalScriptPart = {

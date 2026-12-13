@@ -12,6 +12,8 @@ import type {
   TZilPortalSettings,
   TZilPostClientActivity,
   TZilPublishablePost,
+  TZilSendPreview,
+  TZilSendResult,
   TZilVideoAlerts,
 } from "@plane/types";
 // services
@@ -134,6 +136,25 @@ export class ZilBrandService extends APIService {
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
+      });
+  }
+
+  /** Whether moving this post into "Aprobación cliente" needs confirming; null when it isn't a brand's post. */
+  async getSendPreview(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilSendPreview | null> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/send/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        if (error?.response?.status === 404) return null;
+        throw error?.response?.data ?? error;
+      });
+  }
+
+  /** Move the post into "Aprobación cliente" and publish it to the client, in one call. */
+  async sendToClient(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilSendResult> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/send/`, {})
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data ?? error;
       });
   }
 
