@@ -946,7 +946,7 @@ def send_review(portal, batch, user):
         reviewed = [script for script in scripts if script.id in verdicts]
         target = next((script for script in reviewed if verdicts[script.id].decision == "changes"), reviewed[0])
         notify_team_of_script_review(
-            batch, user, counts, target, next(c for c in comments if c.issue_id == target.issue_id)
+            batch, user, counts, target, next((c for c in comments if c.issue_id == target.issue_id), comments[0])
         )
     return counts
 
