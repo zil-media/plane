@@ -22,9 +22,9 @@ import type {
 import { EIssuesStoreType, EIssueLayoutTypes } from "@plane/types";
 // ui
 import { Spinner } from "@plane/blocks/spinner";
-import { renderFormattedPayloadDate, cn } from "@plane/utils";
+import { useDateLocale } from "@plane/i18n";
+import { renderFormattedPayloadDate, cn, getMonthName } from "@plane/utils";
 // constants
-import { MONTHS_LIST } from "@plane/constants";
 // helpers
 // hooks
 import { useIssues } from "@/hooks/store/use-issues";
@@ -73,6 +73,7 @@ type Props = {
 };
 
 export const CalendarChart = observer(function CalendarChart(props: Props) {
+  useDateLocale();
   const {
     issuesFilterStore,
     issues,
@@ -206,9 +207,7 @@ export const CalendarChart = observer(function CalendarChart(props: Props) {
             {/* mobile view */}
             <div className="md:hidden">
               <p className="p-4 text-h5-semibold">
-                {`${selectedDate.getDate()} ${
-                  MONTHS_LIST[selectedDate.getMonth() + 1].title
-                }, ${selectedDate.getFullYear()}`}
+                {`${selectedDate.getDate()} ${getMonthName(selectedDate.getMonth())}, ${selectedDate.getFullYear()}`}
               </p>
               <CalendarIssueBlocks
                 date={selectedDate}
@@ -234,9 +233,7 @@ export const CalendarChart = observer(function CalendarChart(props: Props) {
         {/* mobile view */}
         <div className="md:hidden">
           <p className="p-4 text-h5-semibold">
-            {`${selectedDate.getDate()} ${
-              MONTHS_LIST[selectedDate.getMonth() + 1].title
-            }, ${selectedDate.getFullYear()}`}
+            {`${selectedDate.getDate()} ${getMonthName(selectedDate.getMonth())}, ${selectedDate.getFullYear()}`}
           </p>
           <CalendarIssueBlocks
             date={selectedDate}

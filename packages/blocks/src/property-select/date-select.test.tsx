@@ -7,7 +7,8 @@
 import { useState } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLanguage } from "@plane/i18n";
 import type { DateRangeValue } from "./date-range-select";
 import { DateRangeSelect } from "./date-range-select";
 import { DateSelect } from "./date-select";
@@ -352,5 +353,31 @@ describe("DateRangeSelect", () => {
     const last = onChange.mock.calls.at(-1)?.[0] as { from: Date | null; to: Date | null };
     expect(last.from?.getDate()).toBe(12);
     expect(last.to?.getDate()).toBe(15);
+  });
+});
+
+describe("in Spanish", () => {
+  afterEach(async () => {
+    await setLanguage("en");
+  });
+
+  it("reads the label and the calendar in the user's language", async () => {
+    await setLanguage("es");
+    const user = userEvent.setup();
+    render(
+      <DateSelect
+        value={new Date(2027, 0, 12)}
+        onChange={vi.fn()}
+        variant="select-md"
+        placeholder="Set date"
+        defaultMonth={JUNE_2025}
+      />
+    );
+
+    const trigger = screen.getByRole("button", { name: "12 ene 2027" });
+    await user.click(trigger);
+
+    expect(popup().getByText("ene")).toBeTruthy();
+    expect(popup().getByText("lu")).toBeTruthy();
   });
 });

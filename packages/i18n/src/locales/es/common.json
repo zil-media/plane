@@ -330,7 +330,7 @@
   "deleting": "Eliminando",
   "make_a_copy": "Hacer una copia",
   "move_to_project": "Mover al proyecto",
-  "good": "Buenos",
+  "good": "{greeting, select, morning {Buenos} other {Buenas}}",
   "morning": "días",
   "afternoon": "tardes",
   "evening": "noches",

@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { addDays } from "date-fns";
 // ui
-import { useTranslation } from "@plane/i18n";
+import { useDateLocale, useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { Calendar } from "@makeplane/propel/components/calendar";
 import { Dialog, DialogActions, DialogBody, DialogContent, DialogMain } from "@makeplane/propel/components/dialog";
@@ -33,6 +33,7 @@ export function InboxIssueSnoozeModal(props: InboxIssueSnoozeModalProps) {
   const [pickedDate, setPickedDate] = useState<Date | undefined>();
   //hooks
   const { t } = useTranslation();
+  const dateLocale = useDateLocale();
   // derived values
   // A snooze ends at 00:00 of the picked day in the project timezone, so any day that has already
   // started there would lapse at once. The pick is cleared on close because this modal stays
@@ -64,6 +65,7 @@ export function InboxIssueSnoozeModal(props: InboxIssueSnoozeModalProps) {
                 setPickedDate(selected);
               }}
               mode="single"
+              locale={dateLocale}
               showOutsideDays
               disabled={[
                 {
