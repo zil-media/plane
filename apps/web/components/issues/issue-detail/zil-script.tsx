@@ -73,7 +73,7 @@ export function IssueZilScript({ workspaceSlug, projectId, issueId }: Props) {
           stretch="auto"
           label={t("zil_scripts.inline.edit")}
           nativeButton={false}
-          render={<Link href={`/${workspaceSlug}/projects/${projectId}/script-batches/?script=${script.id}`} />}
+          render={<Link href={`/${workspaceSlug}/projects/${projectId}/scripts/?script=${script.id}`} />}
         />
       </div>
       {open && (
