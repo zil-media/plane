@@ -34,6 +34,7 @@ from plane.app.views.project.zil_scripts import (
     ZilScriptBatchesEndpoint,
     ZilScriptBatchScriptsEndpoint,
     ZilScriptBatchSendEndpoint,
+    ZilScriptBatchShootEndpoint,
     ZilScriptDetailEndpoint,
     ZilScriptVersionsEndpoint,
 )
@@ -71,6 +72,11 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/send/",
         ZilScriptBatchSendEndpoint.as_view(),
         name="zil-script-batch-send",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/shoot/",
+        ZilScriptBatchShootEndpoint.as_view(),
+        name="zil-script-batch-shoot",
     ),
     # Zil brands: the person's brand projects ("Mis marcas") and a brand's live sheet ("Marca" tab)
     path("workspaces/<str:slug>/zil-brands/", ZilMyBrandsEndpoint.as_view(), name="zil-my-brands"),

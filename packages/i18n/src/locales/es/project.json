@@ -780,6 +780,11 @@
     }
   },
   "zil_scripts": {
+    "shoot_build": "Armar tanda ({count, plural, one{# aprobado} other{# aprobados}})",
+    "shoot_add": "Sumar {count, plural, one{# aprobado} other{# aprobados}} a la tanda",
+    "shoot_open": "Ver tanda ({count, plural, one{# pieza} other{# piezas}})",
+    "shoot_built": "La tanda tiene {count, plural, one{# pieza} other{# piezas}}",
+    "shoot_error": "No se pudo armar la tanda",
     "title": "Guiones",
     "new_batch": "Nueva pestaña",
     "new_batch_title": "Nueva pestaña de guiones",

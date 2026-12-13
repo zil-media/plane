@@ -21,6 +21,7 @@ from rest_framework.test import APIClient
 from plane.db.models import (
     Issue,
     IssueComment,
+    IssueLabel,
     IssueLink,
     ProjectMember,
     State,
@@ -28,11 +29,24 @@ from plane.db.models import (
     ZilBrandClient,
     ZilBrandProject,
     ZilClientPortal,
+    ZilPostReview,
+    ZilScript,
+    ZilScriptBatch,
     ZilShoot,
 )
 from plane.utils.zil_brand_projects import apply_user_brand_projects
 from plane.utils.zil_client_portal import PortalDenied, client_brands, portal_for
-from plane.utils.zil_shoots import ShootError, dispatch_shoot_events, follow_tanda, record_shoot, save_shoot
+from plane.utils.zil_shoots import (
+    CHANGES_LABEL,
+    ShootError,
+    dispatch_shoot_events,
+    follow_tanda,
+    mark_changes,
+    record_shoot,
+    remind_filmmakers,
+    save_shoot,
+    shoot_from_batch,
+)
 
 KFC = "0123456789abcdef0123c001"
 WENDYS = "0123456789abcdef0123c002"
@@ -373,3 +387,52 @@ class TestPortal:
             record_shoot(ZilShoot.objects.get(issue=tanda), "javascript:alert(1)", juan)
         assert ZilShoot.objects.get(issue=tanda).recorded_at is None
         assert timezone.now()
+
+
+@pytest.mark.contract
+class TestMore:
+    @pytest.mark.django_db
+    def test_armar_tanda_takes_the_approved_scripts_and_again_the_new_ones(self, kfc, create_user):
+        project = kfc.project
+        batch = ZilScriptBatch.objects.create(project=project, title="Guiones diciembre")
+        posts = []
+        for position, status_ in enumerate(("approved", "approved", "review")):
+            post = work_item(project, f"Guion {position}")
+            ZilScript.objects.create(batch=batch, project=project, issue=post, position=position, status=status_)
+            posts.append(post)
+        with pytest.raises(ShootError):
+            shoot_from_batch(ZilScriptBatch.objects.create(project=project, title="Vacío"), create_user)
+
+        shoot, taken = shoot_from_batch(batch, create_user)
+        assert taken == 2 and shoot.issue.name == "Guiones diciembre" and shoot.issue.state.name == "Producción"
+        assert set(Issue.objects.filter(parent=shoot.issue).values_list("pk", flat=True)) == {posts[0].pk, posts[1].pk}
+
+        ZilScript.objects.filter(issue=posts[2]).update(status="approved")
+        again, taken = shoot_from_batch(batch, create_user)
+        assert again.pk == shoot.pk and taken == 1
+        assert Issue.objects.filter(parent=shoot.issue).count() == 3
+
+    @pytest.mark.django_db
+    def test_the_tanda_shows_con_cambios_while_the_client_sent_pieces_back(self, tanda, create_user):
+        piece = Issue.objects.filter(parent=tanda).first()
+        ZilPostReview.objects.create(issue=piece, project=tanda.project, started_at=timezone.now(), rounds_used=1)
+        piece.state = state(tanda.project, "Edición")
+        piece.save()
+        dispatch_shoot_events(
+            "issue.activity.updated", str(piece.id), str(create_user.id), json.dumps({"state_id": "x"})
+        )
+        assert IssueLabel.objects.filter(issue=tanda, label__name=CHANGES_LABEL).exists()
+        assert mark_changes(tanda)
+        piece.state = state(tanda.project, "Programado")
+        piece.save()
+        assert not mark_changes(tanda)
+
+    @pytest.mark.django_db
+    def test_the_filmmaker_is_reminded_the_day_before_once(self, tanda, emails):
+        from datetime import date
+
+        emails.reset_mock()
+        assert remind_filmmakers(today=date(2026, 12, 1)) == 1
+        assert emails.call_count == 1
+        assert remind_filmmakers(today=date(2026, 12, 1)) == 0
+        assert remind_filmmakers(today=date(2026, 11, 30)) == 0

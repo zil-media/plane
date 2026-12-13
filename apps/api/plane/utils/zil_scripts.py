@@ -368,11 +368,17 @@ def team_batch(batch):
     scripts = ZilScript.objects.filter(batch=batch, issue__deleted_at__isnull=True).select_related(
         "issue", "project__workspace"
     )
+    from plane.utils.zil_shoots import batch_shoot
+
+    shoot, pending = batch_shoot(batch)
     return {
         "id": str(batch.id),
         "title": batch.title,
         "created_at": batch.created_at.isoformat(),
         "scripts": [team_script(script, clients) for script in scripts],
+        # its tanda ("Armar tanda") and how many approved scripts are in no tanda yet
+        "shoot": shoot,
+        "approved_pending": pending,
     }
 
 

@@ -233,6 +233,23 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     );
     setScriptId(added.id);
   };
+  const [shooting, setShooting] = useState(false);
+  // "Armar tanda": the approved scripts' posts become the pieces of the batch's tanda
+  const buildShoot = async () => {
+    if (!batch) return;
+    setShooting(true);
+    try {
+      const next = await service.shootBatch(workspaceSlug, projectId, batch.id);
+      await mutate((now) => now && { batches: now.batches.map((item) => (item.id === next.id ? next : item)) }, {
+        revalidate: false,
+      });
+      setToast({ type: "success", title: t("zil_scripts.shoot_built", { count: next.shoot?.pieces ?? 0 }) });
+    } catch {
+      setToast({ type: "error", title: t("zil_scripts.shoot_error") });
+    } finally {
+      setShooting(false);
+    }
+  };
   const send = async () => {
     if (!batch) return;
     setSending(true);
@@ -436,6 +453,25 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             <span className="text-12 text-placeholder">
               {saveState === "saving" ? t("zil_scripts.saving") : t("zil_scripts.saved")}
             </span>
+            {batch.shoot && (
+              <Link href={batch.shoot.path} className="text-13 whitespace-nowrap text-secondary hover:text-primary">
+                {t("zil_scripts.shoot_open", { count: batch.shoot.pieces })}
+              </Link>
+            )}
+            {(batch.approved_pending ?? 0) > 0 && (
+              <Button
+                variant="secondary"
+                size="lg"
+                stretch="auto"
+                label={
+                  batch.shoot
+                    ? t("zil_scripts.shoot_add", { count: batch.approved_pending ?? 0 })
+                    : t("zil_scripts.shoot_build", { count: batch.approved_pending ?? 0 })
+                }
+                disabled={shooting}
+                onClick={() => void buildShoot()}
+              />
+            )}
             {script && (
               <button
                 type="button"

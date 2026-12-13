@@ -780,6 +780,11 @@
     }
   },
   "zil_scripts": {
+    "shoot_build": "Build shoot ({count, plural, one{# approved} other{# approved}})",
+    "shoot_add": "Add {count, plural, one{# approved} other{# approved}} to the shoot",
+    "shoot_open": "Open shoot ({count, plural, one{# piece} other{# pieces}})",
+    "shoot_built": "The shoot has {count, plural, one{# piece} other{# pieces}}",
+    "shoot_error": "Couldn't build the shoot",
     "title": "Scripts",
     "new_batch": "New tab",
     "new_batch_title": "New scripts tab",

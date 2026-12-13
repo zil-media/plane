@@ -30,10 +30,13 @@ from django.utils.html import escape
 from plane.db.models import (
     Issue,
     IssueComment,
+    IssueLabel,
     IssueLink,
+    Label,
     State,
     ZilBrandClient,
     ZilBrandProject,
+    ZilScript,
     ZilShoot,
 )
 
@@ -43,6 +46,9 @@ PRODUCTION_STATE = "Producción"
 EDIT_STATE = "Edición"
 INTERNAL_REVIEW_STATE = "Revisión interna"
 CLIENT_REVIEW_STATE = "Aprobación cliente"
+# on the tanda's card while the client has sent pieces back, so the board shows it without opening it
+CHANGES_LABEL = "Con cambios"
+CHANGES_COLOR = "#F59E0B"
 DONE_GROUPS = ("completed", "cancelled")
 MAX_SHOOTS = 200
 MAX_LINK = 2000
@@ -107,9 +113,30 @@ def follow_tanda(tanda, actor_id):
     return moved
 
 
+def mark_changes(tanda):
+    """The tanda carries "Con cambios" while any of its pieces was sent back by the client, and loses
+    it when none is. Returns whether it carries it."""
+    _, with_changes = piece_counts(tanda)
+    current = IssueLabel.objects.filter(issue=tanda, label__name__iexact=CHANGES_LABEL, label__deleted_at__isnull=True)
+    if with_changes and not current.exists():
+        label = Label.objects.filter(project_id=tanda.project_id, name__iexact=CHANGES_LABEL).first()
+        if label is None:
+            label = Label(
+                name=CHANGES_LABEL, color=CHANGES_COLOR, project_id=tanda.project_id, workspace_id=tanda.workspace_id
+            )
+            label.save(disable_auto_set_user=True)
+        IssueLabel(issue=tanda, label=label, project_id=tanda.project_id, workspace_id=tanda.workspace_id).save(
+            disable_auto_set_user=True
+        )
+    elif not with_changes and current.exists():
+        current.delete(soft=False)
+    return bool(with_changes)
+
+
 def dispatch_shoot_events(type, issue_id, actor_id, requested_data=None):
     """Called by the issue activity task after each change: a tanda whose state changed takes its
-    pieces with it, from any path (the board, the API, the MCP, "Grabado")."""
+    pieces with it, and a piece that changed state updates its tanda's "Con cambios", from any path
+    (the board, the API, the MCP, "Grabado", the client's portal)."""
     if issue_id is None or type != "issue.activity.updated":
         return
     try:
@@ -118,9 +145,14 @@ def dispatch_shoot_events(type, issue_id, actor_id, requested_data=None):
         return
     if not isinstance(changed, dict) or "state_id" not in changed:
         return
-    tanda = Issue.issue_objects.filter(pk=issue_id, zil_shoot__isnull=False).select_related("state").first()
-    if tanda is not None:
-        follow_tanda(tanda, actor_id)
+    issue = Issue.issue_objects.filter(pk=issue_id).select_related("state", "parent").first()
+    if issue is None:
+        return
+    if ZilShoot.objects.filter(issue_id=issue.id).exists():
+        follow_tanda(issue, actor_id)
+        mark_changes(issue)
+    elif issue.parent_id and ZilShoot.objects.filter(issue_id=issue.parent_id).exists():
+        mark_changes(issue.parent)
 
 
 # ---------------------------------------------------------------------------
@@ -230,37 +262,138 @@ def save_shoot(tanda, data, user):
     return shoot
 
 
-def notify_filmmaker(shoot_id, filmmaker_id):
-    """The filmmaker was put on a tanda: one email with the date and the way in."""
+def notify_filmmaker(shoot_id, filmmaker_id, reminder=False):
+    """The filmmaker was put on a tanda (or it is shot tomorrow, `reminder`): one email with the date,
+    the place and the way in. Returns whether it was sent."""
     from plane.utils.agent_pipeline import notify
     from plane.utils.zil_client_portal import portal_url
 
     shoot = ZilShoot.objects.filter(pk=shoot_id, filmmaker_id=filmmaker_id).select_related("issue__project").first()
     if shoot is None or shoot.filmmaker is None:
-        return
+        return False
     project = shoot.issue.project
     when = shoot.shoot_date.strftime("%d/%m/%Y") if shoot.shoot_date else "fecha a confirmar"
     count = pieces(shoot.issue).count()
+    what = f"{count} {'pieza' if count == 1 else 'piezas'}" + (f", en {shoot.location}" if shoot.location else "")
+    if reminder:
+        subject = f"Mañana grabás la tanda de {project.name}"
+        lines = [
+            "Hola,",
+            f"Mañana es la tanda «{shoot.issue.name}» de {project.name}: {what}.",
+            "Repasá los guiones y las referencias antes de salir.",
+            "Cuando termines, tocá «Grabado» y pegá el link de los crudos.",
+        ]
+    else:
+        subject = f"Tenés una tanda de {project.name} el {when}"
+        lines = [
+            "Hola,",
+            f"Te sumaron a la tanda «{shoot.issue.name}» de {project.name}: {what}, el {when}.",
+            "Ahí están los guiones y las referencias.",
+            "Cuando termines, tocá «Grabado» y pegá el link de los crudos.",
+            "Entrás con tu cuenta de Zil.",
+        ]
     try:
         notify.send(
             shoot.filmmaker.email,
-            f"Tenés una tanda de {project.name} el {when}",
+            subject,
             f"Tanda de {project.name}",
-            [
-                "Hola,",
-                f"Te sumaron a la tanda «{shoot.issue.name}» de {project.name}: {count} "
-                f"{'pieza' if count == 1 else 'piezas'}, el {when}"
-                + (f" en {shoot.location}." if shoot.location else "."),
-                "Ahí están los guiones y las referencias.",
-                "Cuando termines, tocá «Grabado» y pegá el link de los crudos.",
-                "Entrás con tu cuenta de Zil.",
-            ],
-            "Ver mis tandas",
+            lines,
+            "Ver la tanda",
             portal_url(f"tandas/{shoot.id}"),
             signature=f"Equipo de {project.name}",
         )
     except Exception:
         logger.exception("could not tell the filmmaker of their tanda", extra={"shoot": str(shoot_id)})
+        return False
+    return True
+
+
+def shoot_from_batch(batch, user):
+    """ "Armar tanda" in the Guiones tab: the batch's tanda (made the first time, named like the batch,
+    in "Producción") takes as pieces the posts of its approved scripts that are in no tanda yet.
+    Pressing it again adds the scripts approved since. Returns (shoot, how many pieces it took)."""
+    project = batch.project
+    shoot = ZilShoot.objects.filter(script_batch=batch, issue__deleted_at__isnull=True).select_related("issue").first()
+    posts = list(
+        Issue.issue_objects.filter(
+            zil_script__batch=batch, zil_script__status=ZilScript.APPROVED, parent__isnull=True
+        ).order_by("zil_script__position")
+    )
+    if shoot is None:
+        if not posts:
+            raise ShootError("no_approved")
+        production = _state(project.id, PRODUCTION_STATE)
+        tanda = Issue(
+            name=batch.title[:255],
+            project=project,
+            workspace_id=project.workspace_id,
+            state=production,
+            created_by=user,
+            updated_by=user,
+        )
+        tanda.save(disable_auto_set_user=True)
+        shoot = save_shoot(tanda, {}, user)
+        shoot.script_batch = batch
+        shoot.save(update_fields=["script_batch", "updated_at"], disable_auto_set_user=True)
+    tanda = shoot.issue
+    for post in posts:
+        if post.pk == tanda.pk:
+            continue
+        post.parent = tanda
+        post.updated_by = user
+        post.save(update_fields=["parent", "updated_by", "updated_at"], disable_auto_set_user=True)
+    return shoot, len(posts)
+
+
+def batch_shoot(batch):
+    """{issue_id, path, pieces} of the batch's tanda, or None; and how many approved scripts of the
+    batch are in no tanda yet (what "Armar tanda" would take)."""
+    pending = Issue.issue_objects.filter(
+        zil_script__batch=batch, zil_script__status=ZilScript.APPROVED, parent__isnull=True
+    ).count()
+    shoot = (
+        ZilShoot.objects.filter(script_batch=batch, issue__deleted_at__isnull=True)
+        .select_related("issue__project__workspace")
+        .first()
+    )
+    if shoot is None:
+        return None, pending
+    tanda = shoot.issue
+    project = tanda.project
+    return {
+        "issue_id": str(tanda.id),
+        "path": f"/{project.workspace.slug}/browse/{project.identifier}-{tanda.sequence_id}/",
+        "pieces": pieces(tanda).count(),
+    }, pending
+
+
+def remind_filmmakers(today=None):
+    """The day before each shoot its filmmaker gets one email (once per date: a date moved later
+    reminds again). Returns how many were sent."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    # the shoot's date is Argentina's
+    today = today or timezone.now().astimezone(ZoneInfo("America/Argentina/Buenos_Aires")).date()
+    tomorrow = today + timedelta(days=1)
+    sent = 0
+    due = (
+        ZilShoot.objects.filter(
+            shoot_date=tomorrow,
+            recorded_at__isnull=True,
+            filmmaker__isnull=False,
+            filmmaker__user__is_active=True,
+            issue__deleted_at__isnull=True,
+            issue__archived_at__isnull=True,
+        )
+        .exclude(reminded_for=tomorrow)
+        .select_related("filmmaker", "issue__project")
+    )
+    for shoot in due:
+        if notify_filmmaker(shoot.pk, shoot.filmmaker_id, reminder=True):
+            ZilShoot.objects.filter(pk=shoot.pk).update(reminded_for=tomorrow)
+            sent += 1
+    return sent
 
 
 # ---------------------------------------------------------------------------

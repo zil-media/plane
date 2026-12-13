@@ -22,6 +22,8 @@ from plane.utils.zil_scripts import (
     update_script,
 )
 
+from plane.utils.zil_shoots import ShootError, shoot_from_batch
+
 from ..base import BaseAPIView
 from .zil_brand import brand_mapping
 
@@ -143,6 +145,24 @@ class ZilScriptBatchSendEndpoint(BaseAPIView):
             send_scripts(batch, ids, request.user)
         except ScriptError as exc:
             return _bad(exc)
+        return Response(team_batch(batch))
+
+
+class ZilScriptBatchShootEndpoint(BaseAPIView):
+    """POST → "Armar tanda": the batch's tanda takes the posts of its approved scripts (made the first
+    time). Answers the batch, with its tanda."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, batch_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        batch = _batch(project_id, batch_id)
+        if batch is None:
+            return Response({"error": "Batch not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            shoot_from_batch(batch, request.user)
+        except ShootError as exc:
+            return Response({"error": str(exc), "code": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(team_batch(batch))
 
 

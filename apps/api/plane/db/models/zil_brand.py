@@ -542,6 +542,13 @@ class ZilShoot(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="zil_recorded_shoots"
     )
     recorded_link = models.URLField(max_length=2000, blank=True, default="")
+    # the script batch it was built from ("Armar tanda" in the Guiones tab), so it takes the scripts
+    # approved later too
+    script_batch = models.ForeignKey(
+        "db.ZilScriptBatch", on_delete=models.SET_NULL, null=True, blank=True, related_name="shoots"
+    )
+    # the filmmaker's email the day before the shoot, sent once per date
+    reminded_for = models.DateField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Zil Shoot"

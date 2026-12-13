@@ -82,6 +82,10 @@ export type TZilScriptBatch = {
   title: string;
   created_at: string;
   scripts: TZilScript[];
+  /** its tanda ("Armar tanda"): the shooting day of its approved scripts */
+  shoot?: { issue_id: string; path: string; pieces: number } | null;
+  /** approved scripts of the batch in no tanda yet: what "Armar tanda" takes */
+  approved_pending?: number;
 };
 
 /**
@@ -169,6 +173,15 @@ export class ZilScriptsService extends APIService {
     return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/versions/`, {
       version: versionId,
     })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** "Armar tanda": the batch's tanda takes the posts of its approved scripts (made the first time). */
+  async shootBatch(workspaceSlug: string, projectId: string, batchId: string): Promise<TZilScriptBatch> {
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/shoot/`, {})
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
