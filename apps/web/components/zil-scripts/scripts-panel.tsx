@@ -77,23 +77,33 @@ const STATUS_TONE: Record<TZilScriptReviewStatus, string> = {
   discarded: "bg-layer-3 text-secondary",
 };
 
-/** Waits for typing to stop before saving (and saves right away when leaving the script). */
+/** Waits for typing to stop before saving (and saves right away when leaving the script). One save at
+ * a time: a save can take a second or two (Claude names the script and fills its sheet), and two at
+ * once could land out of order, an older text over a newer one. */
 function useAutosave(save: (script: TZilScript) => Promise<void>) {
   const timer = useRef<number | null>(null);
   const pending = useRef<TZilScript | null>(null);
+  // saves run one after another: each waits for the one before it
+  const chain = useRef<Promise<void>>(Promise.resolve());
   const [state, setState] = useState<"saved" | "saving">("saved");
-  const flush = useCallback(async () => {
+  const flush = useCallback((): Promise<void> => {
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = null;
-    const script = pending.current;
-    pending.current = null;
-    if (!script) return;
-    setState("saving");
-    try {
-      await save(script);
-    } finally {
-      setState("saved");
-    }
+    const run = async () => {
+      // the latest text at the moment this save's turn comes (if any is left)
+      const script = pending.current;
+      pending.current = null;
+      if (!script) return;
+      setState("saving");
+      try {
+        await save(script);
+      } finally {
+        setState(pending.current ? "saving" : "saved");
+      }
+    };
+    // a save that failed (it already told the person) doesn't hold back the next one
+    chain.current = chain.current.then(run, run);
+    return chain.current;
   }, [save]);
   const queue = useCallback(
     (script: TZilScript) => {
@@ -106,6 +116,15 @@ function useAutosave(save: (script: TZilScript) => Promise<void>) {
   );
   useEffect(() => () => void flush(), [flush]);
   return { state, queue, flush };
+}
+
+/** `mine` with its empty fields taken from `theirs` (what the server filled); typed text always wins. */
+function fillEmpty(mine: TZilScript["details"], theirs: TZilScript["details"]): TZilScript["details"] {
+  const out = { ...mine };
+  for (const key of Object.keys(theirs) as (keyof TZilScript["details"])[]) {
+    if (!out[key] && theirs[key]) out[key] = theirs[key] as never;
+  }
+  return out;
 }
 
 type Props = {
@@ -203,6 +222,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                           open_comments: saved.open_comments,
                           loaded_at: saved.loaded_at,
                           auto_title: saved.auto_title,
+                          // the "Ficha" fields Claude filled once the script was written (only the empty ones)
+                          details: fillEmpty(s.details, saved.details),
+                          objective: s.objective || saved.objective,
                         }
                       : s
                   ),

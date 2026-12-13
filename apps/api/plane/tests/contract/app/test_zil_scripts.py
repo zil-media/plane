@@ -4,6 +4,7 @@
 
 """Scripts written straight in Ops ("Guiones" tab) and reviewed by the brand's clients in the portal."""
 
+import json
 import uuid
 from datetime import timedelta
 from unittest import mock
@@ -959,17 +960,35 @@ class FakeClaude:
         self.requests = []
         self.messages = self
 
+    details = {
+        "format": "Reel",
+        "network": "Instagram",
+        "duration": "30 s",
+        "speaker": "El dueño a cámara",
+        "objective": "Que quien tiene pileta pida la galería antideslizante",
+    }
+
     def create(self, **request):
         self.requests.append(request)
         if self.error is not None:
             raise self.error
-        return mock.Mock(stop_reason="end_turn", content=[mock.Mock(type="text", text=f"«{self.title}».")])
+        if "format" in (request.get("output_config") or {}):
+            text = json.dumps(self.details)
+        else:
+            text = f"«{self.title}»."
+        return mock.Mock(stop_reason="end_turn", content=[mock.Mock(type="text", text=text)])
+
+    def title_requests(self):
+        return [r for r in self.requests if "format" not in (r.get("output_config") or {})]
+
+    def sheet_requests(self):
+        return [r for r in self.requests if "format" in (r.get("output_config") or {})]
 
 
 @pytest.fixture
 def claude():
     fake = FakeClaude()
-    with mock.patch("plane.utils.zil_script_titles._client", return_value=fake):
+    with mock.patch("plane.utils.zil_script_ai._client", return_value=fake):
         yield fake
 
 
@@ -1002,7 +1021,7 @@ class TestSuggestedTitle:
         script = ZilScript.objects.select_related("issue").get(pk=saved["id"])
         assert saved["title"] == "" and saved["auto_title"] == "Galería exterior antideslizante para la pileta"
         assert script.issue.name == "Galería exterior antideslizante para la pileta"
-        request = claude.requests[-1]
+        request = claude.title_requests()[-1]
         assert request["model"] == "claude-haiku-5-5"
         prompt = request["messages"][0]["content"]
         assert HOOK in prompt and kfc.project.name in prompt and "Porcelanato símil madera en el living" in prompt
@@ -1013,7 +1032,7 @@ class TestSuggestedTitle:
 
         saved = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Junta para porcelanato"))
 
-        assert claude.requests == []
+        assert claude.title_requests() == []
         assert ZilScript.objects.get(pk=saved["id"]).issue.name == "Junta para porcelanato"
 
     @pytest.mark.django_db
@@ -1022,13 +1041,13 @@ class TestSuggestedTitle:
         bare = untitled(batch["scripts"][0], hook="Hola")
         bare["parts"] = [dict(part, voice="Hola" if i == 0 else "") for i, part in enumerate(bare["parts"])]
         save(cm, workspace, kfc.project, batch, bare)
-        assert claude.requests == []
+        assert claude.title_requests() == []
 
         first = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
         # the panel never sends the suggestion back: saving the same text keeps it and asks nothing
         again = save(cm, workspace, kfc.project, batch, untitled(first))
 
-        assert len(claude.requests) == 1
+        assert len(claude.title_requests()) == 1
         assert again["auto_title"] == first["auto_title"]
 
     @pytest.mark.django_db
@@ -1039,8 +1058,8 @@ class TestSuggestedTitle:
 
         later = save(cm, workspace, kfc.project, batch, untitled(first, hook=HOOK + " Y no se mancha."))
 
-        assert len(claude.requests) == 2
-        assert "Y no se mancha." in claude.requests[-1]["messages"][0]["content"]
+        assert len(claude.title_requests()) == 2
+        assert "Y no se mancha." in claude.title_requests()[-1]["messages"][0]["content"]
         assert later["auto_title"] == "Galería antideslizante que no se mancha"
 
     @pytest.mark.django_db
@@ -1062,7 +1081,7 @@ class TestSuggestedTitle:
 
         batch = new_batch(cm, workspace, kfc.project, count=1)
         down = FakeClaude(error=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.test")))
-        with mock.patch("plane.utils.zil_script_titles._client", return_value=down):
+        with mock.patch("plane.utils.zil_script_ai._client", return_value=down):
             first = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
         assert first["auto_title"] == ""
         claude.title = "Galería antideslizante gris para la pileta"
@@ -1085,7 +1104,7 @@ class TestSuggestedTitle:
         no_key = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
 
         failing = FakeClaude(error=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.test")))
-        with mock.patch("plane.utils.zil_script_titles._client", return_value=failing):
+        with mock.patch("plane.utils.zil_script_ai._client", return_value=failing):
             failed = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][1]))
 
         for saved in (no_key, failed):
@@ -1097,3 +1116,93 @@ class TestSuggestedTitle:
             team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [no_key["id"]]}, format="json"
         )
         assert {s["id"]: s["status"] for s in response.data["scripts"]}[no_key["id"]] == "draft"
+
+
+@pytest.mark.contract
+class TestSheetFilledFromTheScript:
+    """Once the script is written, the "Ficha" fields the team left empty are filled from its text."""
+
+    @pytest.mark.django_db
+    def test_a_written_script_gets_its_empty_sheet_fields_and_only_those_are_asked(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+
+        saved = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Galería para la pileta"))
+
+        assert saved["details"]["network"] == "Instagram"
+        assert saved["details"]["duration"] == "30 s" and saved["details"]["speaker"] == "El dueño a cámara"
+        assert saved["details"]["kind"] == ""  # paid or organic is the media plan's call: never filled
+        assert saved["objective"] == "Que quien tiene pileta pida la galería antideslizante"
+        [request] = claude.sheet_requests()
+        assert request["model"] == "claude-haiku-5-5"
+        prompt = request["messages"][0]["content"]
+        assert "Campos vacíos: network, duration, speaker, objective" in prompt  # format was already Reel
+        assert "Hook: lo que se dice" in prompt
+        # the post follows: its network label comes from the filled sheet
+        issue = ZilScript.objects.get(pk=saved["id"]).issue
+        assert "Instagram" in set(issue.labels.values_list("name", flat=True))
+
+    @pytest.mark.django_db
+    def test_a_script_still_being_written_asks_nothing(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = write(batch["scripts"][0], title="Galería para la pileta")
+        script["parts"] = [dict(part, voice=part["voice"] if i == 0 else "") for i, part in enumerate(script["parts"])]
+
+        saved = save(cm, workspace, kfc.project, batch, script)
+
+        assert claude.sheet_requests() == []
+        assert saved["details"]["network"] == ""
+
+    @pytest.mark.django_db
+    def test_what_the_team_wrote_or_emptied_is_never_touched(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        mine = write(batch["scripts"][0], title="Galería para la pileta")
+        mine["details"] = dict(mine["details"], network="TikTok")
+        first = save(cm, workspace, kfc.project, batch, mine)
+        assert first["details"]["network"] == "TikTok"
+        assert (
+            "network"
+            not in claude.sheet_requests()[0]["messages"][0]["content"].split("Campos vacíos: ")[1].split("\n")[0]
+        )
+
+        # the team saw the fill (loaded_at after it) and emptied the speaker: it stays empty
+        cleared = dict(first, details=dict(first["details"], speaker=""), loaded_at=first["loaded_at"])
+        again = save(cm, workspace, kfc.project, batch, cleared)
+
+        assert again["details"]["speaker"] == ""
+        assert len(claude.sheet_requests()) == 1
+
+    @pytest.mark.django_db
+    def test_a_save_built_before_the_fill_arrived_keeps_it(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        typed = write(batch["scripts"][0], title="Galería para la pileta")
+        filled = save(cm, workspace, kfc.project, batch, typed)
+
+        # the panel kept typing while that save was out: its next save carries the old, empty sheet
+        stale = dict(typed, objective="", loaded_at=batch["scripts"][0]["loaded_at"])
+        stale["details"] = dict(typed["details"], duration="", speaker="", network="")
+        later = save(cm, workspace, kfc.project, batch, stale)
+
+        assert later["details"]["duration"] == filled["details"]["duration"] == "30 s"
+        assert later["objective"] == filled["objective"]
+
+    @pytest.mark.django_db
+    def test_an_answer_outside_the_known_options_is_dropped(self, workspace, kfc, cm, claude):
+        claude.details = dict(FakeClaude.details, network="Pinterest")
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+
+        saved = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Galería para la pileta"))
+
+        assert saved["details"]["network"] == ""
+        assert saved["details"]["duration"] == "30 s"
+
+    @pytest.mark.django_db
+    def test_what_the_text_did_not_tell_is_not_asked_on_every_save(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        first = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Galería para la pileta"))
+        assert first["details"]["kind"] == "" and len(claude.sheet_requests()) == 1
+
+        more = write(first, title="Galería para la pileta")
+        more["parts"] = [dict(part, voice=part["voice"] + " Más texto.") for part in more["parts"]]
+        save(cm, workspace, kfc.project, batch, dict(more, details=first["details"], objective=first["objective"]))
+
+        assert len(claude.sheet_requests()) == 1

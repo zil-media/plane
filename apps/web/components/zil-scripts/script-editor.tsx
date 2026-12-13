@@ -286,70 +286,6 @@ export function ZilScriptEditor({ script, onChange }: Props) {
         </div>
       </header>
 
-      {/* details */}
-      <Section title={t("zil_scripts.details")}>
-        <div className="grid grid-cols-[7rem_1fr] items-center gap-x-4 gap-y-2.5">
-          <span className="text-13 text-tertiary">{t("zil_scripts.format")}</span>
-          <Pills options={FORMATS} value={script.details.format} onChange={setDetails("format")} />
-          <span className="text-13 text-tertiary">{t("zil_scripts.network")}</span>
-          <Pills options={NETWORKS} value={script.details.network} onChange={setDetails("network")} />
-          <span className="text-13 text-tertiary">{t("zil_scripts.kind")}</span>
-          <Pills
-            options={[t("zil_scripts.paid"), t("zil_scripts.organic")]}
-            value={
-              script.details.kind === "paid"
-                ? t("zil_scripts.paid")
-                : script.details.kind === "organic"
-                  ? t("zil_scripts.organic")
-                  : ""
-            }
-            onChange={(value) =>
-              setDetails("kind")(
-                value === t("zil_scripts.paid") ? "paid" : value === t("zil_scripts.organic") ? "organic" : ""
-              )
-            }
-          />
-          <span className="text-13 text-tertiary">{t("zil_scripts.duration")}</span>
-          <input
-            value={script.details.duration}
-            onChange={(event) => setDetails("duration")(event.target.value)}
-            placeholder={t("zil_scripts.duration_placeholder")}
-            className={cn(FIELD, "w-28")}
-          />
-          <span className="text-13 text-tertiary">{t("zil_scripts.speaker")}</span>
-          <input
-            value={script.details.speaker}
-            onChange={(event) => setDetails("speaker")(event.target.value)}
-            placeholder={t("zil_scripts.speaker_placeholder")}
-            className={cn(FIELD, "w-60")}
-          />
-          <span className="text-13 text-tertiary">{t("zil_scripts.publish_date")}</span>
-          <div className="w-fit">
-            <DateSelect
-              value={getDate(script.publish_date) ?? null}
-              onChange={(date) =>
-                onChange({ ...script, publish_date: date ? (renderFormattedPayloadDate(date) ?? null) : null })
-              }
-              variant="pill-md"
-              clearable
-              placeholder={t("zil_scripts.publish_date")}
-            />
-          </div>
-          <span className="self-start pt-1.5 text-13 text-tertiary">{t("zil_scripts.objective")}</span>
-          <div className="flex w-full">
-            <TextArea
-              value={script.objective}
-              onChange={(event) => onChange({ ...script, objective: event.target.value })}
-              placeholder={t("zil_scripts.objective_placeholder")}
-              size="md"
-              surface="field"
-              autoResize
-              rows={1}
-            />
-          </div>
-        </div>
-      </Section>
-
       {/* the script */}
       <Section title={t("zil_scripts.script")}>
         <div className="space-y-5">
@@ -430,6 +366,72 @@ export function ZilScriptEditor({ script, onChange }: Props) {
             onChange={(box) => onChange({ ...script, boxes: { ...script.boxes, [kind]: box } })}
           />
         ))}
+      </div>
+
+      {/* the sheet, last: once the script is written, Claude fills what was left empty */}
+      <div className="border-t border-subtle pt-6">
+        <Section title={t("zil_scripts.details")}>
+          <div className="grid grid-cols-[7rem_1fr] items-center gap-x-4 gap-y-2.5">
+            <span className="text-13 text-tertiary">{t("zil_scripts.format")}</span>
+            <Pills options={FORMATS} value={script.details.format} onChange={setDetails("format")} />
+            <span className="text-13 text-tertiary">{t("zil_scripts.network")}</span>
+            <Pills options={NETWORKS} value={script.details.network} onChange={setDetails("network")} />
+            <span className="text-13 text-tertiary">{t("zil_scripts.kind")}</span>
+            <Pills
+              options={[t("zil_scripts.paid"), t("zil_scripts.organic")]}
+              value={
+                script.details.kind === "paid"
+                  ? t("zil_scripts.paid")
+                  : script.details.kind === "organic"
+                    ? t("zil_scripts.organic")
+                    : ""
+              }
+              onChange={(value) =>
+                setDetails("kind")(
+                  value === t("zil_scripts.paid") ? "paid" : value === t("zil_scripts.organic") ? "organic" : ""
+                )
+              }
+            />
+            <span className="text-13 text-tertiary">{t("zil_scripts.duration")}</span>
+            <input
+              value={script.details.duration}
+              onChange={(event) => setDetails("duration")(event.target.value)}
+              placeholder={t("zil_scripts.duration_placeholder")}
+              className={cn(FIELD, "w-28")}
+            />
+            <span className="text-13 text-tertiary">{t("zil_scripts.speaker")}</span>
+            <input
+              value={script.details.speaker}
+              onChange={(event) => setDetails("speaker")(event.target.value)}
+              placeholder={t("zil_scripts.speaker_placeholder")}
+              className={cn(FIELD, "w-60")}
+            />
+            <span className="text-13 text-tertiary">{t("zil_scripts.publish_date")}</span>
+            <div className="w-fit">
+              <DateSelect
+                value={getDate(script.publish_date) ?? null}
+                onChange={(date) =>
+                  onChange({ ...script, publish_date: date ? (renderFormattedPayloadDate(date) ?? null) : null })
+                }
+                variant="pill-md"
+                clearable
+                placeholder={t("zil_scripts.publish_date")}
+              />
+            </div>
+            <span className="self-start pt-1.5 text-13 text-tertiary">{t("zil_scripts.objective")}</span>
+            <div className="flex w-full">
+              <TextArea
+                value={script.objective}
+                onChange={(event) => onChange({ ...script, objective: event.target.value })}
+                placeholder={t("zil_scripts.objective_placeholder")}
+                size="md"
+                surface="field"
+                autoResize
+                rows={1}
+              />
+            </div>
+          </div>
+        </Section>
       </div>
     </article>
   );

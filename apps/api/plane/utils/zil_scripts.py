@@ -38,7 +38,7 @@ from plane.db.models import (
     ZilScriptVerdict,
     ZilScriptVersion,
 )
-from plane.utils.zil_script_titles import carry_auto_title, refresh_auto_title
+from plane.utils.zil_script_ai import carry_auto_title, fill_details, keep_filled_details, refresh_auto_title
 from plane.utils.zil_client_portal import (
     FORMAT_LABELS,
     NETWORK_LABELS,
@@ -501,7 +501,11 @@ def update_script(script, data, user, record=True):
     if _seen_before(script, data.get("loaded_at"), user):
         raise ScriptConflict()
     content = carry_auto_title(script.content, clean_content(data))
-    # untitled: Claude names it from what it says (before the transaction: it's a network call)
+    content = keep_filled_details(script.content, content, data.get("loaded_at"))
+    # Claude, before the transaction (network calls): the empty "Ficha" fields once the script is
+    # written, then a title while it has none (named with the filled sheet, so it isn't asked twice)
+    if not {"hook", "voice"} & set(missing(content, True)):
+        fill_details(script, content)
     refresh_auto_title(script, content)
     code = str(data.get("code") or script.code).strip()[:32]
     publish_date = data.get("publish_date")
