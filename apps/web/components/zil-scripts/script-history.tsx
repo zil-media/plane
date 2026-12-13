@@ -47,33 +47,33 @@ function ChangeTag({ kind }: { kind: "new" | "changed" }) {
 }
 
 /**
- * One copy of the script, read-only and clean. With "Mostrar cambios", the parts this version changed
- * against the one before are marked as a whole (never word by word), like a doc's version history.
+ * The text of one copy of the script, read-only and clean: title, goal, the parts (what is said, what reads
+ * on screen, what is shown) and what is left to confirm with the client. With `before`, the parts that
+ * changed against it are marked as a whole (never word by word), like a doc's version history.
  */
-function VersionView({
-  version,
+export function ZilScriptContentView({
+  content,
   before,
-  showChanges,
+  showTitle = true,
 }: {
-  version: TZilScriptVersion;
-  before?: TZilScriptVersion;
-  showChanges: boolean;
+  content: TContent;
+  before?: TContent;
+  showTitle?: boolean;
 }) {
   const { t } = useTranslation();
-  const content = version.content;
-  const previous = showChanges ? before?.content : undefined;
-  const feedback = version.feedback ?? {};
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-24 font-semibold text-primary">{content.title}</h2>
-        {previous && previous.title !== content.title && <ChangeTag kind="changed" />}
-      </div>
+    <>
+      {showTitle && (
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-24 font-semibold text-primary">{content.title}</h2>
+          {before && before.title !== content.title && <ChangeTag kind="changed" />}
+        </div>
+      )}
       {content.objective && (
         <p className="text-13 text-secondary">
           <span className="text-tertiary">{t("zil_scripts.objective")}: </span>
           {content.objective}
-          {previous && previous.objective !== content.objective && (
+          {before && before.objective !== content.objective && (
             <span className="ml-2">
               <ChangeTag kind="changed" />
             </span>
@@ -82,7 +82,7 @@ function VersionView({
       )}
       <div className="space-y-4">
         {(content.parts ?? []).map((part) => {
-          const change = partChange(part, previous);
+          const change = partChange(part, before);
           return (
             <div
               key={part.id}
@@ -126,6 +126,25 @@ function VersionView({
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+/** One copy of the script in the history: its text and, on a copy sent to the client, what they said. */
+function VersionView({
+  version,
+  before,
+  showChanges,
+}: {
+  version: TZilScriptVersion;
+  before?: TZilScriptVersion;
+  showChanges: boolean;
+}) {
+  const { t } = useTranslation();
+  const feedback = version.feedback ?? {};
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6">
+      <ZilScriptContentView content={version.content} before={showChanges ? before?.content : undefined} />
       {version.kind === "sent" && (feedback.comments?.length || feedback.answers?.length || feedback.reason) ? (
         <section className="space-y-2 rounded-md border border-subtle bg-layer-1 p-4">
           <h3 className="flex items-center gap-1.5 text-13 font-medium text-primary">

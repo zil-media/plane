@@ -449,7 +449,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
         from plane.db.models import FileAsset, IssueLink, ZilClientPortal, ZilPostReview
-        from plane.utils.zil_client_portal import client_candidates
+        from plane.utils.zil_client_portal import client_candidates, has_copy
 
         mapping = brand_mapping(slug, project_id)
         if mapping is None or not ZilClientPortal.objects.filter(project_id=project_id).exists():
@@ -488,6 +488,8 @@ class ZilProjectPublishEndpoint(BaseAPIView):
                         "state": issue.state.name if issue.state else None,
                         "state_color": issue.state.color if issue.state else None,
                         "has_media": issue.id in with_files or issue.id in with_drive,
+                        # the description is the copy the client reads under the video
+                        "has_copy": has_copy(issue.description_html),
                         "published_at": published.get(issue.id),
                     }
                     for issue in issues

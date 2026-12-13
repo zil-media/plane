@@ -15,12 +15,15 @@ from rest_framework.test import APIClient
 
 from plane.db.models import (
     Issue,
+    IssueAssignee,
     IssueComment,
     IssueLabel,
+    Label,
     Notification,
     User,
     ZilBrandProject,
     ZilClientPortal,
+    ZilPostReview,
     ZilScript,
     ZilScriptVerdict,
 )
@@ -796,3 +799,146 @@ class TestEdgeCases:
         )
         long = save(cm, workspace, kfc.project, batch, {**script, "title": "x" * 600, "publish_date": ""})
         assert len(long["title"]) == 255 and long["publish_date"] is None
+
+
+LONG_VOICE = (
+    "Hoy te muestro cómo dejamos la planta lista para el invierno, paso por paso, sin saltearnos nada "
+    "de lo que importa para que el equipo de mantenimiento llegue tranquilo a la primera helada del año."
+)
+
+
+def publish_to_client(project, script_id):
+    """What the team does with an approved script's post: label it visible and publish it."""
+    issue = ZilScript.objects.get(pk=script_id).issue
+    IssueLabel.objects.create(
+        issue=issue,
+        label=Label.objects.get(project=project, name="Visible al cliente"),
+        project=project,
+        workspace_id=project.workspace_id,
+    )
+    ZilPostReview.objects.create(issue=issue, project=project, started_at=timezone.now())
+    return issue
+
+
+@pytest.mark.contract
+class TestPostOwnerAndScript:
+    @pytest.mark.django_db
+    def test_sending_a_script_assigns_the_sender_only_where_nobody_is_assigned(self, workspace, kfc, cm, activities):
+        batch = new_batch(cm, workspace, kfc.project, count=2)
+        a, b = [
+            save(cm, workspace, kfc.project, batch, write(s, title=f"Guion {i}"))
+            for i, s in enumerate(batch["scripts"])
+        ]
+        other = User.objects.create(email="otro@zil.test", username="otro@zil.test")
+        ZilScript.objects.get(pk=b["id"]).issue.issue_assignee.create(
+            assignee=other, project=kfc.project, workspace_id=kfc.project.workspace_id
+        )
+        assert not IssueAssignee.objects.filter(issue__zil_script__pk=a["id"]).exists()
+        activities.reset_mock()
+
+        cm.post(
+            team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [a["id"], b["id"]]}, format="json"
+        )
+
+        me = User.objects.get(email="cm@zil.test")
+        assert list(IssueAssignee.objects.filter(issue__zil_script__pk=a["id"]).values_list("assignee", flat=True)) == [
+            me.id
+        ]
+        assert list(IssueAssignee.objects.filter(issue__zil_script__pk=b["id"]).values_list("assignee", flat=True)) == [
+            other.id
+        ]
+        # the assignment goes through the activity like one made from the work item
+        updates = [c.kwargs for c in activities.call_args_list if c.kwargs["type"] == "issue.activity.updated"]
+        assert len(updates) == 1
+        assert updates[0]["issue_id"] == str(ZilScript.objects.get(pk=a["id"]).issue_id)
+        assert updates[0]["actor_id"] == str(me.id)
+        assert str(me.id) in updates[0]["requested_data"] and '"assignee_ids": []' in updates[0]["current_instance"]
+
+    @pytest.mark.django_db
+    def test_sending_again_keeps_the_first_assignee(self, workspace, kfc, cm):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        other = User.objects.create(email="otro@zil.test", username="otro@zil.test")
+        issue = ZilScript.objects.get(pk=script["id"]).issue
+        IssueAssignee.objects.filter(issue=issue).delete(soft=False)
+        issue.issue_assignee.create(assignee=other, project=kfc.project, workspace_id=kfc.project.workspace_id)
+        save(cm, workspace, kfc.project, batch, {**script, "title": "Otro título"})
+
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+
+        assert list(IssueAssignee.objects.filter(issue=issue).values_list("assignee", flat=True)) == [other.id]
+
+    @pytest.mark.django_db
+    def test_the_client_reads_the_approved_script_on_the_post_as_they_were_sent_it(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        parts = [
+            dict(part, voice=LONG_VOICE, screen="Mantenimiento de planta", visual="Plano general")
+            for part in script["parts"]
+        ]
+        boxes = {**script["boxes"], "production": {"text": "Nota interna del equipo", "client_visible": False}}
+        script = save(
+            cm,
+            workspace,
+            kfc.project,
+            batch,
+            {**script, "title": "Mantenimiento de planta", "parts": parts, "boxes": boxes},
+        )
+        issue = publish_to_client(kfc.project, script["id"])
+        post = portal_url(kfc.project).replace("/scripts/", f"/posts/{issue.id}/")
+
+        # never sent: the client has no script on the post
+        assert cliente.get(post).data["script"] is None
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+        # sent, not decided yet: still nothing
+        assert cliente.get(post).data["script"] is None
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        cliente.put(f"{base}{script['id']}/verdict/", {"decision": "approved"}, format="json")
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+        # the team edits after the client approved: unsent text never reaches them
+        save(
+            cm,
+            workspace,
+            kfc.project,
+            batch,
+            {**script, "title": "Borrador del equipo", "objective": "Texto sin enviar"},
+        )
+
+        shown = cliente.get(post).data["script"]
+
+        assert shown["version"] == 1 and shown["title"] == "Mantenimiento de planta"
+        assert [part["voice"] for part in shown["parts"]] == [LONG_VOICE] * 3
+        assert [part["label"] for part in shown["parts"]] == ["Hook", "Cuerpo", "Cierre"]
+        assert "Texto sin enviar" not in str(shown) and "Borrador del equipo" not in str(shown)
+        assert "Nota interna" not in str(shown)
+
+    @pytest.mark.django_db
+    def test_a_post_without_a_script_has_none_in_the_portal(self, workspace, kfc, cliente):
+        from plane.tests.contract.app.test_zil_client_portal import item
+
+        issue = item(kfc.project, "Carrusel de invierno")
+
+        response = cliente.get(f"/api/public/portal/{kfc.project.id}/posts/{issue.id}/")
+
+        assert response.status_code == status.HTTP_200_OK and response.data["script"] is None
+
+    @pytest.mark.django_db
+    def test_the_work_item_page_reads_its_script_and_a_post_without_one_gets_null(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Mantenimiento de planta"))
+        url = team_url(workspace, kfc.project, f"by-issue/{script['issue_id']}/")
+
+        found = cm.get(url)
+        none = cm.get(team_url(workspace, kfc.project, f"by-issue/{kfc.project.id}/"))
+
+        assert found.status_code == status.HTTP_200_OK
+        assert found.data["script"]["id"] == script["id"] and found.data["script"]["title"] == "Mantenimiento de planta"
+        assert found.data["script"]["status"] == "draft" and found.data["script"]["version"] == 1
+        assert none.status_code == status.HTTP_200_OK and none.data == {"script": None}
+
+    @pytest.mark.django_db
+    def test_the_client_and_a_guest_cannot_read_the_team_script_of_a_post(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        issue_id = batch["scripts"][0]["issue_id"]
+
+        assert cliente.get(team_url(workspace, kfc.project, f"by-issue/{issue_id}/")).status_code == 403

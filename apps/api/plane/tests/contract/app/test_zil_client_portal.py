@@ -1607,6 +1607,30 @@ class TestChangeRounds:
         assert add_business_days(datetime(2026, 11, 27, 23, 0, tzinfo=ZoneInfo("UTC")), 1, tz).day == 30
 
     @pytest.mark.django_db
+    def test_publishing_assigns_the_publisher_to_posts_nobody_has(self, kfc, create_user, emails):
+        from plane.db.models import IssueAssignee
+
+        project = kfc.project
+        ProjectMember.objects.update_or_create(
+            project=project, member=create_user, defaults={"workspace_id": project.workspace_id, "role": 15}
+        )
+        free = item(project, "Reel de lanzamiento de invierno", published=False)
+        taken = item(project, "Carrusel con responsable", published=False)
+        owner = User.objects.create(email="duena@zil.test", username="duena@zil.test")
+        IssueAssignee.objects.create(issue=taken, assignee=owner, project=project, workspace_id=project.workspace_id)
+        url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/publish/"
+
+        with mock.patch("plane.bgtasks.issue_activities_task.issue_activity.delay") as activity:
+            response = as_user(create_user).post(url, {"issue_ids": [str(free.id), str(taken.id)]}, format="json")
+
+        assert response.json() == {"published": 2}
+        assert list(IssueAssignee.objects.filter(issue=free).values_list("assignee", flat=True)) == [create_user.id]
+        assert list(IssueAssignee.objects.filter(issue=taken).values_list("assignee", flat=True)) == [owner.id]
+        activity.assert_called_once()
+        assert activity.call_args.kwargs["issue_id"] == str(free.id)
+        assert str(create_user.id) in activity.call_args.kwargs["requested_data"]
+
+    @pytest.mark.django_db
     def test_the_team_publishes_chosen_posts_and_the_client_hears_once(self, kfc, cliente, create_user, emails):
         project = kfc.project
         ProjectMember.objects.update_or_create(
@@ -1615,6 +1639,9 @@ class TestChangeRounds:
         reel = item(project, "Reel", published=False)
         carrusel = item(project, "Carrusel", published=False)
         later = item(project, "Próximo mes", published=False)
+        # no copy: an empty editor, and one with only an image
+        Issue.objects.filter(pk=carrusel.id).update(description_html='<p class="editor-paragraph-block"></p>')
+        Issue.objects.filter(pk=later.id).update(description_html='<image-component src="x"></image-component><p></p>')
         video(reel)
         url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/publish/"
         emails.reset_mock()
@@ -1625,6 +1652,7 @@ class TestChangeRounds:
         again = as_user(create_user).post(url, {"issue_ids": [str(reel.id)]}, format="json")
 
         assert (listed["Reel"]["has_media"], listed["Carrusel"]["has_media"]) == (True, False)
+        assert [listed[name]["has_copy"] for name in ("Reel", "Carrusel", "Próximo mes")] == [True, False, True]
         assert listed["Reel"]["published_at"] is None
         assert before.status_code == 404  # hidden until published
         assert published.json() == {"published": 2} and again.json() == {"published": 0}

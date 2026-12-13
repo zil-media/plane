@@ -69,6 +69,7 @@ from plane.utils.zil_client_portal import (
 
 from plane.utils.zil_portal_activity import MAX_DURATION, clean_ranges, record_post_view, record_visit, record_watch
 from plane.utils.zil_drive import check_link, drive_id, drive_ids_in, drive_media, open_stream, streamable
+from plane.utils.zil_scripts import approved_script_of
 
 from .base import BaseAPIView
 
@@ -340,6 +341,8 @@ class PortalPostEndpoint(PortalBaseEndpoint):
                 **_post(issue, labels, attachments, review_status(portal, review)),
                 **_approval(issue, review, request.user, is_client),
                 "description_html": issue.description_html or "<p></p>",
+                # the script the client approved for this post, as they read it (null when there is none)
+                "script": approved_script_of(issue),
                 "media": _post_media(project.id, issue, rows),
                 # a Drive file or folder is shown as the post's media, not as a link (it may not open for them)
                 "links": [{"title": row["title"], "url": row["url"]} for row in rows if not drive_id(row["url"])],
