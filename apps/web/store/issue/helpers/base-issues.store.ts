@@ -31,7 +31,7 @@ import { EIssueServiceType, EIssueLayoutTypes } from "@plane/types";
 import { convertToISODateString } from "@plane/utils";
 // plane web imports
 // services
-import { confirmSendToClient } from "@/helpers/zil-send-to-client";
+import { confirmSendToClient, isZilReviewState } from "@/helpers/zil-send-to-client";
 import { CycleService } from "@/services/cycle.service";
 import { IssueArchiveService, IssueService } from "@/services/issue";
 import { ModuleService } from "@/services/module.service";
@@ -531,8 +531,17 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     id?: string,
     shouldUpdateList = true
   ) {
+    // Zil: a post never lands in "Aprobación cliente" unsent. It's created in the project's first
+    // state and then moved, so the move asks and publishes like any other (see issueUpdate); if the
+    // person says no, it stays created in that first state.
+    const stateName = data.state_id ? this.rootIssueStore.rootStore.state.getStateById(data.state_id)?.name : undefined;
+    const intoReview = isZilReviewState(stateName);
     // perform an API call
-    const response = await this.issueService.createIssue(workspaceSlug, projectId, data);
+    const response = await this.issueService.createIssue(
+      workspaceSlug,
+      projectId,
+      intoReview ? omit(data, "state_id") : data
+    );
 
     // add Issue to Store
     this.addIssue(response, shouldUpdateList);
@@ -541,6 +550,15 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     // oxlint-disable-next-line no-unused-expressions
     shouldUpdateList && (await this.fetchParentStats(workspaceSlug, projectId));
 
+    if (intoReview && data.state_id) {
+      try {
+        await this.issueUpdate(workspaceSlug, projectId, response.id, { state_id: data.state_id });
+      } catch {
+        // the send failed and the dialog said so; the post exists in its first state, so creating
+        // it again would duplicate it
+      }
+      return this.rootIssueStore.issues.getIssueById(response.id) ?? response;
+    }
     return response;
   }
 

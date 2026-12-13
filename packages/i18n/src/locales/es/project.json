@@ -479,6 +479,7 @@
     "send_confirm": "Enviar al cliente",
     "send_sending": "Enviando…",
     "send_done": "Publicación enviada al cliente",
+    "send_failed": "No se pudo enviar al cliente: la publicación no cambió de estado.",
     "portal_change_rounds": "Rondas de cambios por publicación",
     "portal_change_days": "Días hábiles para pedir cambios",
     "portal_limits_hint": "Los días hábiles (lunes a viernes) corren desde que le publicás cada publicación. 0 = sin límite.",

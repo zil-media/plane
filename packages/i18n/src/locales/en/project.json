@@ -479,6 +479,7 @@
     "send_confirm": "Send to client",
     "send_sending": "Sending\u2026",
     "send_done": "Post sent to the client",
+    "send_failed": "Couldn't send it to the client: the post kept its state.",
     "portal_change_rounds": "Rounds of changes per post",
     "portal_change_days": "Business days to ask for changes",
     "portal_limits_hint": "Business days (Monday to Friday) count from when you publish each post to the client. 0 = no limit.",

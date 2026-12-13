@@ -13,6 +13,10 @@ const zilBrandService = new ZilBrandService();
 /** The brand state that means "waiting for the client" (the same name the API uses). */
 const ZIL_REVIEW_STATE = "aprobación cliente";
 
+/** True for the brand state that means "waiting for the client". */
+export const isZilReviewState = (stateName: string | undefined) =>
+  (stateName ?? "").trim().toLowerCase() === ZIL_REVIEW_STATE;
+
 export type TZilSendPrompt = { issueId: string; preview: TZilSendPreview };
 
 /** Asks the person; on yes runs `send` (the dialog stays open meanwhile) and gives its result, null on no. */
@@ -47,7 +51,7 @@ export async function confirmSendToClient(
   issueId: string,
   stateName: string | undefined
 ): Promise<TZilSendOutcome> {
-  if ((stateName ?? "").trim().toLowerCase() !== ZIL_REVIEW_STATE || !confirmSend) return { action: "proceed" };
+  if (!isZilReviewState(stateName) || !confirmSend) return { action: "proceed" };
   const preview = await zilBrandService.getSendPreview(workspaceSlug, projectId, issueId);
   if (!preview?.required) return { action: "proceed" };
   const sent = await confirmSend({ issueId, preview }, () =>

@@ -63,6 +63,7 @@ export function ZilSendToClientDialog() {
       setToast({ type: "success", title: t("zil_brand.send_done") });
       pending.resolve(result);
     } catch (error) {
+      setToast({ type: "error", title: t("zil_brand.send_failed") });
       pending.reject(error);
     } finally {
       setSubmitting(false);
