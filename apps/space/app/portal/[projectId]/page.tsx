@@ -4,9 +4,9 @@
  * See the LICENSE file for details.
  */
 
-import { useState } from "react";
-import { startOfMonth } from "date-fns";
-import { orderBy } from "lodash-es";
+import { useEffect, useRef, useState } from "react";
+import { format, parseISO, startOfMonth } from "date-fns";
+import { min, orderBy } from "lodash-es";
 import { observer } from "mobx-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
@@ -52,6 +52,19 @@ const PortalBrandPage = observer(function PortalBrandPage() {
     portalService.brand(projectId)
   );
   const { data: brands } = useSWR(ready ? "PORTAL_BRANDS" : null, () => portalService.brands());
+
+  // the team sees when its clients were last in here ("Último ingreso"): on load, and when they come
+  // back to a tab they left open (the API ignores the team previewing, and a visit lasts a while)
+  const isClient = !!brand && !brand.preview;
+  useEffect(() => {
+    if (!isClient) return;
+    const report = () => {
+      if (document.visibilityState === "visible") void portalService.recordVisit(projectId).catch(() => undefined);
+    };
+    report();
+    document.addEventListener("visibilitychange", report);
+    return () => document.removeEventListener("visibilitychange", report);
+  }, [isClient, projectId]);
   const {
     data: posts,
     isLoading,
@@ -59,6 +72,19 @@ const PortalBrandPage = observer(function PortalBrandPage() {
   } = useSWR(brand ? `PORTAL_POSTS_${projectId}_${range.start}` : null, () => portalService.posts(projectId, range), {
     keepPreviousData: true,
   });
+
+  // the calendar opens on the current month; if that one is empty but posts wait for review, it opens
+  // on the month of the earliest of them instead. Only on the first response: after that the client
+  // moves between months on their own.
+  const openedOnFirstResponse = useRef(false);
+  useEffect(() => {
+    if (!posts || openedOnFirstResponse.current) return;
+    openedOnFirstResponse.current = true;
+    const monthKey = format(month, "yyyy-MM");
+    if (posts.posts.some((post) => post.publish_date?.startsWith(monthKey))) return;
+    const earliest = min(posts.to_review.map((post) => post.publish_date).filter((date): date is string => !!date));
+    if (earliest) setMonth(startOfMonth(parseISO(earliest)));
+  }, [posts, month]);
 
   // the batches of scripts waiting for the client (reviewed one at a time, from a card each)
   const { data: scriptBatches } = useSWR(brand ? `PORTAL_SCRIPT_BATCHES_${projectId}` : null, () =>

@@ -113,4 +113,7 @@ from .zil_brand import (
     ZilScriptBatch,
     ZilScriptVerdict,
     ZilScriptVersion,
+    ZilPortalVisit,
+    ZilPostView,
+    ZilVideoWatch,
 )

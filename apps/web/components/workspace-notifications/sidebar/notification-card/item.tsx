@@ -12,6 +12,7 @@ import { Avatar } from "@makeplane/propel/components/avatar";
 import { Row } from "@plane/blocks/layout";
 import { cn, calculateTimeAgo, renderFormattedDate, renderFormattedTime, getFileURL } from "@plane/utils";
 // hooks
+import { useAppRouter } from "@/hooks/use-app-router";
 import { useWorkspaceNotifications } from "@/hooks/store/notifications";
 import { useNotification } from "@/hooks/store/notifications/use-notification";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
@@ -28,6 +29,7 @@ type TNotificationItem = {
 export const NotificationItem = observer(function NotificationItem(props: TNotificationItem) {
   const { workspaceSlug, notificationId } = props;
   // hooks
+  const router = useAppRouter();
   const { currentSelectedNotificationId, setCurrentSelectedNotificationId } = useWorkspaceNotifications();
   const { asJson: notification, markNotificationAsRead } = useNotification(notificationId);
   const { getIsIssuePeeked, setPeekIssue } = useIssueDetail();
@@ -57,6 +59,13 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
         } catch (error) {
           console.error(error);
         }
+      }
+
+      // a client's review of scripts: there is nothing to do on the post, the work is in the scripts tab
+      const scriptsPath = notification.data?.zil_scripts?.path;
+      if (scriptsPath) {
+        router.push(scriptsPath);
+        return;
       }
 
       if (notification?.is_inbox_issue === false) {

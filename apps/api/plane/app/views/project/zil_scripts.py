@@ -14,7 +14,9 @@ from plane.utils.zil_scripts import (
     ScriptError,
     add_script,
     create_batch,
+    delete_script,
     history,
+    rename_batch,
     restore_version,
     send_scripts,
     team_batch,
@@ -68,6 +70,38 @@ class ZilScriptBatchesEndpoint(BaseAPIView):
         return Response(team_batch(batch), status=status.HTTP_201_CREATED)
 
 
+class ZilScriptBatchDetailEndpoint(BaseAPIView):
+    """PATCH {title} → rename the tab."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def patch(self, request, slug, project_id, batch_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        batch = _batch(project_id, batch_id)
+        if batch is None:
+            return Response({"error": "Batch not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            rename_batch(batch, request.data.get("title"), request.user)
+        except ScriptError as exc:
+            return _bad(exc)
+        return Response(team_batch(batch))
+
+
+class ZilScriptByIssueEndpoint(BaseAPIView):
+    """GET → {"script": the post's script as the team has it, or null}: the work item page reads it there."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, issue_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        script = (
+            ZilScript.objects.filter(project_id=project_id, issue_id=issue_id, issue__deleted_at__isnull=True)
+            .select_related("issue", "project__workspace")
+            .first()
+        )
+        return Response({"script": team_script(script) if script is not None else None})
+
+
 class ZilScriptBatchScriptsEndpoint(BaseAPIView):
     """POST → one more script at the end of the batch."""
 
@@ -84,7 +118,7 @@ class ZilScriptBatchScriptsEndpoint(BaseAPIView):
 
 class ZilScriptDetailEndpoint(BaseAPIView):
     """PUT → save the script (and its post's name, date and network/format labels).
-    DELETE → remove the script and its post."""
+    DELETE → remove a script never sent to the client, and its post."""
 
     def _script(self, project_id, batch_id, script_id):
         return (
@@ -122,9 +156,10 @@ class ZilScriptDetailEndpoint(BaseAPIView):
         script = self._script(project_id, batch_id, script_id)
         if script is None:
             return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
-        # the post goes to Ops' trash like any deleted work item; the script goes with it
-        script.issue.delete()
-        script.delete()
+        try:
+            delete_script(script)
+        except ScriptError as exc:
+            return _bad(exc)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

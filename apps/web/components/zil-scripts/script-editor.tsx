@@ -5,13 +5,14 @@
  */
 
 import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, CircleHelp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { TextArea } from "@makeplane/propel/components/text-area";
 import { DateSelect } from "@plane/blocks/property-select";
+import { VideoReferences } from "@plane/blocks/video-references";
 import { cn, getDate, renderFormattedPayloadDate } from "@plane/utils";
-// components
 // services
 import type { TZilScript, TZilScriptBox, TZilScriptDetails, TZilScriptPart } from "@/services/zil-scripts.service";
 
@@ -22,10 +23,13 @@ const NETWORKS = ["Instagram", "TikTok", "Facebook", "LinkedIn", "YouTube"];
 const FIELD =
   "w-full rounded-md border-[0.5px] border-subtle-1 bg-layer-2 px-2 py-1 text-13 text-primary outline-none placeholder:text-placeholder focus:border-accent-strong";
 
-/** What a script still needs before it can go to the client. */
-export function missingOf(script: TZilScript): ("title" | "hook" | "voice")[] {
-  const missing: ("title" | "hook" | "voice")[] = [];
-  if (!script.title.trim()) missing.push("title");
+/** What a script still needs before it can go to the client (the API checks the same). */
+export function missingOf(script: TZilScript): ("title" | "publish_date" | "hook" | "voice")[] {
+  const missing: ("title" | "publish_date" | "hook" | "voice")[] = [];
+  // the suggested title counts, as in the API
+  if (!script.title.trim() && !script.auto_title) missing.push("title");
+  // a post without a date never shows on the calendar
+  if (!script.publish_date) missing.push("publish_date");
   if (!script.parts[0]?.voice.trim()) missing.push("hook");
   else if (script.parts.some((part) => !part.voice.trim() && !part.screen.trim() && !part.visual.trim()))
     missing.push("voice");
@@ -86,6 +90,7 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
       <div className="flex items-center gap-2">
         <input
           value={part.label}
+          data-focus-id={part.id}
           onChange={(event) => set("label")(event.target.value)}
           aria-label={t("zil_scripts.part_label")}
           className="w-40 rounded-sm bg-transparent px-1 py-0.5 text-12 font-medium text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
@@ -172,10 +177,13 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
 function BoxEditor({
   kind,
   box,
+  reactions,
   onChange,
 }: {
   kind: TZilScriptBox;
   box: { text: string; client_visible: boolean };
+  /** what the client thought of each reference video */
+  reactions?: Record<string, "fire" | "like" | "doubt" | "dislike">;
   onChange: (box: { text: string; client_visible: boolean }) => void;
 }) {
   const { t } = useTranslation();
@@ -211,6 +219,7 @@ function BoxEditor({
           rows={2}
         />
       </div>
+      {kind === "references" && <VideoReferences lines={box.text.split("\n")} reactions={reactions} compact />}
     </div>
   );
 }
@@ -236,14 +245,29 @@ export function ZilScriptEditor({ script, onChange }: Props) {
     parts.splice(index + step, 0, moved);
     onChange({ ...script, parts });
   };
-  const addPart = () =>
-    onChange({
-      ...script,
-      parts: [...script.parts, { id: crypto.randomUUID(), label: "", time: "", voice: "", screen: "", visual: "" }],
-    });
+  // what was just added: its field takes the focus once it is on screen, so typing goes there
+  const root = useRef<HTMLElement>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusId) return;
+    const field = root.current?.querySelector<HTMLElement>(`[data-focus-id="${focusId}"]`);
+    if (!field) return;
+    field.focus();
+    setFocusId(null);
+  }, [focusId, script.parts.length, script.questions.length]);
+  const addPart = () => {
+    const id = crypto.randomUUID();
+    onChange({ ...script, parts: [...script.parts, { id, label: "", time: "", voice: "", screen: "", visual: "" }] });
+    setFocusId(id);
+  };
+  const addQuestion = () => {
+    const id = crypto.randomUUID();
+    onChange({ ...script, questions: [...script.questions, { id, text: "" }] });
+    setFocusId(id);
+  };
 
   return (
-    <article className="mx-auto w-full max-w-3xl space-y-8 px-8 py-8">
+    <article ref={root} className="mx-auto w-full max-w-3xl space-y-8 px-8 py-8">
       {/* number and title */}
       <header className="flex items-start gap-3">
         <input
@@ -256,7 +280,7 @@ export function ZilScriptEditor({ script, onChange }: Props) {
           <TextArea
             value={script.title}
             onChange={(event) => onChange({ ...script, title: event.target.value })}
-            placeholder={t("zil_scripts.title_placeholder")}
+            placeholder={script.auto_title || t("zil_scripts.title_placeholder")}
             aria-label={t("zil_scripts.title_placeholder")}
             size="2xl"
             surface="inline"
@@ -265,70 +289,6 @@ export function ZilScriptEditor({ script, onChange }: Props) {
           />
         </div>
       </header>
-
-      {/* details */}
-      <Section title={t("zil_scripts.details")}>
-        <div className="grid grid-cols-[7rem_1fr] items-center gap-x-4 gap-y-2.5">
-          <span className="text-13 text-tertiary">{t("zil_scripts.format")}</span>
-          <Pills options={FORMATS} value={script.details.format} onChange={setDetails("format")} />
-          <span className="text-13 text-tertiary">{t("zil_scripts.network")}</span>
-          <Pills options={NETWORKS} value={script.details.network} onChange={setDetails("network")} />
-          <span className="text-13 text-tertiary">{t("zil_scripts.kind")}</span>
-          <Pills
-            options={[t("zil_scripts.paid"), t("zil_scripts.organic")]}
-            value={
-              script.details.kind === "paid"
-                ? t("zil_scripts.paid")
-                : script.details.kind === "organic"
-                  ? t("zil_scripts.organic")
-                  : ""
-            }
-            onChange={(value) =>
-              setDetails("kind")(
-                value === t("zil_scripts.paid") ? "paid" : value === t("zil_scripts.organic") ? "organic" : ""
-              )
-            }
-          />
-          <span className="text-13 text-tertiary">{t("zil_scripts.duration")}</span>
-          <input
-            value={script.details.duration}
-            onChange={(event) => setDetails("duration")(event.target.value)}
-            placeholder={t("zil_scripts.duration_placeholder")}
-            className={cn(FIELD, "w-28")}
-          />
-          <span className="text-13 text-tertiary">{t("zil_scripts.speaker")}</span>
-          <input
-            value={script.details.speaker}
-            onChange={(event) => setDetails("speaker")(event.target.value)}
-            placeholder={t("zil_scripts.speaker_placeholder")}
-            className={cn(FIELD, "w-60")}
-          />
-          <span className="text-13 text-tertiary">{t("zil_scripts.publish_date")}</span>
-          <div className="w-fit">
-            <DateSelect
-              value={getDate(script.publish_date) ?? null}
-              onChange={(date) =>
-                onChange({ ...script, publish_date: date ? (renderFormattedPayloadDate(date) ?? null) : null })
-              }
-              variant="pill-md"
-              clearable
-              placeholder={t("zil_scripts.publish_date")}
-            />
-          </div>
-          <span className="self-start pt-1.5 text-13 text-tertiary">{t("zil_scripts.objective")}</span>
-          <div className="flex w-full">
-            <TextArea
-              value={script.objective}
-              onChange={(event) => onChange({ ...script, objective: event.target.value })}
-              placeholder={t("zil_scripts.objective_placeholder")}
-              size="md"
-              surface="field"
-              autoResize
-              rows={1}
-            />
-          </div>
-        </div>
-      </Section>
 
       {/* the script */}
       <Section title={t("zil_scripts.script")}>
@@ -364,6 +324,7 @@ export function ZilScriptEditor({ script, onChange }: Props) {
                 <CircleHelp className="size-4 flex-shrink-0 text-warning-primary" aria-hidden="true" />
                 <input
                   value={question.text}
+                  data-focus-id={question.id}
                   onChange={(event) =>
                     onChange({
                       ...script,
@@ -391,9 +352,7 @@ export function ZilScriptEditor({ script, onChange }: Props) {
         )}
         <button
           type="button"
-          onClick={() =>
-            onChange({ ...script, questions: [...script.questions, { id: crypto.randomUUID(), text: "" }] })
-          }
+          onClick={addQuestion}
           className="flex items-center gap-1 rounded-sm px-1.5 py-1 text-13 text-secondary hover:bg-layer-1"
         >
           <Plus className="size-3.5" />
@@ -408,9 +367,76 @@ export function ZilScriptEditor({ script, onChange }: Props) {
             key={kind}
             kind={kind}
             box={script.boxes[kind]}
+            reactions={script.reference_reactions}
             onChange={(box) => onChange({ ...script, boxes: { ...script.boxes, [kind]: box } })}
           />
         ))}
+      </div>
+
+      {/* the sheet, last: once the script is written, Claude fills what was left empty */}
+      <div className="border-t border-subtle pt-6">
+        <Section title={t("zil_scripts.details")}>
+          <div className="grid grid-cols-[7rem_1fr] items-center gap-x-4 gap-y-2.5">
+            <span className="text-13 text-tertiary">{t("zil_scripts.format")}</span>
+            <Pills options={FORMATS} value={script.details.format} onChange={setDetails("format")} />
+            <span className="text-13 text-tertiary">{t("zil_scripts.network")}</span>
+            <Pills options={NETWORKS} value={script.details.network} onChange={setDetails("network")} />
+            <span className="text-13 text-tertiary">{t("zil_scripts.kind")}</span>
+            <Pills
+              options={[t("zil_scripts.paid"), t("zil_scripts.organic")]}
+              value={
+                script.details.kind === "paid"
+                  ? t("zil_scripts.paid")
+                  : script.details.kind === "organic"
+                    ? t("zil_scripts.organic")
+                    : ""
+              }
+              onChange={(value) =>
+                setDetails("kind")(
+                  value === t("zil_scripts.paid") ? "paid" : value === t("zil_scripts.organic") ? "organic" : ""
+                )
+              }
+            />
+            <span className="text-13 text-tertiary">{t("zil_scripts.duration")}</span>
+            <input
+              value={script.details.duration}
+              onChange={(event) => setDetails("duration")(event.target.value)}
+              placeholder={t("zil_scripts.duration_placeholder")}
+              className={cn(FIELD, "w-28")}
+            />
+            <span className="text-13 text-tertiary">{t("zil_scripts.speaker")}</span>
+            <input
+              value={script.details.speaker}
+              onChange={(event) => setDetails("speaker")(event.target.value)}
+              placeholder={t("zil_scripts.speaker_placeholder")}
+              className={cn(FIELD, "w-60")}
+            />
+            <span className="text-13 text-tertiary">{t("zil_scripts.publish_date")}</span>
+            <div className="w-fit">
+              <DateSelect
+                value={getDate(script.publish_date) ?? null}
+                onChange={(date) =>
+                  onChange({ ...script, publish_date: date ? (renderFormattedPayloadDate(date) ?? null) : null })
+                }
+                variant="pill-md"
+                clearable
+                placeholder={t("zil_scripts.publish_date")}
+              />
+            </div>
+            <span className="self-start pt-1.5 text-13 text-tertiary">{t("zil_scripts.objective")}</span>
+            <div className="flex w-full">
+              <TextArea
+                value={script.objective}
+                onChange={(event) => onChange({ ...script, objective: event.target.value })}
+                placeholder={t("zil_scripts.objective_placeholder")}
+                size="md"
+                surface="field"
+                autoResize
+                rows={1}
+              />
+            </div>
+          </div>
+        </Section>
       </div>
     </article>
   );

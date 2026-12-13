@@ -32,11 +32,12 @@ import { useProject } from "@/hooks/store/use-project";
 // local imports
 import { IssueCycleSelect } from "./cycle-select";
 import { DateAlert } from "./date-alert";
-import { IssueDueTimeInput } from "./due-time-input";
+import { IssueDueTimeInput, useIssueDueTimeEnabled } from "./due-time-input";
 import { IssueLabel } from "./label";
 import { IssueModuleSelect } from "./module-select";
 import type { TIssueOperations } from "./root";
 import { IssueDetailSidebarGroup } from "./sidebar-group";
+import { IssueZilClientActivity } from "./zil-client-activity";
 import { IssueZilErpProperties } from "./zil-erp-properties";
 import { IssueZilShootProperties } from "./zil-shoot-properties";
 
@@ -69,6 +70,7 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
     issue: { getIssueById },
   } = useIssueDetail();
   const { getUserDetails } = useMember();
+  const isDueTimeEnabled = useIssueDueTimeEnabled();
   // derived values
   const issue = getIssueById(issueId);
   if (!issue) return null;
@@ -133,8 +135,8 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
             <IssueLabel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={disabled} />
           </SidebarPropertyListItem>
 
-          {issue.target_date && (
-            <SidebarPropertyListItem icon={DueDateOutline} label={t("issue.add.due_time")}>
+          {issue.target_date && isDueTimeEnabled && (
+            <SidebarPropertyListItem icon={DueDateOutline} label={t("issue.due_time_label")}>
               <div className="flex w-full items-center gap-2">
                 <IssueDueTimeInput
                   targetDate={issue.target_date}
@@ -148,6 +150,8 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
           )}
 
           <IssueZilErpProperties workspaceSlug={workspaceSlug} issueId={issueId} disabled={disabled} />
+
+          <IssueZilClientActivity workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
           {projectId && areEstimateEnabledByProjectId(projectId) && (
             <SidebarPropertyListItem icon={EstimateOutline} label={t("common.estimate")}>

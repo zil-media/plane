@@ -76,10 +76,18 @@ export type TZilPortalPost = {
   review?: TZilPortalReview | null;
 };
 
+/** The approved script shown under a post's copy: only what the client already read. */
+export type TZilPortalPostScript = Pick<
+  TZilPortalScript,
+  "id" | "code" | "title" | "details" | "objective" | "parts" | "sections" | "version"
+>;
+
 export type TZilPortalPostDetail = TZilPortalPost & {
   description_html: string;
   media: TZilPortalMedia[];
   links: { title: string; url: string }[];
+  /** the script the client approved for this post, as they read it (never the team's unsent edits); null when none */
+  script?: TZilPortalPostScript | null;
   /** it waits for this client's OK: "Aprobar" moves it on to Programado */
   can_approve?: boolean;
   /** this client just approved it and can still take it back */
@@ -134,6 +142,8 @@ export type TZilPortalClientAccess = {
   has_account: boolean;
   invited_at: string | null;
   last_login: string | null;
+  /** the last time they were in the portal (a session lasts weeks, so not their last login) */
+  last_visit: string | null;
 };
 
 export type TZilPortalSettings = {
@@ -147,9 +157,51 @@ export type TZilPortalSettings = {
   clients: TZilPortalClientAccess[];
 };
 
+/** A client invited to a brand's portal in Zil Workspace (the source of truth), as Ops relays it. */
+export type TZilClientAccessInvite = {
+  id: string;
+  email: string;
+  name: string | null;
+  invitedAt: string | null;
+  opsStatus: string | null;
+  opsInvitedAt: string | null;
+  opsLastLogin: string | null;
+};
+
+/** A contact of the brand's client in Zil Workspace, who can be invited to the portal. */
+export type TZilClientAccessContact = {
+  email: string;
+  name: string | null;
+  roles: ("primary" | "operational" | "billing")[];
+};
+
+/** `can_manage` is false when Zil says this person can't manage the brand's client access. */
+export type TZilClientAccess = {
+  can_manage: boolean;
+  invites: TZilClientAccessInvite[];
+  contacts: TZilClientAccessContact[];
+};
+
 /** The work items of a brand whose Drive video its clients can't open (Ops' calendar marks them). */
 export type TZilVideoAlerts = {
   issues: Record<string, { link_id: string; title: string; url: string }[]>;
+};
+
+/** What the brand's clients did on a post published to them, for its work item in Ops. */
+export type TZilPostClientActivity = {
+  published_at: string;
+  clients: {
+    email: string;
+    name: string;
+    first_seen_at: string | null;
+    last_seen_at: string | null;
+    /** times they opened it (openings a few minutes apart count once) */
+    views: number;
+    /** seconds of each video they played, each second once, out of its length */
+    videos: { media: string; name: string; watched: number; duration: number; last_watched_at: string }[];
+  }[];
+  approved_at: string | null;
+  approved_by: string | null;
 };
 
 /** A post the team can publish to the brand's clients (Ops' "Publicar al cliente"). */
@@ -163,9 +215,28 @@ export type TZilPublishablePost = {
   state_color: string | null;
   /** has a video or an image (uploaded or a Drive link) */
   has_media: boolean;
+  /** the description (the copy the client reads) says something */
+  has_copy: boolean;
   /** when it went out to the client; null: not yet */
   published_at: string | null;
 };
+
+/** Whether moving a post into "Aprobación cliente" needs the "¿Enviar al cliente?" dialog, and what it says. */
+export type TZilSendPreview = {
+  /** the portal is on and the post is not published yet */
+  required: boolean;
+  published: boolean;
+  portal_enabled: boolean;
+  /** emails that will hear of it */
+  clients: string[];
+  /** what the post lacks (warnings, they never block) */
+  gaps: ("media" | "copy" | "time")[];
+  change_rounds: number;
+  change_days: number;
+};
+
+/** What the server did when the post was sent to the client. */
+export type TZilSendResult = { published: boolean; state_id: string; label_ids: string[]; assignee_ids: string[] };
 
 /** One timed part of a script (Gancho, Desarrollo, Cierre…, named as the team wrote it): what is
  * said, what reads on screen and what is shown. Any of the three can be missing. */
@@ -184,6 +255,8 @@ export type TZilPortalScriptSection = {
   id: string;
   kind: "copy" | "references" | "production";
   html: string;
+  /** references only: one entry per line (video links are played in place) */
+  lines?: string[];
 };
 
 /** A script as the client reviews it. */
@@ -230,10 +303,15 @@ export type TZilPortalScriptComment = {
 };
 
 /** What the client decided on a script, not sent yet. */
+/** What the client thinks of a reference video. */
+export type TZilVideoReaction = "fire" | "like" | "doubt" | "dislike";
+
 export type TZilPortalScriptVerdict = {
   decision: TZilPortalScriptDecision | null;
   comments: TZilPortalScriptComment[];
   answers: Record<string, string>;
+  /** {reference link: reaction}, on the references of the copy they were sent */
+  reactions: Record<string, TZilVideoReaction>;
   reason: string;
 };
 

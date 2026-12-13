@@ -39,6 +39,7 @@ dependencies = [
     "channels==4.3.2",
     # ai
     "openai==1.63.2",
+    "anthropic==2.20.0",
     # slack
     "slack-sdk==3.27.1",
     # apm

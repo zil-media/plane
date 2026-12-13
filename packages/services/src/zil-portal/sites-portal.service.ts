@@ -96,6 +96,25 @@ export class SitesPortalService extends APIService {
     return this.read(this.delete(`/api/public/portal/${projectId}/posts/${postId}/approve/`));
   }
 
+  /** The client is in the portal (the API ignores the team previewing it). */
+  async recordVisit(projectId: string): Promise<void> {
+    return this.read(this.post(`/api/public/portal/${projectId}/visit/`));
+  }
+
+  /** The client opened a post. */
+  async recordPostView(projectId: string, postId: string): Promise<void> {
+    return this.read(this.post(`/api/public/portal/${projectId}/posts/${postId}/view/`));
+  }
+
+  /** Seconds of one of the post's videos the client just played, as [[start, end]]. */
+  async recordVideoWatch(
+    projectId: string,
+    postId: string,
+    data: { media: string; name: string; duration: number; ranges: [number, number][] }
+  ): Promise<void> {
+    return this.read(this.post(`/api/public/portal/${projectId}/posts/${postId}/watch/`, data));
+  }
+
   async deleteDraft(projectId: string, postId: string, draftId: string): Promise<void> {
     return this.read(this.delete(`/api/public/portal/${projectId}/posts/${postId}/drafts/${draftId}/`));
   }

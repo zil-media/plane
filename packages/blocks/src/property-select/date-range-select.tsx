@@ -6,6 +6,8 @@
 
 import { useState } from "react";
 import { format } from "date-fns";
+import { useDateLocale } from "@plane/i18n";
+import { formatLocalizedDate, isDayFirstLocale } from "@plane/utils";
 import { Calendar } from "@makeplane/propel/components/calendar";
 import type { DateSelectCommonProps } from "./date-select-shell";
 import { DateSelectShell } from "./date-select-shell";
@@ -68,6 +70,12 @@ const MERGE_TOKENS: Record<string, { sameYear: MergeTokenPair; sameMonth: MergeT
   "yyyy/MM/dd": { sameYear: { from: "yyyy/MM/dd", to: "MM/dd" }, sameMonth: { from: "yyyy/MM/dd", to: "dd" } },
 };
 
+/** `MMM dd, yyyy` for languages that write the day first: "24 ene - 02 feb 2025", "10 - 24 jun 2025". */
+const DAY_FIRST_MERGE_TOKENS = {
+  sameYear: { from: "dd MMM", to: "dd MMM yyyy" },
+  sameMonth: { from: "dd", to: "dd MMM yyyy" },
+};
+
 /**
  * The merged label: drop from one end whatever the other repeats. Two days in one month give
  * "Jun 10 - 24, 2025"; two months in one year give "Jan 24 - Feb 02, 2025"; anything wider — or any
@@ -77,7 +85,10 @@ function mergeRangeLabel(range: DateRangeValue, from: string, to: string, format
   const joined = from && to ? `${from} - ${to}` : from || to;
   if (!range.from || !range.to || !from || !to) return joined;
   if (range.from.getFullYear() !== range.to.getFullYear()) return joined;
-  const tokens = MERGE_TOKENS[formatToken];
+  const tokens =
+    isDayFirstLocale() && formatToken === DEFAULT_DATE_FORMAT_TOKEN
+      ? DAY_FIRST_MERGE_TOKENS
+      : MERGE_TOKENS[formatToken];
   if (!tokens) return joined;
   const pair = range.from.getMonth() === range.to.getMonth() ? tokens.sameMonth : tokens.sameYear;
   return `${format(range.from, pair.from)} - ${format(range.to, pair.to)}`;
@@ -102,6 +113,8 @@ export function DateRangeSelect(props: DateRangeSelectProps) {
     clearable = false,
     onClose,
   } = props;
+  // locale of the calendar, from the user's language
+  const locale = useDateLocale();
   // states
   const [isOpen, setIsOpen] = useState(props.defaultOpen ?? false);
   // react-day-picker answers the FIRST click of a range with `{ from: day, to: day }`, which is
@@ -110,8 +123,8 @@ export function DateRangeSelect(props: DateRangeSelectProps) {
   // sees a range it did not ask for.
   const [draft, setDraft] = useState<DateRangeValue | null>(null);
   // derived values
-  const from = value.from ? format(value.from, formatToken) : "";
-  const to = value.to ? format(value.to, formatToken) : "";
+  const from = value.from ? formatLocalizedDate(value.from, formatToken) : "";
+  const to = value.to ? formatLocalizedDate(value.to, formatToken) : "";
   const joined = from && to ? `${from} - ${to}` : from || to;
   const formatted = props.formatLabel
     ? props.formatLabel(value, { from, to })
@@ -149,6 +162,7 @@ export function DateRangeSelect(props: DateRangeSelectProps) {
         defaultMonth={value.from ?? defaultMonth}
         disabled={disabledMatchers}
         weekStartsOn={weekStartsOn}
+        locale={locale}
         onSelect={(range) => {
           const next = { from: range?.from ?? null, to: range?.to ?? null };
           // Deselecting the open end restarts the range without emitting.

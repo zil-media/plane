@@ -28,6 +28,12 @@ def _isolated_cache():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _no_anthropic_key(monkeypatch):
+    """Tests never call Claude for real (a dev's shell may carry a key): they fake the client."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
 @pytest.fixture
 def api_client():
     """Return an unauthenticated API client"""

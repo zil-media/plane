@@ -6,6 +6,7 @@
 
 // plane types
 import { useTranslation } from "@plane/i18n";
+import { formatLocalizedDate } from "@plane/utils";
 // hooks
 import type { IUser } from "@plane/types";
 import { useCurrentTime } from "@/hooks/use-current-time";
@@ -27,14 +28,8 @@ export function UserGreetingsView(props: IUserGreetingsView) {
     hour: "numeric",
   }).format(currentTime);
 
-  const date = new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-  }).format(currentTime);
-
-  const weekDay = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-  }).format(currentTime);
+  // weekday and date in the user's language (the date-fns default locale is set by @plane/i18n)
+  const weekDayAndDate = formatLocalizedDate(currentTime, "EEEE, MMM d");
 
   const timeString = new Intl.DateTimeFormat("en-US", {
     timeZone: user?.user_timezone,
@@ -48,12 +43,12 @@ export function UserGreetingsView(props: IUserGreetingsView) {
   return (
     <div className="my-6 flex flex-col items-center">
       <h2 className="text-center text-h4-semibold">
-        {t("good")} {t(greeting)}, {user?.first_name} {user?.last_name}
+        {t("good", { greeting })} {t(greeting)}, {user?.first_name} {user?.last_name}
       </h2>
       <h5 className="flex items-center gap-2 font-medium text-placeholder">
         <div>{greeting === "morning" ? "🌤️" : greeting === "afternoon" ? "🌥️" : "🌙️"}</div>
         <div>
-          {weekDay}, {date} {timeString}
+          {weekDayAndDate} {timeString}
         </div>
       </h5>
     </div>

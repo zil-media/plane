@@ -4,23 +4,34 @@
  * See the LICENSE file for details.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
-import { Copy, ExternalLink, Mail, Send } from "lucide-react";
+import { Copy, ExternalLink, Mail, Send, UserMinus, UserPlus } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { Icon } from "@makeplane/propel/components/icon";
 import { Input, InputGroup } from "@makeplane/propel/components/input";
 import { Switch } from "@makeplane/propel/components/switch";
+import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
 import { setToast } from "@plane/blocks/toast";
 import type { TZilPortalClientAccess } from "@plane/types";
-import { copyTextToClipboard } from "@plane/utils";
+import { copyTextToClipboard, formatLocalizedDate } from "@plane/utils";
 // hooks
-import { useZilProjectPortal } from "@/hooks/use-zil-brands";
+import { useZilClientAccess, useZilProjectPortal } from "@/hooks/use-zil-brands";
+// services
+import { ZilBrandService } from "@/services/zil-brand.service";
 // local imports
+import { ZilClientInviteModal } from "./client-invite-modal";
 import { ZilPublishModal } from "./publish-modal";
+
+const zilBrandService = new ZilBrandService();
+
+/** Zil re-pushes the roster to Ops on its own, in seconds: the portal is read again a few times meanwhile. */
+const REFRESH_DELAYS_MS = [4000, 8000, 15000];
+
+const emailKey = (email: string) => email.trim().toLowerCase();
 
 type Props = {
   workspaceSlug: string;
@@ -33,6 +44,12 @@ const STATUS_KEY: Record<TZilPortalClientAccess["status"], string> = {
   invited: "zil_brand.portal_status_invited",
   expired: "zil_brand.portal_status_expired",
   never: "zil_brand.portal_status_never",
+};
+
+/** When a client was last in the portal (before it recorded visits: their last login), day and hour. */
+const seenOf = (client: TZilPortalClientAccess) => {
+  const when = client.last_visit ?? client.last_login;
+  return when ? formatLocalizedDate(when, "d MMM, HH:mm") : null;
 };
 
 /** One of the client's limits on changes: a whole number, saved when it changes and the field is left. */
@@ -78,14 +95,72 @@ function ChangeLimit(props: {
 
 /**
  * The brand's client portal: on/off, its link and the client accounts. The accounts come from Zil
- * Workspace (the brand's page invites them), so they are read-only here; only their link is resent.
+ * Workspace, so inviting and removing one is relayed to it (it pushes the roster back); their link can be resent.
  */
 export const ZilClientPortalSection = observer(function ZilClientPortalSection(props: Props) {
   const { workspaceSlug, projectId, isEditable } = props;
   const { t } = useTranslation();
-  const { portal, isLoading, setEnabled, resendInvite, setLimits } = useZilProjectPortal(workspaceSlug, projectId);
+  const { portal, isLoading, setEnabled, resendInvite, setLimits, refresh } = useZilProjectPortal(
+    workspaceSlug,
+    projectId
+  );
+  const canInvite = isEditable && !!portal;
+  const { access, refreshAccess } = useZilClientAccess(workspaceSlug, projectId, canInvite);
   const [busy, setBusy] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  // emails just invited / being removed, shown as such until the portal data catches up
+  const [pending, setPending] = useState<string[]>([]);
+  const [revoking, setRevoking] = useState<string[]>([]);
+  const [removeEmail, setRemoveEmail] = useState<string | null>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => {
+    const scheduled = timers.current;
+    return () => scheduled.forEach(clearTimeout);
+  }, []);
+
+  /** Read the portal (and who was invited) again a few times; at the last one, stop showing the wait. */
+  const followUp = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = REFRESH_DELAYS_MS.map((delay, index) =>
+      setTimeout(() => {
+        void refresh();
+        void refreshAccess();
+        if (index === REFRESH_DELAYS_MS.length - 1) {
+          setPending([]);
+          setRevoking([]);
+        }
+      }, delay)
+    );
+  };
+
+  const inviteOf = (email: string) => access?.invites.find((invite) => emailKey(invite.email) === emailKey(email));
+  const known = new Set((portal?.clients ?? []).map((client) => emailKey(client.email)));
+  const waiting = pending.filter((email) => !known.has(emailKey(email)));
+  // the client's contacts in Zil not yet invited
+  const invitable = (access?.contacts ?? []).filter(
+    (contact) => !inviteOf(contact.email) && !known.has(emailKey(contact.email)) && !pending.includes(contact.email)
+  );
+
+  const removeAccess = async () => {
+    const email = removeEmail;
+    const invite = email ? inviteOf(email) : undefined;
+    if (!email || !invite) return;
+    setBusy(`remove-${email}`);
+    try {
+      await zilBrandService.revokeClientAccess(workspaceSlug, projectId, invite.id);
+      setRevoking((now) => [...now, email]);
+      setToast({ type: "success", title: t("zil_brand.client_revoked") });
+      void refreshAccess();
+      followUp();
+    } catch {
+      setToast({ type: "error", title: t("toast.error"), message: t("zil_brand.client_revoke_error") });
+    } finally {
+      setBusy(null);
+      setRemoveEmail(null);
+    }
+  };
 
   if (isLoading || !portal) return <Loader.Item height="96px" />;
 
@@ -117,6 +192,16 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
           </span>
         </div>
         <div className="flex items-center gap-2">
+          {canInvite && access?.can_manage && (
+            <Button
+              stretch="auto"
+              variant="secondary"
+              size="xs"
+              icon={<Icon icon={UserPlus} />}
+              onClick={() => setInviting(true)}
+              label={t("zil_brand.client_invite_open")}
+            />
+          )}
           {isEditable && portal.enabled && !portal.paused && (
             <Button
               stretch="auto"
@@ -187,18 +272,48 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
         changeDays={portal.change_days}
         onClose={() => setPublishing(false)}
       />
-      {portal.clients.length === 0 ? (
+      <ZilClientInviteModal
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        isOpen={inviting}
+        contacts={invitable}
+        onInvited={(emails) => {
+          setPending((now) => [...now, ...emails]);
+          void refreshAccess();
+          followUp();
+        }}
+        onClose={() => setInviting(false)}
+      />
+      <ConfirmDialog
+        isOpen={removeEmail !== null}
+        handleClose={() => setRemoveEmail(null)}
+        handleSubmit={removeAccess}
+        isSubmitting={busy !== null && busy === `remove-${removeEmail}`}
+        title={t("zil_brand.client_revoke_title")}
+        content={t("zil_brand.client_revoke_content", { email: removeEmail ?? "" })}
+        primaryButtonText={{ loading: t("zil_brand.client_revoking"), default: t("zil_brand.client_revoke_confirm") }}
+        secondaryButtonText={t("cancel")}
+      />
+      {portal.clients.length === 0 && waiting.length === 0 ? (
         <p className="text-13 text-placeholder">{t("zil_brand.portal_no_clients")}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-subtle-1">
+          {waiting.map((email) => (
+            <li key={`pending-${email}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate text-13 text-primary">{email}</span>
+                <span className="text-11 text-tertiary">{t("zil_brand.client_inviting")}</span>
+              </div>
+            </li>
+          ))}
           {portal.clients.map((client) => (
             <li key={client.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-13 text-primary">{client.email}</span>
                 <span className="text-11 text-tertiary">
-                  {t(STATUS_KEY[client.status])}
-                  {client.last_login &&
-                    ` · ${t("zil_brand.portal_last_login")} ${new Date(client.last_login).toLocaleDateString()}`}
+                  {revoking.includes(client.email) ? t("zil_brand.client_revoking") : t(STATUS_KEY[client.status])}
+                  {/* the last time they were in the portal; before it recorded visits, their last login */}
+                  {seenOf(client) && ` · ${t("zil_brand.portal_last_login")} ${seenOf(client)}`}
                 </span>
               </div>
               {isEditable && portal.enabled && !portal.paused && client.has_account && client.status !== "active" && (
@@ -210,6 +325,17 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
                   disabled={busy === client.id}
                   onClick={() => void run(client.id, () => resendInvite(client.id), t("zil_brand.portal_resent"))}
                   label={t("zil_brand.portal_resend")}
+                />
+              )}
+              {canInvite && access?.can_manage && inviteOf(client.email) && !revoking.includes(client.email) && (
+                <Button
+                  stretch="auto"
+                  variant="ghost"
+                  size="xs"
+                  icon={<Icon icon={UserMinus} />}
+                  disabled={busy !== null}
+                  onClick={() => setRemoveEmail(client.email)}
+                  label={t("zil_brand.client_revoke")}
                 />
               )}
             </li>

@@ -199,6 +199,13 @@ class IssueCreateSerializer(BaseSerializer):
         ):
             raise serializers.ValidationError("State is not valid please pass a valid state_id")
 
+        # Zil: "Aprobación cliente" means sent to the client; only the send flow puts an unsent post there
+        from plane.utils.zil_client_portal import unsent_review_error
+
+        review_error = unsent_review_error(self.context.get("project_id"), attrs.get("state"), self.instance)
+        if review_error:
+            raise serializers.ValidationError({"state_id": review_error})
+
         # Check parent issue is from workspace as it can be cross workspace
         if (
             attrs.get("parent")

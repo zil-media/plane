@@ -5,7 +5,17 @@
  */
 
 import { API_BASE_URL } from "@plane/constants";
-import type { TIssueComment, TZilPortalSettings, TZilPublishablePost, TZilVideoAlerts } from "@plane/types";
+import type {
+  TIssueComment,
+  TZilClientAccess,
+  TZilClientAccessInvite,
+  TZilPortalSettings,
+  TZilPostClientActivity,
+  TZilPublishablePost,
+  TZilSendPreview,
+  TZilSendResult,
+  TZilVideoAlerts,
+} from "@plane/types";
 // services
 import { APIService } from "@/services/api.service";
 
@@ -129,9 +139,72 @@ export class ZilBrandService extends APIService {
       });
   }
 
+  /** Whether moving this post into "Aprobación cliente" needs confirming; null when it isn't a brand's post. */
+  async getSendPreview(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilSendPreview | null> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/send/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        if (error?.response?.status === 404) return null;
+        throw error?.response?.data ?? error;
+      });
+  }
+
+  /** Move the post into "Aprobación cliente" and publish it to the client, in one call. */
+  async sendToClient(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilSendResult> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/send/`, {})
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data ?? error;
+      });
+  }
+
+  /** What the brand's clients did on a post published to them (null when it wasn't). */
+  async getPostClientActivity(
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string
+  ): Promise<{ activity: TZilPostClientActivity | null }> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/activity/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   /** The work items whose Drive video the brand's clients can't open. */
   async getVideoAlerts(workspaceSlug: string, projectId: string): Promise<TZilVideoAlerts> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/video-alerts/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Who can be invited to the brand's portal and who already was (relayed from Zil Workspace). */
+  async getClientAccess(workspaceSlug: string, projectId: string): Promise<TZilClientAccess> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/client-access/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Invite a client to the brand's portal; Zil re-pushes the roster and Ops sends the invitation. */
+  async inviteClient(
+    workspaceSlug: string,
+    projectId: string,
+    data: { email: string; name?: string }
+  ): Promise<{ invite: TZilClientAccessInvite }> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/client-access/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Remove a client's access to the brand's portal (their Zil invite id). */
+  async revokeClientAccess(workspaceSlug: string, projectId: string, inviteId: string): Promise<{ success: true }> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/client-access/${inviteId}/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

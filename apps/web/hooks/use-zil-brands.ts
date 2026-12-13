@@ -94,5 +94,16 @@ export function useZilProjectPortal(workspaceSlug: string | undefined, projectId
       : undefined;
   const setLimits = (limits: Partial<Pick<TZilPortalSettings, "change_rounds" | "change_days">>) =>
     workspaceSlug && projectId ? save(zilBrandService.setPortalLimits(workspaceSlug, projectId, limits)) : undefined;
-  return { portal: data, isLoading, setEnabled, resendInvite, setLimits };
+  const refresh = () => mutate();
+  return { portal: data, isLoading, setEnabled, resendInvite, setLimits, refresh };
+}
+
+/** Who can be invited to the brand's portal (from Zil Workspace); `can_manage` false hides the controls. */
+export function useZilClientAccess(workspaceSlug: string | undefined, projectId: string | undefined, enabled: boolean) {
+  const { data, mutate } = useSWR(
+    enabled && workspaceSlug && projectId ? `ZIL_CLIENT_ACCESS_${projectId}` : null,
+    workspaceSlug && projectId ? () => zilBrandService.getClientAccess(workspaceSlug, projectId) : null,
+    { revalidateOnFocus: false, shouldRetryOnError: false }
+  );
+  return { access: data, refreshAccess: () => mutate() };
 }

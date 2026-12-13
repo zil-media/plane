@@ -10,7 +10,6 @@ import uuid
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
-from django.db.models import Q
 
 # Third party imports
 from rest_framework import status
@@ -19,7 +18,15 @@ from rest_framework.response import Response
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import ProjectMember, ZilBrandClient, ZilBrandOps, ZilBrandProject, ZilBrandResponsible
-from plane.utils.zil_client import ZilUnavailable, get_zil_brand, zil_enabled
+from plane.utils.zil_client import (
+    OBJECT_ID_RE,
+    ZilUnavailable,
+    get_zil_brand,
+    invite_brand_client,
+    list_brand_client_access,
+    revoke_brand_client,
+    zil_enabled,
+)
 from ..base import BaseAPIView
 
 # what the sheet may carry, field by field: anything else Zil sends is dropped, so the client's
@@ -349,12 +356,14 @@ class ZilProjectBrandEndpoint(BaseAPIView):
 def serialize_portal(mapping, portal):
     """The "Portal del cliente" section of the Marca tab: on/off, its link and the client accounts."""
     from plane.utils.zil_client_portal import access_status, is_paused, portal_url
+    from plane.utils.zil_portal_activity import last_visits
 
     clients = (
         ZilBrandClient.objects.filter(brand_project=mapping, kind=ZilBrandClient.CLIENT_KIND)
         .select_related("user")
         .order_by("email")
     )
+    visits = last_visits(mapping.project_id)
     return {
         "enabled": bool(portal and portal.enabled),
         "paused": is_paused(mapping.project, mapping),
@@ -371,6 +380,8 @@ def serialize_portal(mapping, portal):
                 "has_account": client.user_id is not None,
                 "invited_at": client.invited_at,
                 "last_login": client.user.last_login_time if client.user_id else None,
+                # the last time they were in the portal (a session lasts weeks, so not their last login)
+                "last_visit": visits.get(client.user_id) if client.user_id else None,
             }
             for client in clients
         ],
@@ -440,8 +451,8 @@ class ZilProjectPublishEndpoint(BaseAPIView):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
-        from plane.db.models import FileAsset, IssueLink, ZilClientPortal, ZilPostReview
-        from plane.utils.zil_client_portal import client_candidates
+        from plane.db.models import ZilClientPortal, ZilPostReview
+        from plane.utils.zil_client_portal import client_candidates, has_copy, media_issue_ids
 
         mapping = brand_mapping(slug, project_id)
         if mapping is None or not ZilClientPortal.objects.filter(project_id=project_id).exists():
@@ -453,21 +464,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
         )
         ids = [issue.id for issue in issues]
         published = dict(ZilPostReview.objects.filter(issue_id__in=ids).values_list("issue_id", "started_at"))
-        with_files = set(
-            FileAsset.objects.filter(
-                issue_id__in=ids,
-                entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
-                is_uploaded=True,
-                is_deleted=False,
-            )
-            .filter(Q(attributes__type__startswith="video/") | Q(attributes__type__startswith="image/"))
-            .values_list("issue_id", flat=True)
-        )
-        with_drive = set(
-            IssueLink.objects.filter(issue_id__in=ids, url__contains="drive.google.com").values_list(
-                "issue_id", flat=True
-            )
-        )
+        with_media = media_issue_ids(ids)
         return Response(
             {
                 "posts": [
@@ -479,7 +476,9 @@ class ZilProjectPublishEndpoint(BaseAPIView):
                         "target_time": issue.target_time.strftime("%H:%M") if issue.target_time else None,
                         "state": issue.state.name if issue.state else None,
                         "state_color": issue.state.color if issue.state else None,
-                        "has_media": issue.id in with_files or issue.id in with_drive,
+                        "has_media": issue.id in with_media,
+                        # the description is the copy the client reads under the video
+                        "has_copy": has_copy(issue.description_html),
                         "published_at": published.get(issue.id),
                     }
                     for issue in issues
@@ -510,6 +509,101 @@ class ZilProjectPublishEndpoint(BaseAPIView):
         return Response({"published": len(fresh)}, status=status.HTTP_200_OK)
 
 
+class ZilProjectPostSendEndpoint(BaseAPIView):
+    """Send one post to the client when it moves into "Aprobación cliente" (the Ops dialog "¿Enviar al cliente?").
+
+    GET → whether the dialog is needed: {"required", "published", "portal_enabled", "clients", "gaps",
+    "change_rounds", "change_days"}. `required` is true for a brand whose portal is on and a post not
+    published yet; `clients` are the emails that will hear of it; `gaps` (media, copy, time) are what
+    the post lacks, as warnings.
+    POST → in one transaction: the post goes to "Aprobación cliente", gets "Visible al cliente" when it
+    lacks it and is published (window for changes opens, the clients get one email). Repeating it
+    changes nothing and emails nobody → {"published", "state_id", "label_ids"}.
+    """
+
+    def _context(self, slug, project_id, issue_id):
+        from plane.db.models import Issue, ZilClientPortal
+
+        mapping = brand_mapping(slug, project_id)
+        portal = ZilClientPortal.objects.filter(project_id=project_id).select_related("project").first()
+        issue = Issue.issue_objects.filter(pk=issue_id, project_id=project_id).first()
+        if mapping is None or portal is None or issue is None:
+            return None
+        return mapping, portal, issue
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, issue_id):
+        from plane.db.models import ZilPostReview
+        from plane.utils.zil_client_portal import _clients_of, post_gaps
+
+        context = self._context(slug, project_id, issue_id)
+        if context is None:
+            return Response({"error": "Not a brand post"}, status=status.HTTP_404_NOT_FOUND)
+        mapping, portal, issue = context
+        published = ZilPostReview.objects.filter(issue_id=issue.id).exists()
+        required = portal.enabled and not published
+        return Response(
+            {
+                "required": required,
+                "published": published,
+                "portal_enabled": portal.enabled,
+                "clients": sorted(_clients_of(mapping)) if required else [],
+                "gaps": post_gaps(issue) if required else [],
+                "change_rounds": portal.change_rounds,
+                "change_days": portal.change_days,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, issue_id):
+        import json
+
+        from django.core.serializers.json import DjangoJSONEncoder
+        from django.utils import timezone
+
+        from plane.bgtasks.issue_activities_task import issue_activity
+        from plane.utils.zil_client_portal import send_to_client
+
+        context = self._context(slug, project_id, issue_id)
+        if context is None:
+            return Response({"error": "Not a brand post"}, status=status.HTTP_404_NOT_FOUND)
+        _, portal, issue = context
+        if not portal.enabled:
+            return Response({"error": "Turn the portal on first"}, status=status.HTTP_409_CONFLICT)
+        result = send_to_client(portal, issue, request.user)
+        if result is None:
+            return Response({"error": "The project has no review state"}, status=status.HTTP_409_CONFLICT)
+        published, before, after = result
+        changes = {key: value for key, value in after.items() if before[key] != value}
+        if changes:
+            issue_activity.delay(
+                type="issue.activity.updated",
+                requested_data=json.dumps(changes, cls=DjangoJSONEncoder),
+                actor_id=str(request.user.id),
+                issue_id=str(issue.id),
+                project_id=str(project_id),
+                current_instance=json.dumps(before, cls=DjangoJSONEncoder),
+                epoch=int(timezone.now().timestamp()),
+                notification=True,
+            )
+        from plane.db.models import IssueAssignee
+
+        # publishing may have assigned the sender: the list shows it without a reload
+        assignee_ids = [
+            str(i) for i in IssueAssignee.objects.filter(issue_id=issue.id).values_list("assignee_id", flat=True)
+        ]
+        return Response(
+            {
+                "published": published,
+                "state_id": after["state_id"],
+                "label_ids": after["label_ids"],
+                "assignee_ids": assignee_ids,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class ZilProjectVideoAlertsEndpoint(BaseAPIView):
     """GET → {"issues": {issue_id: [{link_id, title, url}]}}: the work items whose Drive video the
     brand's clients can't open (Ops' calendar marks them; the client reads "being processed")."""
@@ -532,6 +626,24 @@ class ZilProjectVideoAlertsEndpoint(BaseAPIView):
                 {"link_id": str(row["id"]), "title": row["title"] or row["url"], "url": row["url"]}
             )
         return Response({"issues": issues}, status=status.HTTP_200_OK)
+
+
+class ZilProjectPostActivityEndpoint(BaseAPIView):
+    """GET → {"activity": …}: what the brand's clients did on a post published to them, for its work
+    item (who opened it and when, how much of each video they watched, who approved it); null when
+    it isn't a brand's post published to its clients."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, issue_id):
+        from plane.db.models import Issue
+        from plane.utils.zil_portal_activity import post_activity
+
+        if brand_mapping(slug, project_id) is None:
+            return Response({"activity": None}, status=status.HTTP_200_OK)
+        issue = Issue.issue_objects.filter(project_id=project_id, pk=issue_id).select_related("zil_review").first()
+        if issue is None:
+            return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"activity": post_activity(issue)}, status=status.HTTP_200_OK)
 
 
 class ZilProjectPortalInviteEndpoint(BaseAPIView):
@@ -557,6 +669,87 @@ class ZilProjectPortalInviteEndpoint(BaseAPIView):
             )
         portal = ZilClientPortal.objects.filter(project_id=project_id).first()
         return Response(serialize_portal(mapping, portal), status=status.HTTP_200_OK)
+
+
+ZIL_UNAVAILABLE = {"error": "Zil Workspace is not available right now"}
+
+
+def _relay_result(code, body, ok_body):
+    """Zil's answer for the invite/revoke relays: `ok_body` on 2xx, 400/403/404 passed through."""
+    if 200 <= code < 300:
+        return Response(ok_body, status=status.HTTP_200_OK)
+    if code in (400, 403, 404):
+        return Response({"error": body.get("message") or body.get("error") or "Rejected by Zil Workspace"}, status=code)
+    return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+class ZilProjectClientAccessEndpoint(BaseAPIView):
+    """Invite brand clients to the portal from the Marca tab, relayed to Zil Workspace (the source of
+    truth: it re-pushes the roster to Ops, which creates the account and sends the invitation).
+
+    GET → {can_manage, invites, contacts}; can_manage is false when Zil says this person can't manage
+    the brand's client access. POST {email, name?} → {invite}.
+    """
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            code, body = list_brand_client_access(slug, mapping.zil_brand_id, request.user.email)
+        except ZilUnavailable:
+            return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if code == status.HTTP_403_FORBIDDEN:
+            return Response({"can_manage": False, "invites": [], "contacts": []}, status=status.HTTP_200_OK)
+        if code == status.HTTP_404_NOT_FOUND:
+            return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
+        if code != status.HTTP_200_OK:
+            return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response(
+            {
+                "can_manage": True,
+                "invites": body.get("invites") or [],
+                "contacts": body.get("contacts") or [],
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+        email = request.data.get("email")
+        name = request.data.get("name")
+        if not isinstance(email, str) or not email.strip():
+            return Response({"error": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
+        if name is not None and not isinstance(name, str):
+            return Response({"error": "Name must be text"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            code, body = invite_brand_client(
+                slug, mapping.zil_brand_id, request.user.email, email.strip(), (name or "").strip()[:200] or None
+            )
+        except ZilUnavailable:
+            return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return _relay_result(code, body, {"invite": body.get("invite")})
+
+
+class ZilProjectClientAccessDetailEndpoint(BaseAPIView):
+    """DELETE → remove a client's access (their Zil invite id); Zil then drops them from the portal."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def delete(self, request, slug, project_id, invite_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+        if not OBJECT_ID_RE.match(invite_id):
+            return Response({"error": "Invalid invite id"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            code, body = revoke_brand_client(slug, mapping.zil_brand_id, request.user.email, invite_id)
+        except ZilUnavailable:
+            return Response(ZIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return _relay_result(code, body, {"success": True})
 
 
 def serialize_page_comment(comment):

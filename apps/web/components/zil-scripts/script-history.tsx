@@ -13,6 +13,7 @@ import { Button } from "@makeplane/propel/components/button";
 import { setToast } from "@plane/blocks/toast";
 import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
+import { VIDEO_REACTIONS } from "@plane/blocks/video-references";
 import { cn } from "@plane/utils";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
@@ -47,33 +48,36 @@ function ChangeTag({ kind }: { kind: "new" | "changed" }) {
 }
 
 /**
- * One copy of the script, read-only and clean. With "Mostrar cambios", the parts this version changed
- * against the one before are marked as a whole (never word by word), like a doc's version history.
+ * The text of one copy of the script, read-only and clean: title, goal, the parts (what is said, what reads
+ * on screen, what is shown) and what is left to confirm with the client. With `before`, the parts that
+ * changed against it are marked as a whole (never word by word), like a doc's version history.
  */
-function VersionView({
-  version,
+export function ZilScriptContentView({
+  content,
   before,
-  showChanges,
+  showTitle = true,
 }: {
-  version: TZilScriptVersion;
-  before?: TZilScriptVersion;
-  showChanges: boolean;
+  content: TContent;
+  before?: TContent;
+  showTitle?: boolean;
 }) {
   const { t } = useTranslation();
-  const content = version.content;
-  const previous = showChanges ? before?.content : undefined;
-  const feedback = version.feedback ?? {};
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-24 font-semibold text-primary">{content.title}</h2>
-        {previous && previous.title !== content.title && <ChangeTag kind="changed" />}
-      </div>
+    <>
+      {showTitle && (
+        <div className="flex flex-wrap items-center gap-2">
+          {/* an untitled script goes by the title Claude suggested for it */}
+          <h2 className="text-24 font-semibold text-primary">{content.title || content.auto_title}</h2>
+          {before && (before.title || before.auto_title) !== (content.title || content.auto_title) && (
+            <ChangeTag kind="changed" />
+          )}
+        </div>
+      )}
       {content.objective && (
         <p className="text-13 text-secondary">
           <span className="text-tertiary">{t("zil_scripts.objective")}: </span>
           {content.objective}
-          {previous && previous.objective !== content.objective && (
+          {before && before.objective !== content.objective && (
             <span className="ml-2">
               <ChangeTag kind="changed" />
             </span>
@@ -82,7 +86,7 @@ function VersionView({
       )}
       <div className="space-y-4">
         {(content.parts ?? []).map((part) => {
-          const change = partChange(part, previous);
+          const change = partChange(part, before);
           return (
             <div
               key={part.id}
@@ -126,7 +130,27 @@ function VersionView({
           ))}
         </ul>
       )}
-      {version.kind === "sent" && (feedback.comments?.length || feedback.answers?.length || feedback.reason) ? (
+    </>
+  );
+}
+
+/** One copy of the script in the history: its text and, on a copy sent to the client, what they said. */
+function VersionView({
+  version,
+  before,
+  showChanges,
+}: {
+  version: TZilScriptVersion;
+  before?: TZilScriptVersion;
+  showChanges: boolean;
+}) {
+  const { t } = useTranslation();
+  const feedback = version.feedback ?? {};
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6">
+      <ZilScriptContentView content={version.content} before={showChanges ? before?.content : undefined} />
+      {version.kind === "sent" &&
+      (feedback.comments?.length || feedback.answers?.length || feedback.reactions?.length || feedback.reason) ? (
         <section className="space-y-2 rounded-md border border-subtle bg-layer-1 p-4">
           <h3 className="flex items-center gap-1.5 text-13 font-medium text-primary">
             <MessageSquare className="size-4" aria-hidden="true" />
@@ -140,6 +164,20 @@ function VersionView({
           {feedback.answers?.map((answer) => (
             <p key={answer.question} className="text-13 text-secondary">
               <span className="font-medium text-primary">{answer.question}</span> {answer.answer}
+            </p>
+          ))}
+          {feedback.reactions?.map((item) => (
+            <p key={item.link} className="flex min-w-0 items-center gap-1.5 text-13 text-secondary">
+              <span>{VIDEO_REACTIONS.find((r) => r.key === item.reaction)?.emoji}</span>
+              <span className="shrink-0">{t(`zil_video.reaction.${item.reaction}`)}:</span>
+              <a
+                href={item.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="truncate text-accent-primary underline"
+              >
+                {item.link}
+              </a>
             </p>
           ))}
           {feedback.reason && <p className="text-13 text-secondary">{feedback.reason}</p>}

@@ -10,7 +10,7 @@ import { useParams } from "next/navigation";
 import { useTranslation } from "@plane/i18n";
 // components
 import { PageHead } from "@/components/core/page-title";
-import { ZilMyBrands } from "@/components/zil-brand/my-brands";
+import { ZilCmBoard } from "@/components/zil-brand/cm-board";
 
 function WorkspaceMyBrandsPage() {
   const { workspaceSlug } = useParams();
@@ -20,7 +20,7 @@ function WorkspaceMyBrandsPage() {
     <>
       <PageHead title={t("sidebar.my_brands")} />
       <div className="relative h-full w-full overflow-hidden overflow-y-auto">
-        <ZilMyBrands workspaceSlug={workspaceSlug.toString()} />
+        <ZilCmBoard workspaceSlug={workspaceSlug.toString()} />
       </div>
     </>
   );

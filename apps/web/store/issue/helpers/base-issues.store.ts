@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { isEqual, concat, get, indexOf, isEmpty, orderBy, pull, set, uniq, update, clone } from "lodash-es";
+import { isEqual, concat, get, indexOf, isEmpty, omit, orderBy, pull, set, uniq, update, clone } from "lodash-es";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import { computedFn } from "mobx-utils";
 // plane constants
@@ -31,6 +31,7 @@ import { EIssueServiceType, EIssueLayoutTypes } from "@plane/types";
 import { convertToISODateString } from "@plane/utils";
 // plane web imports
 // services
+import { confirmSendToClient, isZilReviewState } from "@/helpers/zil-send-to-client";
 import { CycleService } from "@/services/cycle.service";
 import { IssueArchiveService, IssueService } from "@/services/issue";
 import { ModuleService } from "@/services/module.service";
@@ -530,8 +531,17 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     id?: string,
     shouldUpdateList = true
   ) {
+    // Zil: a post never lands in "Aprobación cliente" unsent. It's created in the project's first
+    // state and then moved, so the move asks and publishes like any other (see issueUpdate); if the
+    // person says no, it stays created in that first state.
+    const stateName = data.state_id ? this.rootIssueStore.rootStore.state.getStateById(data.state_id)?.name : undefined;
+    const intoReview = isZilReviewState(stateName);
     // perform an API call
-    const response = await this.issueService.createIssue(workspaceSlug, projectId, data);
+    const response = await this.issueService.createIssue(
+      workspaceSlug,
+      projectId,
+      intoReview ? omit(data, "state_id") : data
+    );
 
     // add Issue to Store
     this.addIssue(response, shouldUpdateList);
@@ -540,6 +550,15 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     // oxlint-disable-next-line no-unused-expressions
     shouldUpdateList && (await this.fetchParentStats(workspaceSlug, projectId));
 
+    if (intoReview && data.state_id) {
+      try {
+        await this.issueUpdate(workspaceSlug, projectId, response.id, { state_id: data.state_id });
+      } catch {
+        // the send failed and the dialog said so; the post exists in its first state, so creating
+        // it again would duplicate it
+      }
+      return this.rootIssueStore.issues.getIssueById(response.id) ?? response;
+    }
     return response;
   }
 
@@ -548,7 +567,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
    * @param workspaceSlug
    * @param projectId
    * @param issueId
-   * @param data Partial Issue Data to be updated
+   * @param payload Partial Issue Data to be updated
    * @param shouldSync If False then only issue is to be updated in the store not call API to update
    * @returns
    */
@@ -556,11 +575,38 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     workspaceSlug: string,
     projectId: string,
     issueId: string,
-    data: Partial<TIssue>,
+    payload: Partial<TIssue>,
     shouldSync = true
   ) {
+    let data = payload;
     // Store Before state of the issue
-    const issueBeforeUpdate = clone(this.rootIssueStore.issues.getIssueById(issueId));
+    let issueBeforeUpdate = clone(this.rootIssueStore.issues.getIssueById(issueId));
+    // Zil: a post moving into "Aprobación cliente" is sent to the client after a confirmation
+    if (shouldSync && data.state_id && data.state_id !== issueBeforeUpdate?.state_id) {
+      const outcome = await confirmSendToClient(
+        workspaceSlug,
+        projectId,
+        issueId,
+        this.rootIssueStore.rootStore.state.getStateById(data.state_id)?.name
+      );
+      // the person said no: nothing changes, so the dropdown keeps the previous state
+      if (outcome.action === "cancelled") return;
+      if (outcome.action === "sent") {
+        // the server moved the post, added "Visible al cliente" and published it: show that, and
+        // send only what else came with the move (e.g. the card's order)
+        const applied = {
+          state_id: outcome.sent.state_id,
+          label_ids: outcome.sent.label_ids,
+          assignee_ids: outcome.sent.assignee_ids,
+        };
+        this.rootIssueStore.issues.updateIssue(issueId, applied);
+        this.updateIssueList({ ...issueBeforeUpdate, ...applied } as TIssue, issueBeforeUpdate);
+        issueBeforeUpdate = { ...issueBeforeUpdate, ...applied } as TIssue;
+        const rest = omit(data, "state_id");
+        if (Object.keys(rest).every((key) => key === "id" || key === "project_id")) return;
+        data = rest;
+      }
+    }
     try {
       // Update the Respective Stores
       this.rootIssueStore.issues.updateIssue(issueId, data);

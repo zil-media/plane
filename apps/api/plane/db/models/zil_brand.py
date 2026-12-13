@@ -459,13 +459,15 @@ class ZilScriptVerdict(BaseModel):
     """What a client decided on a script, not sent yet: only they see it until "Enviar revisión".
 
     `decision` is "approved", "changes", "discarded" or empty; `comments` are their comments on a
-    passage ([{id, part_id, quote, text}]) and `answers` their answers to the questions ({id: text})."""
+    passage ([{id, part_id, quote, text}]), `answers` their answers to the questions ({id: text}) and
+    `reactions` what they think of each reference video ({link: "fire" | "like" | "doubt" | "dislike"})."""
 
     script = models.ForeignKey(ZilScript, on_delete=models.CASCADE, related_name="verdicts")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zil_script_verdicts")
     decision = models.CharField(max_length=16, blank=True, default="")
     comments = models.JSONField(default=list)
     answers = models.JSONField(default=dict)
+    reactions = models.JSONField(default=dict)
     reason = models.TextField(blank=True, default="")
 
     class Meta:
@@ -517,6 +519,91 @@ class ZilScriptVersion(BaseModel):
 
     def __str__(self):
         return f"{self.script_id} {self.kind} {self.number or ''}"
+
+
+class ZilPortalVisit(BaseModel):
+    """A client's stretch in their brand's portal, for the team ("Último ingreso" in the Marca tab).
+
+    The portal says it's open when it loads and again on every post the client opens; one within
+    `STRETCH` minutes of the client's last one extends that row instead of starting a new one. The
+    team previewing the portal is never recorded."""
+
+    STRETCH = 30
+
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE, related_name="zil_portal_visits")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zil_portal_visits")
+    started_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "Zil Portal Visit"
+        verbose_name_plural = "Zil Portal Visits"
+        db_table = "zil_portal_visits"
+        ordering = ("-last_seen_at",)
+        indexes = [models.Index(fields=["project", "user", "-last_seen_at"], name="zil_portal_visit_last_idx")]
+
+    def __str__(self):
+        return f"{self.user_id} in {self.project_id} since {self.started_at:%Y-%m-%d %H:%M}"
+
+
+class ZilPostView(BaseModel):
+    """A client opening a post in the portal: when first and last, and how many times (openings
+    within `STRETCH` minutes of the last one count once, so stepping back and forth isn't a visit)."""
+
+    STRETCH = 10
+
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE, related_name="zil_post_views")
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="zil_post_views")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zil_post_views")
+    first_seen_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+    views = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        verbose_name = "Zil Post View"
+        verbose_name_plural = "Zil Post Views"
+        db_table = "zil_post_views"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["issue", "user"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="zil_post_view_unique_user",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} saw {self.issue_id} {self.views}x"
+
+
+class ZilVideoWatch(BaseModel):
+    """How much of a post's video a client watched: the stretches of seconds they actually played
+    (`seen`, merged [[start, end]], so replaying or jumping ahead doesn't add up) out of `duration`."""
+
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE, related_name="zil_video_watches")
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="zil_video_watches")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zil_video_watches")
+    # the portal's id of the video (an attachment's id or "drive:<file id>") and its name then
+    media = models.CharField(max_length=128)
+    name = models.CharField(max_length=255, blank=True, default="")
+    seen = models.JSONField(default=list)
+    watched = models.PositiveIntegerField(default=0)
+    duration = models.PositiveIntegerField(default=0)
+    last_watched_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "Zil Video Watch"
+        verbose_name_plural = "Zil Video Watches"
+        db_table = "zil_video_watches"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["issue", "user", "media"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="zil_video_watch_unique_media",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} watched {self.watched}/{self.duration}s of {self.media}"
 
 
 class ZilShoot(BaseModel):

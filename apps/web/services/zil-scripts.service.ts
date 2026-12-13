@@ -38,6 +38,10 @@ export type TZilScript = {
   issue_id: string;
   code: string;
   title: string;
+  /** the title Claude suggests while `title` is empty (read-only: the server keeps it) */
+  auto_title?: string;
+  /** what the client thought of each reference video on the last copy they reviewed */
+  reference_reactions?: Record<string, "fire" | "like" | "doubt" | "dislike">;
   details: TZilScriptDetails;
   publish_date: string | null;
   objective: string;
@@ -53,6 +57,12 @@ export type TZilScript = {
   open_comments: number;
   /** the post in Ops ("/slug/browse/ATE-12/"), where the client's comments are */
   issue_path: string;
+  /** what the client asked for on the copy they reviewed, while the script has changes to make */
+  client_feedback: {
+    version: number | null;
+    comments: { part_id: string; quote: string; text: string }[];
+    answers: { question: string; answer: string }[];
+  } | null;
   /** when the panel got this text: a save over another person's newer edit is refused (409) */
   loaded_at: string;
 };
@@ -62,6 +72,8 @@ export type TZilScriptFeedback = {
   decision?: "approved" | "changes" | "discarded";
   comments?: { part_id: string; quote: string; text: string }[];
   answers?: { question: string; answer: string }[];
+  /** what they thought of each reference video, in the team's order */
+  reactions?: { link: string; reaction: "fire" | "like" | "doubt" | "dislike" }[];
   reason?: string;
 };
 
@@ -73,7 +85,7 @@ export type TZilScriptVersion = {
   author: string | null;
   created_at: string;
   updated_at: string;
-  content: Pick<TZilScript, "title" | "details" | "objective" | "parts" | "questions" | "boxes">;
+  content: Pick<TZilScript, "title" | "auto_title" | "details" | "objective" | "parts" | "questions" | "boxes">;
   feedback: TZilScriptFeedback;
 };
 
@@ -108,12 +120,34 @@ export class ZilScriptsService extends APIService {
       });
   }
 
+  /** The script of a post (work item), as the team has it; null when the post has none. */
+  async byIssue(workspaceSlug: string, projectId: string, issueId: string): Promise<{ script: TZilScript | null }> {
+    return this.get(`${this.base(workspaceSlug, projectId)}/by-issue/${issueId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async createBatch(
     workspaceSlug: string,
     projectId: string,
     data: { title: string; count: number }
   ): Promise<TZilScriptBatch> {
     return this.post(`${this.base(workspaceSlug, projectId)}/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async renameBatch(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    title: string
+  ): Promise<TZilScriptBatch> {
+    return this.patch(`${this.base(workspaceSlug, projectId)}/${batchId}/`, { title })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

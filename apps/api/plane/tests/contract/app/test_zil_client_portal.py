@@ -44,6 +44,9 @@ from plane.db.models import (
     ZilCommentMoment,
     ZilPageComment,
     ZilPostReview,
+    ZilPortalVisit,
+    ZilPostView,
+    ZilVideoWatch,
 )
 from plane.utils.zil_client_portal import (
     CLIENT_FOLDER,
@@ -1073,18 +1076,6 @@ def drive_meta(status_code=200, mime="video/mp4", name="reel-final.mp4"):
     return response
 
 
-def video(issue, name="reel.mp4"):
-    return FileAsset.objects.create(
-        asset=f"kfc/{name}",
-        attributes={"name": name, "type": "video/mp4", "size": 10},
-        entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
-        issue=issue,
-        project=issue.project,
-        workspace_id=issue.workspace_id,
-        is_uploaded=True,
-    )
-
-
 @pytest.fixture
 def workspace_bridge(monkeypatch):
     monkeypatch.setenv("ZIL_BASE_URL", "https://zil.test")
@@ -1604,6 +1595,30 @@ class TestChangeRounds:
         assert add_business_days(datetime(2026, 11, 27, 23, 0, tzinfo=ZoneInfo("UTC")), 1, tz).day == 30
 
     @pytest.mark.django_db
+    def test_publishing_assigns_the_publisher_to_posts_nobody_has(self, kfc, create_user, emails):
+        from plane.db.models import IssueAssignee
+
+        project = kfc.project
+        ProjectMember.objects.update_or_create(
+            project=project, member=create_user, defaults={"workspace_id": project.workspace_id, "role": 15}
+        )
+        free = item(project, "Reel de lanzamiento de invierno", published=False)
+        taken = item(project, "Carrusel con responsable", published=False)
+        owner = User.objects.create(email="duena@zil.test", username="duena@zil.test")
+        IssueAssignee.objects.create(issue=taken, assignee=owner, project=project, workspace_id=project.workspace_id)
+        url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/publish/"
+
+        with mock.patch("plane.bgtasks.issue_activities_task.issue_activity.delay") as activity:
+            response = as_user(create_user).post(url, {"issue_ids": [str(free.id), str(taken.id)]}, format="json")
+
+        assert response.json() == {"published": 2}
+        assert list(IssueAssignee.objects.filter(issue=free).values_list("assignee", flat=True)) == [create_user.id]
+        assert list(IssueAssignee.objects.filter(issue=taken).values_list("assignee", flat=True)) == [owner.id]
+        activity.assert_called_once()
+        assert activity.call_args.kwargs["issue_id"] == str(free.id)
+        assert str(create_user.id) in activity.call_args.kwargs["requested_data"]
+
+    @pytest.mark.django_db
     def test_the_team_publishes_chosen_posts_and_the_client_hears_once(self, kfc, cliente, create_user, emails):
         project = kfc.project
         ProjectMember.objects.update_or_create(
@@ -1612,6 +1627,9 @@ class TestChangeRounds:
         reel = item(project, "Reel", published=False)
         carrusel = item(project, "Carrusel", published=False)
         later = item(project, "Próximo mes", published=False)
+        # no copy: an empty editor, and one with only an image
+        Issue.objects.filter(pk=carrusel.id).update(description_html='<p class="editor-paragraph-block"></p>')
+        Issue.objects.filter(pk=later.id).update(description_html='<image-component src="x"></image-component><p></p>')
         video(reel)
         url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/publish/"
         emails.reset_mock()
@@ -1622,6 +1640,7 @@ class TestChangeRounds:
         again = as_user(create_user).post(url, {"issue_ids": [str(reel.id)]}, format="json")
 
         assert (listed["Reel"]["has_media"], listed["Carrusel"]["has_media"]) == (True, False)
+        assert [listed[name]["has_copy"] for name in ("Reel", "Carrusel", "Próximo mes")] == [True, False, True]
         assert listed["Reel"]["published_at"] is None
         assert before.status_code == 404  # hidden until published
         assert published.json() == {"published": 2} and again.json() == {"published": 0}
@@ -2029,3 +2048,479 @@ class TestApproval:
 
         assert detail["can_approve"] is False
         assert as_user(create_user).post(self._url(project, post)).status_code == 403
+
+
+def video(issue, name="reel-final-version-aprobada.mp4", type_="video/mp4"):
+    return FileAsset.objects.create(
+        asset=f"kfc/{issue.id}-{name}",
+        attributes={"name": name, "type": type_, "size": 10},
+        entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+        issue=issue,
+        project=issue.project,
+        workspace_id=issue.workspace_id,
+        is_uploaded=True,
+    )
+
+
+def team_member(project, user):
+    ProjectMember.objects.update_or_create(
+        project=project, member=user, defaults={"workspace_id": project.workspace_id, "role": 20}
+    )
+    return user
+
+
+@pytest.mark.contract
+class TestPortalActivity:
+    def _post(self, project, issue, what):
+        return f"/api/public/portal/{project.id}/posts/{issue.id}/{what}/"
+
+    @pytest.mark.django_db
+    def test_a_visit_extends_for_a_while_then_a_new_one_starts(self, kfc, cliente, create_user):
+        project = kfc.project
+        url = f"/api/public/portal/{project.id}/visit/"
+
+        assert as_user(cliente).post(url).status_code == 204
+        as_user(cliente).post(url)
+        assert ZilPortalVisit.objects.filter(user=cliente).count() == 1
+        ZilPortalVisit.objects.filter(user=cliente).update(last_seen_at=timezone.now() - timedelta(minutes=31))
+        as_user(cliente).post(url)
+        assert ZilPortalVisit.objects.filter(user=cliente).count() == 2
+
+        portal = as_user(team_member(project, create_user)).get(
+            f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/"
+        )
+        (client,) = portal.json()["clients"]
+        assert client["last_visit"] is not None
+
+    @pytest.mark.django_db
+    def test_the_team_previewing_is_never_recorded(self, kfc, create_user):
+        project = kfc.project
+        team = team_member(project, create_user)
+        post = item(project, "Reel")
+        clip = video(post)
+
+        assert as_user(team).post(f"/api/public/portal/{project.id}/visit/").status_code == 204
+        assert as_user(team).post(self._post(project, post, "view")).status_code == 204
+        watched = as_user(team).post(
+            self._post(project, post, "watch"),
+            {"media": str(clip.id), "duration": 30, "ranges": [[0, 10]]},
+            format="json",
+        )
+
+        assert watched.status_code == 204
+        assert not ZilPortalVisit.objects.exists()
+        assert not ZilPostView.objects.exists()
+        assert not ZilVideoWatch.objects.exists()
+
+    @pytest.mark.django_db
+    def test_opening_a_post_counts_once_per_stretch(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel")
+        hidden = item(project, "Sin publicar", published=False)
+
+        as_user(cliente).post(self._post(project, post, "view"))
+        as_user(cliente).post(self._post(project, post, "view"))
+        view = ZilPostView.objects.get(issue=post, user=cliente)
+        assert view.views == 1
+        ZilPostView.objects.filter(pk=view.pk).update(last_seen_at=timezone.now() - timedelta(minutes=11))
+        as_user(cliente).post(self._post(project, post, "view"))
+
+        assert ZilPostView.objects.get(pk=view.pk).views == 2
+        assert ZilPortalVisit.objects.filter(user=cliente).count() == 1
+        assert as_user(cliente).post(self._post(project, hidden, "view")).status_code == 404
+
+    @pytest.mark.django_db
+    def test_watching_counts_each_second_once(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel")
+        clip = video(post)
+        url = self._post(project, post, "watch")
+
+        def watch(ranges, duration=30, media=None):
+            body = {"media": media or str(clip.id), "name": "otro.mp4", "duration": duration, "ranges": ranges}
+            return as_user(cliente).post(url, body, format="json")
+
+        assert watch([[0, 10.4]]).status_code == 204
+        watch([[5, 20]])
+        watch([[0, 5], [28, 45]])  # replayed the start, jumped to the end (past it: clamped)
+
+        row = ZilVideoWatch.objects.get(issue=post, user=cliente, media=str(clip.id))
+        assert row.seen == [[0, 20], [28, 30]]
+        assert row.watched == 22 and row.duration == 30
+        assert row.name == "reel-final-version-aprobada.mp4"  # an attachment keeps its own name
+
+    @pytest.mark.django_db
+    def test_two_first_reports_at_once_add_up_and_a_lasting_error_is_raised(self, kfc, cliente):
+        from django.db import IntegrityError
+        from django.db.models.query import QuerySet
+
+        from plane.utils.zil_portal_activity import record_watch
+
+        post = item(kfc.project, "Reel")
+        real = QuerySet.get_or_create
+        calls = []
+
+        def racing(self, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                # the other report made the row a moment before this one
+                real(self, *args, **kwargs)
+                raise IntegrityError("duplicate key")
+            return real(self, *args, **kwargs)
+
+        with mock.patch.object(QuerySet, "get_or_create", racing):
+            record_watch(kfc.project, post, cliente, "drive:1AbCdEfGhIjK", "reel", [[0, 10]], 30)
+        assert ZilVideoWatch.objects.get(issue=post, media="drive:1AbCdEfGhIjK").watched == 10
+
+        def broken(self, *args, **kwargs):
+            raise IntegrityError("not a race")
+
+        # retried once, then the error shows (no endless retrying)
+        with mock.patch.object(QuerySet, "get_or_create", broken), pytest.raises(IntegrityError):
+            record_watch(kfc.project, post, cliente, "drive:2AbCdEfGhIjK", "reel", [[0, 10]], 30)
+
+    @pytest.mark.django_db
+    def test_a_watch_report_must_be_one_of_the_posts_videos(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel")
+        other = item(project, "Otro")
+        theirs = video(other)
+        picture = video(post, "portada.jpg", "image/jpeg")
+        url = self._post(project, post, "watch")
+
+        def watch(**body):
+            return as_user(cliente).post(url, {"duration": 30, "ranges": [[0, 3]], **body}, format="json").status_code
+
+        assert watch(media=str(theirs.id)) == 400
+        assert watch(media=str(picture.id)) == 400
+        assert watch(media="../../etc") == 400
+        assert watch(media="drive:1AbCdEfGhIjKlMnOp", duration=0) == 400
+        assert watch(media="drive:1AbCdEfGhIjKlMnOp", ranges="0-3") == 400
+        assert watch(media="drive:1AbCdEfGhIjKlMnOp", name="Reel de Drive") == 204
+        assert ZilVideoWatch.objects.get(media="drive:1AbCdEfGhIjKlMnOp").name == "Reel de Drive"
+
+    @pytest.mark.django_db
+    def test_the_work_item_shows_what_the_clients_did(self, kfc, cliente, create_user):
+        project = kfc.project
+        team = team_member(project, create_user)
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        unpublished = item(project, "Borrador", published=False)
+        clip = video(post)
+        as_user(cliente).post(self._post(project, post, "view"))
+        as_user(cliente).post(
+            self._post(project, post, "watch"),
+            {"media": str(clip.id), "duration": 40, "ranges": [[0, 30]]},
+            format="json",
+        )
+        as_user(cliente).post(f"/api/public/portal/{project.id}/posts/{post.id}/approve/")
+        base = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/posts"
+
+        activity = as_user(team).get(f"{base}/{post.id}/activity/").json()["activity"]
+        nothing = as_user(team).get(f"{base}/{unpublished.id}/activity/").json()["activity"]
+        denied = as_user(cliente).get(f"{base}/{post.id}/activity/")
+
+        (person,) = activity["clients"]
+        assert person["email"] == "cliente@kfc.test" and person["views"] == 1
+        assert person["videos"][0]["watched"] == 30 and person["videos"][0]["duration"] == 40
+        assert activity["approved_by"] == "cliente@kfc.test" and activity["approved_at"]
+        User.objects.filter(pk=cliente.pk).update(first_name="Ana", last_name="Pérez")
+        again = as_user(team).get(f"{base}/{post.id}/activity/").json()["activity"]
+        assert again["approved_by"] == "Ana Pérez" and again["clients"][0]["name"] == "Ana Pérez"
+        assert nothing is None
+        assert denied.status_code == 403
+
+
+SEND_ACTIVITY = "plane.bgtasks.issue_activities_task.issue_activity.delay"
+LONG_COPY = (
+    "<p>Este jueves presentamos la nueva promo de combos familiares con bebida grande incluida, "
+    "disponible en todas las sucursales de Misiones y Corrientes hasta agotar stock.</p>"
+)
+LONG_TITLE = "Reel promo combos familiares: la receta secreta de siempre, ahora con papas grandes para compartir"
+
+
+@pytest.mark.contract
+class TestSendToClient:
+    """Moving a post into "Aprobación cliente" from Ops sends it to the client (one confirmation, one call)."""
+
+    def _url(self, project, issue, suffix="send/"):
+        return f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/posts/{issue.id}/{suffix}"
+
+    def _post(self, project, **fields):
+        issue = item(project, LONG_TITLE, published=False, visible=False, **fields)
+        Issue.objects.filter(pk=issue.pk).update(description_html=LONG_COPY, description_stripped="x")
+        issue.refresh_from_db()
+        return issue
+
+    @pytest.mark.django_db
+    def test_it_publishes_the_post_once_adds_the_label_and_emails_the_client_once(
+        self, kfc, cliente, create_user, emails
+    ):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = self._post(project)
+        emails.reset_mock()
+
+        with mock.patch(SEND_ACTIVITY) as activity:
+            first = as_user(create_user).post(self._url(project, issue), format="json")
+            again = as_user(create_user).post(self._url(project, issue), format="json")
+
+        review = State.objects.get(project=project, name=REVIEW_STATE)
+        issue.refresh_from_db()
+        assert first.status_code == 200 and first.json()["published"] is True
+        assert first.json()["state_id"] == str(review.id)
+        assert again.status_code == 200 and again.json()["published"] is False
+        assert issue.state_id == review.id
+        assert IssueLabel.objects.filter(issue=issue, label__name=VISIBLE_LABEL).count() == 1
+        assert ZilPostReview.objects.filter(issue=issue).count() == 1
+        assert ZilPostReview.objects.get(issue=issue).published_by_id == create_user.id
+        # one email, to the client, for this post
+        emails.assert_called_once()
+        assert emails.call_args.args[0] == ["cliente@kfc.test"]
+        assert any(LONG_TITLE in line for line in emails.call_args.args[3])
+        # one activity (the retry changed nothing), with the state and the label
+        # one entry for the move and the label; publishing also assigns the publisher (its own entry)
+        moves = [c for c in activity.call_args_list if "state_id" in json.loads(c.kwargs["requested_data"])]
+        assert len(moves) == 1
+        assert set(json.loads(moves[0].kwargs["requested_data"])) == {"state_id", "label_ids"}
+        assert IssueAssignee.objects.filter(issue=issue, assignee=create_user).exists()
+        # the client now sees it waiting for them
+        seen = as_user(cliente).get(f"/api/public/portal/{project.id}/posts/").json()
+        assert [p["name"] for p in seen["to_review"]] == [LONG_TITLE]
+
+    @pytest.mark.django_db
+    def test_a_post_already_published_and_in_review_changes_nothing_and_emails_nobody(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = item(project, LONG_TITLE, state_name=REVIEW_STATE, published=True)
+        started = ZilPostReview.objects.get(issue=issue).started_at
+        emails.reset_mock()
+
+        with mock.patch(SEND_ACTIVITY) as activity:
+            answer = as_user(create_user).post(self._url(project, issue), format="json")
+            preview = as_user(create_user).get(self._url(project, issue)).json()
+
+        assert answer.status_code == 200 and answer.json()["published"] is False
+        assert ZilPostReview.objects.get(issue=issue).started_at == started
+        emails.assert_not_called()
+        activity.assert_not_called()
+        assert preview["published"] is True and preview["required"] is False
+
+    @pytest.mark.django_db
+    def test_a_published_post_in_another_state_only_moves(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = item(project, LONG_TITLE, state_name="Diseño", published=True)
+        emails.reset_mock()
+
+        with mock.patch(SEND_ACTIVITY):
+            answer = as_user(create_user).post(self._url(project, issue), format="json")
+
+        issue.refresh_from_db()
+        assert answer.json()["published"] is False
+        assert issue.state.name == REVIEW_STATE
+        emails.assert_not_called()
+
+    @pytest.mark.django_db
+    def test_the_preview_says_who_hears_of_it_and_what_the_post_lacks(self, kfc, cliente, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        bare = item(project, LONG_TITLE, published=False, visible=False)
+        Issue.objects.filter(pk=bare.pk).update(description_html="", description_stripped=None)
+        complete = self._post(project, target_time=datetime_time(19, 30))
+        video(complete)
+        # a second client who never signed in is not emailed, so it is not listed either
+        push(kfc.workspace, [brand(KFC, "KFC", clients=["cliente@kfc.test", "nuevo@kfc.test"])])
+
+        empty = as_user(create_user).get(self._url(project, bare)).json()
+        full = as_user(create_user).get(self._url(project, complete)).json()
+
+        assert empty["required"] is True and empty["clients"] == ["cliente@kfc.test"]
+        assert empty["gaps"] == ["media", "copy", "time"]
+        assert full["required"] is True and full["gaps"] == []
+        assert (empty["change_rounds"], empty["change_days"]) == (1, 7)
+
+    @pytest.mark.django_db
+    def test_with_the_portal_off_the_preview_needs_no_dialog_and_sending_is_refused(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = self._post(project)
+        ZilClientPortal.objects.filter(project=project).update(enabled=False)
+
+        preview = as_user(create_user).get(self._url(project, issue)).json()
+        answer = as_user(create_user).post(self._url(project, issue), format="json")
+
+        assert preview["required"] is False and preview["portal_enabled"] is False
+        assert answer.status_code == 409
+        issue.refresh_from_db()
+        assert issue.state.name == "Diseño" and not ZilPostReview.objects.filter(issue=issue).exists()
+
+    @pytest.mark.django_db
+    def test_a_cancelled_post_is_sent_too(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = self._post(project)
+        Issue.objects.filter(pk=issue.pk).update(state=State.objects.filter(project=project, group="cancelled").first())
+
+        with mock.patch(SEND_ACTIVITY):
+            answer = as_user(create_user).post(self._url(project, issue), format="json")
+
+        assert answer.json()["published"] is True
+        assert ZilPostReview.objects.filter(issue=issue).exists()
+
+    @pytest.mark.django_db
+    def test_it_refuses_non_brand_projects_guests_viewers_and_other_projects_posts(
+        self, kfc, workspace, create_user, emails
+    ):
+        from plane.db.models import Project
+
+        project = kfc.project
+        issue = self._post(project)
+        plain = Project.objects.create(name="Interno", identifier="INT", workspace=workspace)
+        ProjectMember.objects.create(project=plain, member=create_user, workspace=workspace, role=20)
+        plain_issue = Issue.objects.create(name="Tarea", project=plain, workspace=workspace)
+        other = User.objects.create(email="invitado@zil.test", username="invitado")
+        for role in (5, 10):
+            ProjectMember.objects.update_or_create(
+                project=project, member=other, defaults={"workspace_id": project.workspace_id, "role": role}
+            )
+            assert as_user(other).post(self._url(project, issue), format="json").status_code == 403
+            assert as_user(other).get(self._url(project, issue)).status_code == 403
+        team_member(project, create_user)
+
+        not_brand_post = as_user(create_user).post(self._url(plain, plain_issue), format="json")
+        not_brand_get = as_user(create_user).get(self._url(plain, plain_issue))
+        wrong_project = as_user(create_user).post(self._url(project, plain_issue), format="json")
+
+        assert not_brand_post.status_code == 404 and not_brand_get.status_code == 404
+        assert wrong_project.status_code == 404
+        plain_issue.refresh_from_db()
+        assert not ZilPostReview.objects.filter(issue=plain_issue).exists() and not ZilPostReview.objects.exists()
+
+    @pytest.mark.django_db
+    def test_the_client_cannot_use_it(self, kfc, cliente, emails):
+        project = kfc.project
+        issue = self._post(project)
+
+        answer = as_user(cliente).post(self._url(project, issue), format="json")
+
+        assert answer.status_code == 403
+        assert not ZilPostReview.objects.exists()
+
+
+@pytest.mark.contract
+class TestUnsentPostsStayOutOfReview:
+    """ "Aprobación cliente" means the client was sent the post: a create or update that would put an
+    unsent post there (API, MCP, a script) is refused and points to the send flow."""
+
+    def _app(self, project, issue=None):
+        base = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/"
+        return f"{base}{issue.id}/" if issue else base
+
+    def _v1(self, project, issue=None):
+        base = f"/api/v1/workspaces/{project.workspace.slug}/projects/{project.id}/issues/"
+        return f"{base}{issue.id}/" if issue else base
+
+    def _review(self, project):
+        return State.objects.get(project=project, name=REVIEW_STATE)
+
+    @pytest.mark.django_db
+    def test_creating_a_post_in_review_is_refused_and_nothing_is_created_or_sent(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        emails.reset_mock()
+
+        answer = as_user(create_user).post(
+            self._app(project), {"name": LONG_TITLE, "state_id": str(self._review(project).id)}, format="json"
+        )
+
+        assert answer.status_code == 400
+        assert "Aprobación cliente" in json.dumps(answer.json(), ensure_ascii=False)
+        assert "/zil-portal/posts/" in json.dumps(answer.json())
+        assert not Issue.objects.filter(project=project, name=LONG_TITLE).exists()
+        assert not ZilPostReview.objects.exists()
+        emails.assert_not_called()
+
+    @pytest.mark.django_db
+    def test_moving_an_unsent_post_into_review_is_refused_and_it_keeps_its_state(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = item(project, LONG_TITLE, published=False, visible=False)
+        emails.reset_mock()
+
+        answer = as_user(create_user).patch(
+            self._app(project, issue), {"state_id": str(self._review(project).id)}, format="json"
+        )
+
+        issue.refresh_from_db()
+        assert answer.status_code == 400
+        assert issue.state.name == "Diseño"
+        assert not ZilPostReview.objects.filter(issue=issue).exists()
+        emails.assert_not_called()
+
+    @pytest.mark.django_db
+    def test_the_public_api_used_by_the_mcp_refuses_it_too(self, kfc, create_user, api_key_client, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = item(project, LONG_TITLE, published=False, visible=False)
+        review = self._review(project)
+
+        created = api_key_client.post(
+            self._v1(project), {"name": "Otro posteo", "state": str(review.id)}, format="json"
+        )
+        moved = api_key_client.patch(self._v1(project, issue), {"state": str(review.id)}, format="json")
+
+        issue.refresh_from_db()
+        assert created.status_code == 400, created.content
+        assert "Aprobación cliente" in json.dumps(created.json(), ensure_ascii=False)
+        assert not Issue.objects.filter(project=project, name="Otro posteo").exists()
+        assert moved.status_code == 400, moved.content
+        assert issue.state.name == "Diseño"
+
+    @pytest.mark.django_db
+    def test_a_post_the_client_already_has_comes_back_to_review_with_a_plain_update(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = item(project, LONG_TITLE, state_name="Diseño", published=True)
+
+        answer = as_user(create_user).patch(
+            self._app(project, issue), {"state_id": str(self._review(project).id)}, format="json"
+        )
+
+        issue.refresh_from_db()
+        assert answer.status_code == 204, answer.content
+        assert issue.state.name == REVIEW_STATE
+
+    @pytest.mark.django_db
+    def test_with_the_portal_off_review_is_a_plain_state(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        ZilClientPortal.objects.filter(project=project).update(enabled=False)
+        issue = item(project, LONG_TITLE, published=False, visible=False)
+
+        moved = as_user(create_user).patch(
+            self._app(project, issue), {"state_id": str(self._review(project).id)}, format="json"
+        )
+        created = as_user(create_user).post(
+            self._app(project), {"name": "Otro posteo", "state_id": str(self._review(project).id)}, format="json"
+        )
+
+        issue.refresh_from_db()
+        assert moved.status_code == 204 and issue.state.name == REVIEW_STATE
+        assert created.status_code == 201, created.content
+
+    @pytest.mark.django_db
+    def test_other_changes_to_a_post_already_in_review_still_save(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        # a post left in review before the guard existed: editing it must keep working
+        issue = item(project, LONG_TITLE, state_name=REVIEW_STATE, published=False, visible=False)
+
+        answer = as_user(create_user).patch(
+            self._app(project, issue),
+            {"name": "Nuevo título", "state_id": str(self._review(project).id)},
+            format="json",
+        )
+
+        issue.refresh_from_db()
+        assert answer.status_code == 204, answer.content
+        assert issue.name == "Nuevo título"

@@ -38,12 +38,14 @@ from plane.db.models import (
     ZilScriptVerdict,
     ZilScriptVersion,
 )
+from plane.utils.zil_script_ai import carry_auto_title, fill_details, keep_filled_details, refresh_auto_title
 from plane.utils.zil_client_portal import (
     FORMAT_LABELS,
     NETWORK_LABELS,
     _clients_of,
     _portal_mapping,
     _team_to_notify,
+    assign_if_unassigned,
     portal_url,
     review_status,
 )
@@ -93,12 +95,12 @@ def empty_content():
             {
                 "id": uuid.uuid4().hex,
                 "label": label,
-                "time": "0–3 s" if index == 0 else "",
+                "time": "",
                 "voice": "",
                 "screen": "",
                 "visual": "",
             }
-            for index, label in enumerate(PARTS)
+            for label in PARTS
         ],
         "questions": [],
         "boxes": {box: {"text": "", "client_visible": True} for box in BOXES},
@@ -157,11 +159,15 @@ def clean_content(raw):
     }
 
 
-def missing(content):
-    """What a script still needs before it can go to the client (the panel shows the same)."""
+def missing(content, publish_date):
+    """What a script still needs before it can go to the client (the panel shows the same). A post
+    without a date never reaches the calendar, so the publish date is part of being ready."""
     out = []
-    if not content.get("title"):
+    # the suggested title counts: naming every script by hand is what it saves the team
+    if not (content.get("title") or content.get("auto_title")):
         out.append("title")
+    if not publish_date:
+        out.append("publish_date")
     parts = content.get("parts") or []
     if not parts or not parts[0].get("voice"):
         out.append("hook")
@@ -171,7 +177,7 @@ def missing(content):
 
 
 def _issue_name(content, script_code, batch):
-    return content.get("title") or f"Guion {script_code} · {batch.title}"[:255]
+    return (content.get("title") or content.get("auto_title") or f"Guion {script_code} · {batch.title}")[:255]
 
 
 def _state(project, name):
@@ -336,14 +342,40 @@ def restore_version(script, version_id, user):
     return script
 
 
+def _client_feedback(script, sent):
+    """What the client asked for on the copy they reviewed, while the script has changes to make:
+    the passages they quoted with their comment, and their answers to the script's questions."""
+    if script.status != ZilScript.CHANGES or sent is None:
+        return None
+    feedback = sent.feedback or {}
+    return {
+        "version": sent.number,
+        "comments": feedback.get("comments") or [],
+        "answers": feedback.get("answers") or [],
+    }
+
+
+def _reference_reactions(script):
+    """{link: reaction}: what the client said of each reference on the last copy they reviewed."""
+    sent = (
+        ZilScriptVersion.objects.filter(script=script, kind=ZilScriptVersion.SENT, feedback__has_key="reactions")
+        .order_by("-number")
+        .first()
+    )
+    return {item["link"]: item["reaction"] for item in (sent.feedback.get("reactions") or [])} if sent else {}
+
+
 def team_script(script, clients=None):
     content = script.content or {}
     issue = script.issue
+    sent = last_sent(script) if script.status == ZilScript.CHANGES else None
     return {
         "id": str(script.id),
         "issue_id": str(script.issue_id),
         "code": script.code,
         "title": content.get("title", ""),
+        # what Claude suggests while the title is empty (the panel shows it until the team writes one)
+        "auto_title": content.get("auto_title", ""),
         "details": content.get("details") or empty_content()["details"],
         "publish_date": issue.target_date.isoformat() if issue.target_date else None,
         "objective": content.get("objective", ""),
@@ -355,6 +387,10 @@ def team_script(script, clients=None):
         # edited after it reached the client: "Enviar" sends it as the next version
         "unsent_changes": unsent_changes(script),
         "open_comments": _open_comments(script, clients if clients is not None else _client_ids(script.project_id)),
+        # what they asked for, to read it next to the text (the same is in the post's comments)
+        "client_feedback": _client_feedback(script, sent),
+        # what the client thought of each reference video, shown on its cover
+        "reference_reactions": _reference_reactions(script),
         # the post in Ops, where the client's comments and the team's answers are
         "issue_path": f"/{script.project.workspace.slug}/browse/{script.project.identifier}-{issue.sequence_id}/",
         # when the panel got this text; sent back with each save, so a save over another person's
@@ -425,6 +461,35 @@ def add_script(batch, user):
         return _new_script(batch, 0 if last is None else last + 1, user)
 
 
+def delete_script(script):
+    """Remove a script that never reached the client, and its post (the batch created it and it
+    holds nothing else). Once the client has seen it, it stays: raises ScriptError."""
+    if script.status != ZilScript.DRAFT or script.sent_at is not None:
+        raise ScriptError("A script already sent to the client can't be deleted", code="already_sent")
+    with transaction.atomic():
+        # the post goes to Ops' trash like any deleted work item; the script goes with it
+        script.issue.delete()
+        script.delete()
+
+
+def rename_batch(batch, title, user):
+    """Rename a tab. The posts of its scripts without a title of their own are named after it."""
+    title = str(title or "").strip()[:255]
+    if not title:
+        raise ScriptError("The batch needs a name")
+    with transaction.atomic():
+        batch.title = title
+        batch.updated_by = user
+        batch.save(update_fields=["title", "updated_by", "updated_at"])
+        for script in ZilScript.objects.filter(batch=batch, issue__deleted_at__isnull=True).select_related("issue"):
+            if (script.content or {}).get("title"):
+                continue
+            script.issue.name = _issue_name(script.content or {}, script.code, batch)
+            script.issue.updated_by = user
+            script.issue.save(update_fields=["name", "updated_by", "updated_at"])
+    return batch
+
+
 class ScriptConflict(Exception):
     """Someone else saved the script after the text this save started from."""
 
@@ -453,7 +518,13 @@ def update_script(script, data, user, record=True):
     Raises ScriptConflict when someone else saved after the text this save started from."""
     if _seen_before(script, data.get("loaded_at"), user):
         raise ScriptConflict()
-    content = clean_content(data)
+    content = carry_auto_title(script.content, clean_content(data))
+    content = keep_filled_details(script.content, content, data.get("loaded_at"))
+    # Claude, before the transaction (network calls): the empty "Ficha" fields once the script is
+    # written, then a title while it has none (named with the filled sheet, so it isn't asked twice)
+    if not {"hook", "voice"} & set(missing(content, True)):
+        fill_details(script, content)
+    refresh_auto_title(script, content)
     code = str(data.get("code") or script.code).strip()[:32]
     publish_date = data.get("publish_date")
     issue = script.issue
@@ -515,6 +586,26 @@ def notify_clients_scripts(project, batch, count):
         )
 
 
+def _name_untitled(batch, ids, user):
+    """The client reads the title: an untitled script goes with a title drawn from its final text."""
+    for script in ZilScript.objects.filter(batch=batch, issue__deleted_at__isnull=True).select_related(
+        "issue", "project", "batch"
+    ):
+        content = dict(script.content or {})
+        if str(script.id) not in ids or content.get("title"):
+            continue
+        before = content.get("auto_title")
+        refresh_auto_title(script, content)
+        if content.get("auto_title") == before:
+            continue
+        with transaction.atomic():
+            script.content = content
+            script.save(update_fields=["content", "updated_at"])
+            script.issue.name = _issue_name(content, script.code, batch)
+            script.issue.updated_by = user
+            script.issue.save(update_fields=["name", "updated_by", "updated_at"])
+
+
 def send_scripts(batch, script_ids, user):
     """Send the chosen ready scripts to the client: those never sent (v1) and those the team changed
     since the client's copy (the next version, whatever the client had decided). Each send freezes a
@@ -524,13 +615,19 @@ def send_scripts(batch, script_ids, user):
     if _portal_mapping(project.id) is None:
         raise ScriptError("The client portal is off for this brand", code="portal_off")
     ids = {str(value) for value in script_ids or []}
+    _name_untitled(batch, ids, user)
     now = timezone.now()
     sent = 0
+    sent_issues = []
     with transaction.atomic():
-        scripts = ZilScript.objects.select_for_update().filter(batch=batch, issue__deleted_at__isnull=True)
+        scripts = (
+            ZilScript.objects.select_for_update(of=("self",))
+            .filter(batch=batch, issue__deleted_at__isnull=True)
+            .select_related("issue")
+        )
         guion = _state(project, SCRIPT_STATE)
         for script in scripts:
-            if str(script.id) not in ids or missing(script.content or {}):
+            if str(script.id) not in ids or missing(script.content or {}, script.issue.target_date):
                 continue
             sent_copy = last_sent(script)
             if script.status != ZilScript.DRAFT and not unsent_changes(script, sent_copy):
@@ -558,6 +655,9 @@ def send_scripts(batch, script_ids, user):
             # a new version starts clean: the client's old decisions don't carry over
             ZilScriptVerdict.objects.filter(script=script).delete(soft=False)
             sent += 1
+            sent_issues.append(script.issue)
+    # the post the client will read about has someone in charge: whoever sent it, unless it has one
+    assign_if_unassigned(sent_issues, user)
     if sent:
         notify_clients_scripts(project, batch, sent)
     return sent
@@ -619,6 +719,18 @@ def _what_changed(before, after):
     return changes
 
 
+# what the client can say of a reference video: its emoji and words, for the comment in Ops
+REACTIONS = {"fire": "🔥 Me encanta", "like": "👍 Va", "doubt": "🤔 No sé", "dislike": "👎 No va"}
+
+
+def reference_lines(content):
+    """The references the client sees, one per line as the team wrote them (none while hidden)."""
+    box = ((content or {}).get("boxes") or {}).get("references") or {}
+    if not box.get("client_visible", True):
+        return []
+    return [line.strip() for line in str(box.get("text") or "").splitlines() if line.strip()]
+
+
 def client_script(script, portal=None, live=False):
     """A script as the client reads it: only what they see (no hidden box, no internal notes), from the
     copy they were sent. On v2 and later: what changed since the copy before and what they asked for
@@ -637,11 +749,15 @@ def client_script(script, portal=None, live=False):
         if not value.get("client_visible", True) or not str(value.get("text") or "").strip():
             continue
         html = _links(value["text"]) if box == "references" else _paragraphs(value["text"])
-        sections.append({"id": f"{script.id}-{box}", "kind": box, "html": html})
+        section = {"id": f"{script.id}-{box}", "kind": box, "html": html}
+        if box == "references":
+            # one per line, so the portal can play the video links in place
+            section["lines"] = reference_lines(content)
+        sections.append(section)
     return {
         "id": str(script.id),
         "code": script.code,
-        "title": content.get("title") or script.issue.name,
+        "title": content.get("title") or content.get("auto_title") or script.issue.name,
         "details": [chip for chip in chips if chip],
         "objective": content.get("objective") or None,
         "parts": [
@@ -665,6 +781,17 @@ def client_script(script, portal=None, live=False):
         "review": window(portal, script) if portal is not None and script.sent_at else None,
         **_previous(script, sent, content),
     }
+
+
+def approved_script_of(issue):
+    """The approved script of a post as the client read it (the copy they were sent, never the text the
+    team keeps editing), for the post's page; None while the post has none or it is not approved."""
+    script = ZilScript.objects.filter(issue=issue, status=ZilScript.APPROVED).select_related("issue").first()
+    sent = last_sent(script) if script is not None else None
+    if sent is None:
+        return None
+    shown = client_script(script)
+    return {key: shown[key] for key in ("id", "code", "title", "details", "objective", "parts", "sections", "version")}
 
 
 def _previous(script, sent, content):
@@ -706,6 +833,7 @@ def _verdict_json(verdict):
         "decision": verdict.decision or None,
         "comments": verdict.comments or [],
         "answers": verdict.answers or {},
+        "reactions": verdict.reactions or {},
         "reason": verdict.reason or "",
     }
 
@@ -721,7 +849,7 @@ def client_verdicts(scripts, user):
             if key in mine:
                 out[key] = _verdict_json(mine[key])
         else:
-            out[key] = {"decision": script.status, "comments": [], "answers": {}, "reason": ""}
+            out[key] = {"decision": script.status, "comments": [], "answers": {}, "reactions": {}, "reason": ""}
     return out
 
 
@@ -739,6 +867,8 @@ def clean_verdict(script, raw):
     if len(comments) > MAX_COMMENTS:
         raise ScriptError("Too many comments")
     answers = raw.get("answers") if isinstance(raw.get("answers"), dict) else {}
+    reactions = raw.get("reactions") if isinstance(raw.get("reactions"), dict) else {}
+    references = set(reference_lines(content))
     return {
         "decision": decision,
         "comments": [
@@ -752,6 +882,8 @@ def clean_verdict(script, raw):
             if isinstance(comment, dict) and str(comment.get("part_id")) in part_ids and _text(comment.get("text"), 1)
         ],
         "answers": {key: _text(value, 2000) for key, value in answers.items() if key in question_ids},
+        # only on the references of the copy they were sent
+        "reactions": {key: value for key, value in reactions.items() if key in references and value in REACTIONS},
         "reason": _text(raw.get("reason"), 2000),
     }
 
@@ -784,6 +916,25 @@ def _answers_html(content, answers):
         if key in questions and value
     ]
     return f"<p>Respuestas:</p><ul>{''.join(rows)}</ul>" if rows else ""
+
+
+def _reactions(content, reactions):
+    """[{link, reaction}] in the order the team listed the references."""
+    return [
+        {"link": line, "reaction": reactions[line]}
+        for line in reference_lines(content)
+        if (reactions or {}).get(line) in REACTIONS
+    ]
+
+
+def _reactions_html(content, reactions):
+    rows = [
+        f"<li>{REACTIONS[item['reaction']]}: "
+        f'<a href="{escape(item["link"])}" target="_blank" rel="noopener noreferrer">{escape(item["link"])}</a></li>'
+        for item in _reactions(content, reactions)
+        if re.match(r"^https?://\S+$", item["link"])
+    ]
+    return f"<p>Referencias:</p><ul>{''.join(rows)}</ul>" if rows else ""
 
 
 def send_review(portal, batch, user):
@@ -827,8 +978,9 @@ def send_review(portal, batch, user):
                 continue
             sent = last_sent(script)
             content = client_content(script, sent)
-            title = content.get("title") or script.issue.name
+            title = content.get("title") or content.get("auto_title") or script.issue.name
             answers = _answers_html(content, verdict.answers or {})
+            references = _reactions_html(content, verdict.reactions or {})
             # what the client said stays on the copy they reviewed (the next version shows it to them)
             if sent is not None:
                 sent.feedback = {
@@ -838,6 +990,7 @@ def send_review(portal, batch, user):
                         for c in verdict.comments or []
                     ],
                     "answers": _answers(content, verdict.answers or {}),
+                    "reactions": _reactions(content, verdict.reactions or {}),
                     "reason": verdict.reason or "",
                 }
                 sent.save(update_fields=["feedback", "updated_at"])
@@ -848,7 +1001,9 @@ def send_review(portal, batch, user):
                     script.issue.save(update_fields=["state", "updated_at"])
                 comments.append(
                     _comment(
-                        script, user, f"<p><strong>Guion aprobado</strong> (versión {script.version})</p>{answers}"
+                        script,
+                        user,
+                        f"<p><strong>Guion aprobado</strong> (versión {script.version})</p>{answers}{references}",
                     )
                 )
             elif verdict.decision == "changes":
@@ -861,13 +1016,19 @@ def send_review(portal, batch, user):
                     )
                 if answers:
                     comments.append(_comment(script, user, answers))
+                if references:
+                    comments.append(_comment(script, user, references))
             else:
                 script.status = ZilScript.DISCARDED
                 if discarded_state is not None:
                     script.issue.state = discarded_state
                     script.issue.save(update_fields=["state", "updated_at"])
                 comments.append(
-                    _comment(script, user, f"<p><strong>Guion descartado</strong></p>{_paragraphs(verdict.reason)}")
+                    _comment(
+                        script,
+                        user,
+                        f"<p><strong>Guion descartado</strong></p>{_paragraphs(verdict.reason)}{references}",
+                    )
                 )
             counts[verdict.decision] += 1
             lines.append(f"{script.code} · {title}: {verdict.decision}")
@@ -896,29 +1057,41 @@ def send_review(portal, batch, user):
             epoch=int(timezone.now().timestamp()),
         )
     if comments:
-        notify_team_of_script_review(batch, user, counts, comments[0])
+        # the notice opens the first script that needs work (else the first one reviewed)
+        reviewed = [script for script in scripts if script.id in verdicts]
+        target = next((script for script in reviewed if verdicts[script.id].decision == "changes"), reviewed[0])
+        notify_team_of_script_review(
+            batch, user, counts, target, next((c for c in comments if c.issue_id == target.issue_id), comments[0])
+        )
     return counts
 
 
-def _scripts_url(project):
+def scripts_path(project, script=None):
+    """The brand's "Guiones" tab, on a script when given (the panel keeps the script in the URL)."""
+    path = f"/{project.workspace.slug}/projects/{project.id}/scripts"
+    return f"{path}?script={script.id}" if script is not None else path
+
+
+def _scripts_url(project, script=None):
     base = (settings.WEB_URL or settings.APP_BASE_URL or "").rstrip("/")
-    return f"{base}/{project.workspace.slug}/projects/{project.id}/scripts"
+    return f"{base}{scripts_path(project, script)}"
 
 
-def notify_team_of_script_review(batch, author, counts, first):
-    """A client sent their review of a batch: one notice (on the first reviewed post, so the inbox
-    opens it) and one email for the whole review."""
+def notify_team_of_script_review(batch, author, counts, script, first):
+    """A client sent their review of a batch: one notice per person and one email for the whole
+    review. Both open the "Guiones" tab on `script` (the first that needs changes, else the first
+    reviewed), whose post and comment `first` the inbox card shows."""
     from plane.utils.agent_pipeline import notify
 
     mapping = _portal_mapping(batch.project_id)
     if mapping is None:
         return
     project = mapping.project
-    issue = Issue.objects.select_related("state").get(pk=first.issue_id)
+    issue = Issue.objects.select_related("state").get(pk=script.issue_id)
     name = (author.display_name or author.first_name or author.email).strip()
     summary = f"{counts['approved']} aprobados · {counts['changes']} con cambios · {counts['discarded']} descartados"
     title = f"{name} (cliente) revisó «{batch.title}»"
-    url = _scripts_url(project)
+    url = _scripts_url(project, script)
     for user in _team_to_notify(mapping):
         Notification.objects.create(
             workspace_id=project.workspace_id,
@@ -932,6 +1105,12 @@ def notify_team_of_script_review(batch, author, counts, first):
             triggered_by=author,
             receiver=user,
             data={
+                # the web inbox opens the scripts tab on this script instead of the post
+                "zil_scripts": {
+                    "batch_id": str(batch.id),
+                    "script_id": str(script.id),
+                    "path": scripts_path(project, script),
+                },
                 "issue": {
                     "id": str(issue.id),
                     "name": issue.name,

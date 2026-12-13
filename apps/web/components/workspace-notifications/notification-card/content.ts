@@ -11,8 +11,17 @@ import type { TNotificationContentMap } from "@/components/workspace-notificatio
 export const ADDITIONAL_NOTIFICATION_CONTENT_MAP: TNotificationContentMap = {};
 
 // Fallback action renderer for fields not in the map
-export const renderAdditionalAction = (notificationField: string, verb: string | undefined) => {
-  const baseAction = !["comment", "archived_at"].includes(notificationField) ? verb : "";
+export const renderAdditionalAction = (
+  notificationField: string,
+  verb: string | undefined,
+  t: (key: string) => string
+) => {
+  const isKnownVerb = verb === "created" || verb === "updated" || verb === "deleted";
+  const baseAction = !["comment", "archived_at"].includes(notificationField)
+    ? isKnownVerb
+      ? t(`work_item_activity.verb_${verb}`)
+      : verb
+    : "";
   return `${baseAction} ${replaceUnderscoreIfSnakeCase(notificationField)}`;
 };
 

@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Check, Clapperboard, ExternalLink, ImageOff, MoveLeft } from "lucide-react";
+import { Check, ChevronDown, Clapperboard, ExternalLink, ImageOff, MoveLeft } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
 import { Button } from "@makeplane/propel/components/button";
 // plane imports
@@ -25,8 +25,10 @@ import type { TPortalPlayback } from "./comments";
 import { dateLocale, dayLabel, isVideo } from "./helpers";
 import { MediaLoading } from "./media-loading";
 import { PortalContent } from "./portal-content";
+import { PortalScriptSheet } from "./script-review/script-sheet";
 import { PortalVideoPlayer } from "./video-player";
 import type { TVideoMarker } from "./video-player";
+import type { TWatchedReport } from "./use-watched";
 
 const portalService = new SitesPortalService();
 
@@ -66,6 +68,7 @@ function PostMediaItem({
   onPlayer,
   onTime,
   onMarker,
+  onWatched,
 }: {
   item: TZilPortalMedia;
   markers: TVideoMarker[];
@@ -73,6 +76,7 @@ function PostMediaItem({
   onPlayer: (element: HTMLVideoElement | null) => void;
   onTime: (seconds: number) => void;
   onMarker: (marker: TVideoMarker) => void;
+  onWatched?: TWatchedReport;
 }) {
   const { t } = useTranslation();
   if (item.kind === "unavailable")
@@ -95,6 +99,7 @@ function PostMediaItem({
         onPlayer={onPlayer}
         onTime={onTime}
         onMarker={onMarker}
+        onWatched={onWatched}
       />
     );
   return <PostMediaImage src={src} name={item.name} />;
@@ -238,6 +243,10 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
     setCurrent(null);
     setFocused(null);
   }, [postId]);
+  // the team sees which posts its clients opened: each one opened, arrows included (not the team previewing)
+  useEffect(() => {
+    if (postId && !preview) void portalService.recordPostView(projectId, postId).catch(() => undefined);
+  }, [projectId, postId, preview]);
   // the same conversation the comments below show (one request, shared): the timelines' marks
   const { data: conversation } = useSWR(postId ? `PORTAL_COMMENTS_${projectId}_${postId}` : null, () =>
     portalService.comments(projectId, postId as string)
@@ -478,6 +487,19 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
                             seek(item.id, marker.at, false);
                             setFocused(marker.id);
                           }}
+                          onWatched={
+                            preview
+                              ? undefined
+                              : (ranges, duration) =>
+                                  void portalService
+                                    .recordVideoWatch(projectId, post.id, {
+                                      media: item.id,
+                                      name: item.name,
+                                      duration,
+                                      ranges,
+                                    })
+                                    .catch(() => undefined)
+                          }
                         />
                       </div>
                     ))}
@@ -500,6 +522,26 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
                       </li>
                     ))}
                   </ul>
+                )}
+                {post.script && (
+                  <details className="group border-y border-subtle">
+                    <summary className="flex w-full cursor-pointer list-none items-center justify-between py-3 text-left text-14 text-primary [&::-webkit-details-marker]:hidden">
+                      <span>{t("zil_portal.approved_script", { version: post.script.version ?? 1 })}</span>
+                      <ChevronDown
+                        className="size-4 text-tertiary transition-transform group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </summary>
+                    <div className="pb-4">
+                      <PortalScriptSheet
+                        script={{ ...post.script, body_html: null, questions: [] }}
+                        verdict={{ decision: null, comments: [], answers: {}, reactions: {}, reason: "" }}
+                        editable={false}
+                        commentable={false}
+                        onChange={() => undefined}
+                      />
+                    </div>
+                  </details>
                 )}
               </div>
               {/* properties (PeekOverviewIssueProperties) */}

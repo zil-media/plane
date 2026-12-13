@@ -21,6 +21,7 @@ import { IssueTypeSwitcher } from "@/components/issues/issue-type-switcher";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
+import { useZilProjectBrandProject } from "@/hooks/use-zil-brands";
 import { useUser } from "@/hooks/store/user";
 import useReloadConfirmations from "@/hooks/use-reload-confirmation";
 import useSize from "@/hooks/use-window-size";
@@ -36,6 +37,7 @@ import { IssueDetailMetaRow } from "./detail-meta-row";
 import { IssueActivity } from "./issue-activity";
 import { IssueParentDetail } from "./parent";
 import { IssueReaction } from "./reactions";
+import { IssueZilScript } from "./zil-script";
 import type { TIssueOperations } from "./root";
 // services init
 const workItemVersionService = new WorkItemVersionService();
@@ -61,6 +63,8 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
   const windowSize = useSize();
   const { data: currentUser } = useUser();
   const { getUserDetails } = useMember();
+  // a brand's post: its description is the copy the client reads under the video
+  const isBrandPost = !!useZilProjectBrandProject(workspaceSlug, projectId);
   const {
     issue: { getIssueById, getIsFetchingIssueDetails },
     peekIssue,
@@ -182,12 +186,15 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
                   ...(isMigrationUpdate ? { skip_activity: "true" } : {}),
                 });
               }}
+              placeholder={isBrandPost ? t("zil_brand.copy_placeholder") : undefined}
               projectId={issue.project_id}
               setIsSubmitting={(value) => setIsSubmitting(value)}
               workspaceSlug={workspaceSlug}
             />
           </DescriptionOverflow>
         )}
+
+        <IssueZilScript workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
         <div className="flex items-center justify-between gap-2">
           {currentUser && (

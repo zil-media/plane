@@ -20,6 +20,7 @@ where they choose a password; after that they sign in with email and password.
 
 # Python imports
 import hashlib
+import json
 import logging
 import re
 import secrets
@@ -27,14 +28,19 @@ from datetime import timedelta
 
 # Django imports
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.html import strip_tags
 
 # Module imports
 from plane.db.models import (
+    FileAsset,
     Issue,
+    IssueAssignee,
     IssueLabel,
+    IssueLink,
     IssueView,
     Label,
     Notification,
@@ -590,6 +596,12 @@ def client_access(mapping):
 # ---------------------------------------------------------------------------
 
 
+def has_copy(description_html):
+    """Whether a post's description says anything: text, or an image (the client reads it as the post's copy)."""
+    html = description_html or ""
+    return bool(strip_tags(html).strip()) or bool(re.search(r"<(img|image-component)\b", html, flags=re.IGNORECASE))
+
+
 def comment_text(comment):
     """A comment as one line of plain text for notices and emails. Its paragraphs stay apart: the
     stored `comment_stripped` glues them ("0:08 · reel.mp4Acá el logo…")."""
@@ -759,6 +771,48 @@ def notify_clients_published(project, issues, portal):
         )
 
 
+def assign_if_unassigned(issues, user):
+    """The posts nobody is assigned to go to `user` (posts made from scripts start without one): the
+    assignment is recorded like any other (the activity tells who took it). Existing assignees are
+    never replaced, and someone who can't be assigned in the brand (a guest, a deactivated member)
+    takes nothing."""
+    from plane.bgtasks.issue_activities_task import issue_activity
+
+    issues = list(issues)
+    if (
+        not issues
+        or not ProjectMember.objects.filter(
+            project_id=issues[0].project_id, member=user, is_active=True, role__gte=ROLE.MEMBER.value
+        ).exists()
+    ):
+        return []
+    taken = set(IssueAssignee.objects.filter(issue__in=issues).values_list("issue_id", flat=True))
+    epoch = int(timezone.now().timestamp())
+    assigned = []
+    for issue in issues:
+        if issue.id in taken:
+            continue
+        IssueAssignee.objects.create(
+            issue=issue,
+            assignee=user,
+            project_id=issue.project_id,
+            workspace_id=issue.workspace_id,
+            created_by=user,
+            updated_by=user,
+        )
+        issue_activity.delay(
+            type="issue.activity.updated",
+            requested_data=json.dumps({"assignee_ids": [str(user.id)]}, cls=DjangoJSONEncoder),
+            actor_id=str(user.id),
+            issue_id=str(issue.id),
+            project_id=str(issue.project_id),
+            current_instance=json.dumps({"assignee_ids": []}),
+            epoch=epoch,
+        )
+        assigned.append(issue)
+    return assigned
+
+
 def publish_posts(portal, issue_ids, user):
     """Publish the chosen items to the client: each opens its window for changes now (an item already
     published keeps the one it has). Their clients get one email. Returns the newly published items."""
@@ -776,9 +830,113 @@ def publish_posts(portal, issue_ids, user):
         ],
         ignore_conflicts=True,
     )
+    # only the posts published now: re-sending an old one changes nothing about who has it
+    assign_if_unassigned(fresh, user)
     if portal.enabled:
         notify_clients_published(project, fresh, portal)
     return fresh
+
+
+def media_issue_ids(issue_ids):
+    """Of these items, the ids of those with a video or an image to show (uploaded, or a Drive link)."""
+    with_files = set(
+        FileAsset.objects.filter(
+            issue_id__in=issue_ids,
+            entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+            is_uploaded=True,
+            is_deleted=False,
+        )
+        .filter(Q(attributes__type__startswith="video/") | Q(attributes__type__startswith="image/"))
+        .values_list("issue_id", flat=True)
+    )
+    with_drive = set(
+        IssueLink.objects.filter(issue_id__in=issue_ids, url__contains="drive.google.com").values_list(
+            "issue_id", flat=True
+        )
+    )
+    return with_files | with_drive
+
+
+def review_state_of(project):
+    """The project's "Aprobación cliente" state, or None."""
+    return State.objects.filter(project=project, name__iexact=REVIEW_STATE).first()
+
+
+UNSENT_REVIEW_MESSAGE = (
+    'A post in "Aprobación cliente" is one the client was sent: moving it there publishes it to the client and '
+    'emails them, so a person confirms it in Ops ("¿Enviar al cliente?"). Create or keep the post in another '
+    'state; then move it to "Aprobación cliente" from Ops, or send it with POST '
+    "/api/workspaces/<slug>/projects/<project_id>/zil-portal/posts/<issue_id>/send/."
+)
+
+
+def unsent_review_error(project_id, state, instance=None):
+    """The message for a create or update that would put a post in "Aprobación cliente" without sending
+    it to the client (the client would never hear of it while Ops shows it as sent), else None.
+
+    Only brands whose portal is on, and only posts not published yet: a published post comes back to
+    review with a plain update (the client already has it), as in the Ops dialog.
+    """
+    if state is None or (state.name or "").strip().lower() != REVIEW_STATE.lower():
+        return None
+    if instance is not None and instance.state_id == state.id:
+        return None
+    if not ZilClientPortal.objects.filter(project_id=project_id, enabled=True).exists():
+        return None
+    if instance is not None and ZilPostReview.objects.filter(issue_id=instance.id).exists():
+        return None
+    return UNSENT_REVIEW_MESSAGE
+
+
+def post_gaps(issue):
+    """What a post still lacks before the client sees it, as codes (they warn, they never block)."""
+    gaps = []
+    if issue.id not in media_issue_ids([issue.id]):
+        gaps.append("media")
+    if not (issue.description_stripped or "").strip():
+        gaps.append("copy")
+    if issue.target_time is None:
+        gaps.append("time")
+    return gaps
+
+
+def send_to_client(portal, issue, user):
+    """Move a post into "Aprobación cliente" and publish it to the client, in one transaction: the
+    state, the "Visible al cliente" label (added when missing) and the publication (publish_posts: the
+    window for changes opens and the clients get one email). Safe to repeat: a post already published
+    keeps its window and nobody is emailed twice.
+
+    Returns None when the project has no "Aprobación cliente" state, else (published_now, before,
+    after): `before` and `after` carry state_id and label_ids, for the activity log.
+    """
+    project = portal.project
+    review = review_state_of(project)
+    if review is None:
+        return None
+    with transaction.atomic():
+        locked = Issue.issue_objects.select_for_update(of=("self",)).get(pk=issue.pk)
+        label_ids = set(
+            IssueLabel.objects.filter(issue_id=locked.id, label__deleted_at__isnull=True).values_list(
+                "label_id", flat=True
+            )
+        )
+        before = {"state_id": str(locked.state_id), "label_ids": sorted(str(i) for i in label_ids)}
+        if locked.state_id != review.id:
+            locked.state = review
+            locked.updated_by = user
+            locked.save(update_fields=["state", "updated_by", "updated_at"])
+        visible = Label.objects.filter(project=project, name__iexact=VISIBLE_LABEL).order_by("created_at").first()
+        if visible is None:
+            visible = Label.objects.create(
+                name=VISIBLE_LABEL, color="#16A34A", project=project, workspace_id=project.workspace_id, created_by=user
+            )
+        if visible.id not in label_ids:
+            IssueLabel.objects.create(
+                issue=locked, label=visible, project=project, workspace_id=project.workspace_id, created_by=user
+            )
+        fresh = publish_posts(portal, [locked.id], user)
+    after = {"state_id": str(review.id), "label_ids": sorted({*before["label_ids"], str(visible.id)})}
+    return bool(fresh), before, after
 
 
 def notify_clients_reply(issue, comment):
@@ -978,8 +1136,6 @@ def notify_team_of_client_round(issue, comments, author, round_number):
 
 
 def _json(raw):
-    import json
-
     try:
         return json.loads(raw) if isinstance(raw, str) else (raw or {})
     except (TypeError, ValueError):

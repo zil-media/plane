@@ -10,6 +10,7 @@ import { ChevronDown, CircleHelp, MessageSquare, Trash2 } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
+import { VideoReferences } from "@plane/blocks/video-references";
 import type {
   TZilPortalScript,
   TZilPortalScriptComment,
@@ -351,10 +352,30 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
                   aria-hidden="true"
                 />
               </summary>
-              <div
-                className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
-                dangerouslySetInnerHTML={{ __html: section.html }}
-              />
+              {section.kind === "references" && section.lines ? (
+                <div className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary">
+                  <VideoReferences
+                    lines={section.lines}
+                    withOthers
+                    reactions={verdict.reactions ?? {}}
+                    onReact={
+                      editable
+                        ? (link, reaction) => {
+                            const reactions = { ...verdict.reactions };
+                            if (reaction) reactions[link] = reaction;
+                            else delete reactions[link];
+                            onChange({ ...verdict, reactions });
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              ) : (
+                <div
+                  className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
+                  dangerouslySetInnerHTML={{ __html: section.html }}
+                />
+              )}
             </details>
           ))}
         </div>

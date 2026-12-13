@@ -370,6 +370,8 @@
   "member": "{count, plural, one{# anggota} other{# anggota}}",
   "new_password_must_be_different_from_old_password": "Kata sandi baru harus berbeda dari kata sandi lama",
   "edited": "disunting",
+  "commented": "berkomentar",
+  "saved": "Tersimpan",
   "entity_detail_toolbar": "Tindakan",
   "bot": "Bot",
   "settings_description": "Kelola akun, ruang kerja, dan preferensi proyek Anda di satu tempat. Beralih antar tab untuk mengonfigurasi dengan mudah.",

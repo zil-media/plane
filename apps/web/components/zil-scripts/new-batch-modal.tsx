@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
@@ -15,7 +15,7 @@ type Props = {
   isOpen: boolean;
   onClose: () => void;
   onCreate: (data: { title: string; count: number }) => Promise<void>;
-  /** the name it suggests (the month after the last tab) */
+  /** the name it hints at (the month after the last tab): a placeholder, never typed for them */
   suggestedTitle: string;
 };
 
@@ -26,10 +26,6 @@ export function ZilNewBatchModal({ isOpen, onClose, onCreate, suggestedTitle }: 
   const [count, setCount] = useState("10");
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  // each time it opens, the name of the month that comes next
-  useEffect(() => {
-    if (isOpen) setTitle(suggestedTitle);
-  }, [isOpen, suggestedTitle]);
 
   const submit = async () => {
     const amount = Number(count);
@@ -76,7 +72,7 @@ export function ZilNewBatchModal({ isOpen, onClose, onCreate, suggestedTitle }: 
                     setTitle(event.target.value);
                     setError(null);
                   }}
-                  placeholder={t("zil_scripts.batch_name_placeholder")}
+                  placeholder={suggestedTitle || t("zil_scripts.batch_name_placeholder")}
                   aria-invalid={error === t("zil_scripts.batch_name_required")}
                   autoComplete="off"
                 />

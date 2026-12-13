@@ -25,7 +25,7 @@ const portalService = new SitesPortalService();
 
 export const scriptBatchKey = (projectId: string, batchId: string) => `PORTAL_SCRIPTS_${projectId}_${batchId}`;
 
-const EMPTY: TZilPortalScriptVerdict = { decision: null, comments: [], answers: {}, reason: "" };
+const EMPTY: TZilPortalScriptVerdict = { decision: null, comments: [], answers: {}, reactions: {}, reason: "" };
 
 const DECISION_TONE: Record<TZilPortalScriptDecision | "pending", string> = {
   approved: "bg-success-subtle text-success-primary",
@@ -93,17 +93,28 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   const waiting = useRef<Record<string, () => Promise<void>>>({});
   const inFlight = useRef<Set<Promise<void>>>(new Set());
 
-  // where the client left off: the first script without a decision, once per batch
+  // the scripts the client touched since opening the batch: their verdict on screen is the newest
+  const edited = useRef<Set<string>>(new Set());
+  // what the server keeps, each time it answers (a reopened batch first shows the copy cached from
+  // before, then the fresh one), and where the client left off: the first script without a decision,
+  // once per batch
   useEffect(() => {
     if (!data || !batchId) return;
+    setVerdicts((current) => {
+      const next = { ...data.verdicts };
+      for (const id of edited.current) if (current[id]) next[id] = current[id];
+      return next;
+    });
     if (loadedFor.current === batchId) return;
     loadedFor.current = batchId;
-    setVerdicts(data.verdicts);
     const first = data.batch.scripts.findIndex((script) => !data.verdicts[script.id]?.decision);
     setIndex(first < 0 ? data.batch.scripts.length : first);
   }, [data, batchId]);
   useEffect(() => {
-    if (!batchId) loadedFor.current = null;
+    if (!batchId) {
+      loadedFor.current = null;
+      edited.current = new Set();
+    }
   }, [batchId]);
   useEffect(() => {
     setNeedFeedback(false);
@@ -123,6 +134,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
 
   // a decision is kept right away; typing (comments, answers) once it pauses
   const save = (scriptId: string, next: TZilPortalScriptVerdict, now = true) => {
+    edited.current.add(scriptId);
     setVerdicts((current) => ({ ...current, [scriptId]: next }));
     if (preview || !batchId) return;
     window.clearTimeout(timers.current[scriptId]);

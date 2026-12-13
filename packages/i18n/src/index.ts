@@ -9,6 +9,7 @@ export { TranslationProvider } from "./provider";
 
 // Hooks
 export { useTranslation } from "./hooks/use-translation";
+export { useDateLocale } from "./hooks/use-translation";
 export type { TTranslationStore } from "./hooks/use-translation";
 
 // Types
@@ -19,6 +20,7 @@ export type { TNamespace } from "./constants/namespaces";
 // Utilities
 export { setLanguage } from "./core/set-language";
 export { initPromise } from "./core";
+export { applyDateLocale, getDateLocale } from "./core/date-locale";
 
 // Constants
 export { FALLBACK_LANGUAGE, SUPPORTED_LANGUAGES, LANGUAGE_STORAGE_KEY } from "./constants/language";

@@ -20,18 +20,24 @@ from plane.app.views import (
     ProjectMemberPreferenceEndpoint,
 )
 from plane.app.views.project.zil_brand import (
+    ZilProjectPostSendEndpoint,
     ZilProjectPublishEndpoint,
     ZilProjectVideoAlertsEndpoint,
     ZilMyBrandsEndpoint,
     ZilProjectBrandEndpoint,
     ZilProjectPortalEndpoint,
+    ZilProjectPostActivityEndpoint,
     ZilProjectPortalInviteEndpoint,
+    ZilProjectClientAccessEndpoint,
+    ZilProjectClientAccessDetailEndpoint,
     ZilPageClientCommentsEndpoint,
     ZilPageClientCommentDetailEndpoint,
 )
 from plane.app.views.project.zil_shoot import ZilIssueShootEndpoint
 from plane.app.views.project.zil_scripts import (
+    ZilScriptBatchDetailEndpoint,
     ZilScriptBatchesEndpoint,
+    ZilScriptByIssueEndpoint,
     ZilScriptBatchScriptsEndpoint,
     ZilScriptBatchSendEndpoint,
     ZilScriptBatchShootEndpoint,
@@ -52,6 +58,16 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/",
         ZilScriptBatchesEndpoint.as_view(),
         name="zil-script-batches",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/",
+        ZilScriptBatchDetailEndpoint.as_view(),
+        name="zil-script-batch-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/by-issue/<uuid:issue_id>/",
+        ZilScriptByIssueEndpoint.as_view(),
+        name="zil-script-by-issue",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/scripts/",
@@ -91,14 +107,34 @@ urlpatterns = [
         name="zil-project-portal-publish",
     ),
     path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/posts/<uuid:issue_id>/send/",
+        ZilProjectPostSendEndpoint.as_view(),
+        name="zil-project-post-send",
+    ),
+    path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/video-alerts/",
         ZilProjectVideoAlertsEndpoint.as_view(),
         name="zil-project-video-alerts",
     ),
     path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/posts/<uuid:issue_id>/activity/",
+        ZilProjectPostActivityEndpoint.as_view(),
+        name="zil-project-post-activity",
+    ),
+    path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/",
         ZilProjectPortalEndpoint.as_view(),
         name="zil-project-portal",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/client-access/",
+        ZilProjectClientAccessEndpoint.as_view(),
+        name="zil-project-client-access",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/client-access/<str:invite_id>/",
+        ZilProjectClientAccessDetailEndpoint.as_view(),
+        name="zil-project-client-access-detail",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/clients/<uuid:client_id>/invite/",

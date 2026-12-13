@@ -7,6 +7,8 @@
 import { useCallback } from "react";
 import { useTranslation as useI18nextTranslation } from "react-i18next";
 import { SUPPORTED_LANGUAGES, LANGUAGE_STORAGE_KEY } from "../constants/language";
+import { applyDateLocale, getDateLocale } from "../core/date-locale";
+import type { Locale } from "date-fns";
 import type { TLanguage, ILanguageOption } from "../types";
 
 export type TTranslationStore = {
@@ -46,6 +48,7 @@ export function useTranslation(): TTranslationStore {
     (lng: TLanguage) => {
       void (async () => {
         try {
+          await applyDateLocale(lng);
           await i18n.changeLanguage(lng);
           if (typeof window === "undefined") return;
           localStorage.setItem(LANGUAGE_STORAGE_KEY, lng);
@@ -65,4 +68,13 @@ export function useTranslation(): TTranslationStore {
     changeLanguage,
     languages: SUPPORTED_LANGUAGES,
   };
+}
+
+/**
+ * The date-fns locale of the active language, for components that hand a `locale` to a date-fns
+ * based widget (e.g. react-day-picker). Subscribes to language changes so it re-renders on a switch.
+ */
+export function useDateLocale(): Locale {
+  useI18nextTranslation();
+  return getDateLocale();
 }
