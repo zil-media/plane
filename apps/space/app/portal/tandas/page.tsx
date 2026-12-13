@@ -22,9 +22,10 @@ import { usePortalGuard } from "@/components/portal/use-portal-guard";
 const portalService = new SitesPortalService();
 
 /** Today as YYYY-MM-DD in the person's own clock (a shoot date has no hour). */
+const pad = (n: number) => String(n).padStart(2, "0");
+
 function today(): string {
   const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
@@ -59,12 +60,7 @@ function ShootCard({ shoot }: { shoot: TZilPortalShoot }) {
         className="flex flex-col gap-3 rounded-md border border-subtle p-4 hover:border-strong hover:bg-layer-1"
       >
         <div className="flex items-center gap-2">
-          <PortalBrandLogo
-            name={shoot.brand.name}
-            logoUrl={shoot.brand.logo_url}
-            color={shoot.brand.color}
-            size={24}
-          />
+          <PortalBrandLogo name={shoot.brand.name} logoUrl={shoot.brand.logo_url} color={shoot.brand.color} size={24} />
           <span className="truncate text-13 text-secondary">{shoot.brand.name}</span>
         </div>
         <span className="text-14 font-medium text-primary">{shoot.name}</span>

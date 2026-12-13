@@ -50,7 +50,13 @@ function Links({ links }: { links: TZilPortalShootLink[] }) {
 }
 
 /** "Grabado": the link to the raw footage, then the tanda goes to the editor. */
-function RecordForm({ shoot, onDone }: { shoot: TZilPortalShootDetail; onDone: (next: TZilPortalShootDetail) => void }) {
+function RecordForm({
+  shoot,
+  onDone,
+}: {
+  shoot: TZilPortalShootDetail;
+  onDone: (next: TZilPortalShootDetail) => void;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [link, setLink] = useState("");
@@ -59,7 +65,15 @@ function RecordForm({ shoot, onDone }: { shoot: TZilPortalShootDetail; onDone: (
 
   if (!open)
     return (
-      <Button variant="primary" size="lg" stretch="auto" onClick={() => setOpen(true)} label={t("zil_portal.shoots.mark_recorded")} />
+      <div className="flex">
+        <Button
+          variant="primary"
+          size="lg"
+          stretch="auto"
+          onClick={() => setOpen(true)}
+          label={t("zil_portal.shoots.mark_recorded")}
+        />
+      </div>
     );
 
   const submit = async () => {
@@ -92,11 +106,16 @@ function RecordForm({ shoot, onDone }: { shoot: TZilPortalShootDetail; onDone: (
         placeholder={t("zil_portal.shoots.link_placeholder")}
         aria-label={t("zil_portal.shoots.recorded_title")}
         className={fieldClass}
-        autoFocus
       />
       {error && <p className="text-13 text-danger-primary">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" size="sm" stretch="auto" onClick={() => setOpen(false)} label={t("zil_portal.shoots.cancel")} />
+        <Button
+          variant="secondary"
+          size="sm"
+          stretch="auto"
+          onClick={() => setOpen(false)}
+          label={t("zil_portal.shoots.cancel")}
+        />
         <span className={cn("inline-flex", saving && "opacity-70")}>
           <Button
             variant="primary"
@@ -146,7 +165,11 @@ function ShootComments({ shoot, onAdded }: { shoot: TZilPortalShootDetail; onAdd
             <span className="text-13 font-medium text-primary">{comment.author}</span>
             <span className="text-12 text-tertiary">{renderFormattedDate(comment.created_at)}</span>
           </div>
-          <PortalContent id={comment.id} assetBase={`/api/public/portal/shoots/${shoot.id}/assets/`} html={comment.html} />
+          <PortalContent
+            id={comment.id}
+            assetBase={`/api/public/portal/shoots/${shoot.id}/assets/`}
+            html={comment.html}
+          />
         </div>
       ))}
       <div className="flex flex-col gap-2">
@@ -181,16 +204,22 @@ const PortalShootPage = observer(function PortalShootPage() {
   const { t } = useTranslation();
   const ready = usePortalGuard();
   const { shootId } = useParams<{ shootId: string }>();
-  const { data: shoot, error, mutate } = useSWR(ready ? `PORTAL_SHOOT_${shootId}` : null, () =>
-    portalService.shoot(shootId)
-  );
+  const {
+    data: shoot,
+    error,
+    mutate,
+  } = useSWR(ready ? `PORTAL_SHOOT_${shootId}` : null, () => portalService.shoot(shootId));
   const [dropping, setDropping] = useState<string | null>(null);
   const assetBase = `/api/public/portal/shoots/${shootId}/assets/`;
 
   if (error)
     return (
       <PortalShell>
-        <PortalMessage assetKey="invalid-link" title={t("zil_portal.shoots.error_title")} text={t("zil_portal.try_again")} />
+        <PortalMessage
+          assetKey="invalid-link"
+          title={t("zil_portal.shoots.error_title")}
+          text={t("zil_portal.try_again")}
+        />
       </PortalShell>
     );
 
