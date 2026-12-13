@@ -20,6 +20,7 @@ from plane.app.views import (
     ProjectMemberPreferenceEndpoint,
 )
 from plane.app.views.project.zil_brand import (
+    ZilProjectPostSendEndpoint,
     ZilProjectPublishEndpoint,
     ZilProjectVideoAlertsEndpoint,
     ZilMyBrandsEndpoint,
@@ -79,6 +80,11 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/publish/",
         ZilProjectPublishEndpoint.as_view(),
         name="zil-project-portal-publish",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/posts/<uuid:issue_id>/send/",
+        ZilProjectPostSendEndpoint.as_view(),
+        name="zil-project-post-send",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/video-alerts/",

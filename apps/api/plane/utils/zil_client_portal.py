@@ -28,13 +28,16 @@ from datetime import timedelta
 # Django imports
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.html import strip_tags
 
 # Module imports
 from plane.db.models import (
+    FileAsset,
     Issue,
     IssueLabel,
+    IssueLink,
     IssueView,
     Label,
     Notification,
@@ -758,6 +761,82 @@ def publish_posts(portal, issue_ids, user):
     if portal.enabled:
         notify_clients_published(project, fresh, portal)
     return fresh
+
+
+def media_issue_ids(issue_ids):
+    """Of these items, the ids of those with a video or an image to show (uploaded, or a Drive link)."""
+    with_files = set(
+        FileAsset.objects.filter(
+            issue_id__in=issue_ids,
+            entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+            is_uploaded=True,
+            is_deleted=False,
+        )
+        .filter(Q(attributes__type__startswith="video/") | Q(attributes__type__startswith="image/"))
+        .values_list("issue_id", flat=True)
+    )
+    with_drive = set(
+        IssueLink.objects.filter(issue_id__in=issue_ids, url__contains="drive.google.com").values_list(
+            "issue_id", flat=True
+        )
+    )
+    return with_files | with_drive
+
+
+def review_state_of(project):
+    """The project's "Aprobación cliente" state, or None."""
+    return State.objects.filter(project=project, name__iexact=REVIEW_STATE).first()
+
+
+def post_gaps(issue):
+    """What a post still lacks before the client sees it, as codes (they warn, they never block)."""
+    gaps = []
+    if issue.id not in media_issue_ids([issue.id]):
+        gaps.append("media")
+    if not (issue.description_stripped or "").strip():
+        gaps.append("copy")
+    if issue.target_time is None:
+        gaps.append("time")
+    return gaps
+
+
+def send_to_client(portal, issue, user):
+    """Move a post into "Aprobación cliente" and publish it to the client, in one transaction: the
+    state, the "Visible al cliente" label (added when missing) and the publication (publish_posts: the
+    window for changes opens and the clients get one email). Safe to repeat: a post already published
+    keeps its window and nobody is emailed twice.
+
+    Returns None when the project has no "Aprobación cliente" state, else (published_now, before,
+    after): `before` and `after` carry state_id and label_ids, for the activity log.
+    """
+    project = portal.project
+    review = review_state_of(project)
+    if review is None:
+        return None
+    with transaction.atomic():
+        locked = Issue.issue_objects.select_for_update(of=("self",)).get(pk=issue.pk)
+        label_ids = set(
+            IssueLabel.objects.filter(issue_id=locked.id, label__deleted_at__isnull=True).values_list(
+                "label_id", flat=True
+            )
+        )
+        before = {"state_id": str(locked.state_id), "label_ids": sorted(str(i) for i in label_ids)}
+        if locked.state_id != review.id:
+            locked.state = review
+            locked.updated_by = user
+            locked.save(update_fields=["state", "updated_by", "updated_at"])
+        visible = Label.objects.filter(project=project, name__iexact=VISIBLE_LABEL).order_by("created_at").first()
+        if visible is None:
+            visible = Label.objects.create(
+                name=VISIBLE_LABEL, color="#16A34A", project=project, workspace_id=project.workspace_id, created_by=user
+            )
+        if visible.id not in label_ids:
+            IssueLabel.objects.create(
+                issue=locked, label=visible, project=project, workspace_id=project.workspace_id, created_by=user
+            )
+        fresh = publish_posts(portal, [locked.id], user)
+    after = {"state_id": str(review.id), "label_ids": sorted({*before["label_ids"], str(visible.id)})}
+    return bool(fresh), before, after
 
 
 def notify_clients_reply(issue, comment):
