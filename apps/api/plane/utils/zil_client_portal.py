@@ -841,6 +841,32 @@ def review_state_of(project):
     return State.objects.filter(project=project, name__iexact=REVIEW_STATE).first()
 
 
+UNSENT_REVIEW_MESSAGE = (
+    'A post in "Aprobación cliente" is one the client was sent: moving it there publishes it to the client and '
+    'emails them, so a person confirms it in Ops ("¿Enviar al cliente?"). Create or keep the post in another '
+    'state; then move it to "Aprobación cliente" from Ops, or send it with POST '
+    "/api/workspaces/<slug>/projects/<project_id>/zil-portal/posts/<issue_id>/send/."
+)
+
+
+def unsent_review_error(project_id, state, instance=None):
+    """The message for a create or update that would put a post in "Aprobación cliente" without sending
+    it to the client (the client would never hear of it while Ops shows it as sent), else None.
+
+    Only brands whose portal is on, and only posts not published yet: a published post comes back to
+    review with a plain update (the client already has it), as in the Ops dialog.
+    """
+    if state is None or (state.name or "").strip().lower() != REVIEW_STATE.lower():
+        return None
+    if instance is not None and instance.state_id == state.id:
+        return None
+    if not ZilClientPortal.objects.filter(project_id=project_id, enabled=True).exists():
+        return None
+    if instance is not None and ZilPostReview.objects.filter(issue_id=instance.id).exists():
+        return None
+    return UNSENT_REVIEW_MESSAGE
+
+
 def post_gaps(issue):
     """What a post still lacks before the client sees it, as codes (they warn, they never block)."""
     gaps = []

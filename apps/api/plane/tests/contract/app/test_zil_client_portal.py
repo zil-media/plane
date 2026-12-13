@@ -2388,22 +2388,121 @@ class TestSendToClient:
         assert answer.status_code == 403
         assert not ZilPostReview.objects.exists()
 
+
+@pytest.mark.contract
+class TestUnsentPostsStayOutOfReview:
+    """ "Aprobación cliente" means the client was sent the post: a create or update that would put an
+    unsent post there (API, MCP, a script) is refused and points to the send flow."""
+
+    def _app(self, project, issue=None):
+        base = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/"
+        return f"{base}{issue.id}/" if issue else base
+
+    def _v1(self, project, issue=None):
+        base = f"/api/v1/workspaces/{project.workspace.slug}/projects/{project.id}/issues/"
+        return f"{base}{issue.id}/" if issue else base
+
+    def _review(self, project):
+        return State.objects.get(project=project, name=REVIEW_STATE)
+
     @pytest.mark.django_db
-    def test_the_normal_issue_update_to_review_still_works_and_publishes_nothing(self, kfc, create_user, emails):
+    def test_creating_a_post_in_review_is_refused_and_nothing_is_created_or_sent(self, kfc, create_user, emails):
         project = kfc.project
         team_member(project, create_user)
-        issue = self._post(project)
-        review = State.objects.get(project=project, name=REVIEW_STATE)
+        emails.reset_mock()
+
+        answer = as_user(create_user).post(
+            self._app(project), {"name": LONG_TITLE, "state_id": str(self._review(project).id)}, format="json"
+        )
+
+        assert answer.status_code == 400
+        assert "Aprobación cliente" in json.dumps(answer.json(), ensure_ascii=False)
+        assert "/zil-portal/posts/" in json.dumps(answer.json())
+        assert not Issue.objects.filter(project=project, name=LONG_TITLE).exists()
+        assert not ZilPostReview.objects.exists()
+        emails.assert_not_called()
+
+    @pytest.mark.django_db
+    def test_moving_an_unsent_post_into_review_is_refused_and_it_keeps_its_state(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = item(project, LONG_TITLE, published=False, visible=False)
         emails.reset_mock()
 
         answer = as_user(create_user).patch(
-            f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/{issue.id}/",
-            {"state_id": str(review.id)},
+            self._app(project, issue), {"state_id": str(self._review(project).id)}, format="json"
+        )
+
+        issue.refresh_from_db()
+        assert answer.status_code == 400
+        assert issue.state.name == "Diseño"
+        assert not ZilPostReview.objects.filter(issue=issue).exists()
+        emails.assert_not_called()
+
+    @pytest.mark.django_db
+    def test_the_public_api_used_by_the_mcp_refuses_it_too(self, kfc, create_user, api_key_client, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = item(project, LONG_TITLE, published=False, visible=False)
+        review = self._review(project)
+
+        created = api_key_client.post(
+            self._v1(project), {"name": "Otro posteo", "state": str(review.id)}, format="json"
+        )
+        moved = api_key_client.patch(self._v1(project, issue), {"state": str(review.id)}, format="json")
+
+        issue.refresh_from_db()
+        assert created.status_code == 400, created.content
+        assert "Aprobación cliente" in json.dumps(created.json(), ensure_ascii=False)
+        assert not Issue.objects.filter(project=project, name="Otro posteo").exists()
+        assert moved.status_code == 400, moved.content
+        assert issue.state.name == "Diseño"
+
+    @pytest.mark.django_db
+    def test_a_post_the_client_already_has_comes_back_to_review_with_a_plain_update(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        issue = item(project, LONG_TITLE, state_name="Diseño", published=True)
+
+        answer = as_user(create_user).patch(
+            self._app(project, issue), {"state_id": str(self._review(project).id)}, format="json"
+        )
+
+        issue.refresh_from_db()
+        assert answer.status_code == 204, answer.content
+        assert issue.state.name == REVIEW_STATE
+
+    @pytest.mark.django_db
+    def test_with_the_portal_off_review_is_a_plain_state(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        ZilClientPortal.objects.filter(project=project).update(enabled=False)
+        issue = item(project, LONG_TITLE, published=False, visible=False)
+
+        moved = as_user(create_user).patch(
+            self._app(project, issue), {"state_id": str(self._review(project).id)}, format="json"
+        )
+        created = as_user(create_user).post(
+            self._app(project), {"name": "Otro posteo", "state_id": str(self._review(project).id)}, format="json"
+        )
+
+        issue.refresh_from_db()
+        assert moved.status_code == 204 and issue.state.name == REVIEW_STATE
+        assert created.status_code == 201, created.content
+
+    @pytest.mark.django_db
+    def test_other_changes_to_a_post_already_in_review_still_save(self, kfc, create_user, emails):
+        project = kfc.project
+        team_member(project, create_user)
+        # a post left in review before the guard existed: editing it must keep working
+        issue = item(project, LONG_TITLE, state_name=REVIEW_STATE, published=False, visible=False)
+
+        answer = as_user(create_user).patch(
+            self._app(project, issue),
+            {"name": "Nuevo título", "state_id": str(self._review(project).id)},
             format="json",
         )
 
-        assert answer.status_code == 204, answer.content
         issue.refresh_from_db()
-        assert issue.state_id == review.id
-        assert not ZilPostReview.objects.filter(issue=issue).exists()
-        emails.assert_not_called()
+        assert answer.status_code == 204, answer.content
+        assert issue.name == "Nuevo título"
