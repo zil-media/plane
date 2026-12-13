@@ -45,7 +45,8 @@ describe("with the Spanish locale", () => {
   it("writes the day before the month", () => {
     setDefaultOptions({ locale: es });
     expect(localizeDateFormatToken("MMM dd, yyyy")).toBe("dd MMM yyyy");
-    expect(localizeDateFormatToken("MMM d, yyyy h:mma")).toBe("d MMM yyyy h:mma");
+    expect(localizeDateFormatToken("MMM d, yyyy h:mma")).toBe("d MMM yyyy HH:mm");
+    expect(localizeDateFormatToken("hh:mm a")).toBe("HH:mm");
     expect(localizeDateFormatToken("MMM dd")).toBe("dd MMM");
     expect(localizeDateFormatToken("MMM, yyyy")).toBe("MMM yyyy");
     expect(localizeDateFormatToken("MMM")).toBe("MMM");

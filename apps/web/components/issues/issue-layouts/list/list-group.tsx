@@ -10,7 +10,7 @@ import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
 import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { observer } from "mobx-react";
 // plane imports
-import { DRAG_ALLOWED_GROUPS } from "@plane/constants";
+import { ALL_ISSUES, DRAG_ALLOWED_GROUPS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { setToast } from "@plane/blocks/toast";
 import type {
@@ -272,7 +272,7 @@ export const ListGroup = observer(function ListGroup(props: Props) {
           groupID={group.id}
           groupBy={group_by}
           icon={group.icon}
-          title={group.name}
+          title={group.id === ALL_ISSUES && !isEpic ? t("default_global_view.all_issues") : group.name}
           count={groupIssueCount}
           issuePayload={group.payload}
           canEditProperties={canEditProperties}

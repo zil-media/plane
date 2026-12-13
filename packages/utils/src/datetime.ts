@@ -38,7 +38,9 @@ export const localizeDateFormatToken = (formatToken: string): string => {
   return formatToken
     .replace(/\b(MMMM?) (dd?), (y{4})/g, "$2 $1 $3")
     .replace(/\b(MMMM?), (y{4})/g, "$1 $2")
-    .replace(/\b(MMMM?) (dd?)\b/g, "$2 $1");
+    .replace(/\b(MMMM?) (dd?)\b/g, "$2 $1")
+    // these languages read the clock in 24 hours: "8:57PM" is "20:57"
+    .replace(/\bh{1,2}:mm ?a+/g, "HH:mm");
 };
 
 const capitalize = (value: string): string => value.charAt(0).toLocaleUpperCase() + value.slice(1);
