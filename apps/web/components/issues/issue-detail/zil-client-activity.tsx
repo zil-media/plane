@@ -7,6 +7,7 @@
 import useSWR from "swr";
 import { CircleCheck, Eye, Play } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
+import { formatLocalizedDate } from "@plane/utils";
 import type { TZilPostClientActivity } from "@plane/types";
 // components
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
@@ -15,8 +16,7 @@ import { ZilBrandService } from "@/services/zil-brand.service";
 
 const zilBrandService = new ZilBrandService();
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (iso: string) => formatLocalizedDate(iso, "d MMM, HH:mm");
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 

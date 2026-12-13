@@ -576,7 +576,11 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
       if (outcome.action === "sent") {
         // the server moved the post, added "Visible al cliente" and published it: show that, and
         // send only what else came with the move (e.g. the card's order)
-        const applied = { state_id: outcome.sent.state_id, label_ids: outcome.sent.label_ids };
+        const applied = {
+          state_id: outcome.sent.state_id,
+          label_ids: outcome.sent.label_ids,
+          assignee_ids: outcome.sent.assignee_ids,
+        };
         this.rootIssueStore.issues.updateIssue(issueId, applied);
         this.updateIssueList({ ...issueBeforeUpdate, ...applied } as TIssue, issueBeforeUpdate);
         issueBeforeUpdate = { ...issueBeforeUpdate, ...applied } as TIssue;

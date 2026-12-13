@@ -236,7 +236,7 @@ export type TZilSendPreview = {
 };
 
 /** What the server did when the post was sent to the client. */
-export type TZilSendResult = { published: boolean; state_id: string; label_ids: string[] };
+export type TZilSendResult = { published: boolean; state_id: string; label_ids: string[]; assignee_ids: string[] };
 
 /** One timed part of a script (Gancho, Desarrollo, Cierre…, named as the team wrote it): what is
  * said, what reads on screen and what is shown. Any of the three can be missing. */

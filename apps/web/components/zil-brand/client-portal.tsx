@@ -17,7 +17,7 @@ import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
 import { setToast } from "@plane/blocks/toast";
 import type { TZilPortalClientAccess } from "@plane/types";
-import { copyTextToClipboard } from "@plane/utils";
+import { copyTextToClipboard, formatLocalizedDate } from "@plane/utils";
 // hooks
 import { useZilClientAccess, useZilProjectPortal } from "@/hooks/use-zil-brands";
 // services
@@ -49,9 +49,7 @@ const STATUS_KEY: Record<TZilPortalClientAccess["status"], string> = {
 /** When a client was last in the portal (before it recorded visits: their last login), day and hour. */
 const seenOf = (client: TZilPortalClientAccess) => {
   const when = client.last_visit ?? client.last_login;
-  return when
-    ? new Date(when).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-    : null;
+  return when ? formatLocalizedDate(when, "d MMM, HH:mm") : null;
 };
 
 /** One of the client's limits on changes: a whole number, saved when it changes and the field is left. */

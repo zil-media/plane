@@ -583,8 +583,19 @@ class ZilProjectPostSendEndpoint(BaseAPIView):
                 epoch=int(timezone.now().timestamp()),
                 notification=True,
             )
+        from plane.db.models import IssueAssignee
+
+        # publishing may have assigned the sender: the list shows it without a reload
+        assignee_ids = [
+            str(i) for i in IssueAssignee.objects.filter(issue_id=issue.id).values_list("assignee_id", flat=True)
+        ]
         return Response(
-            {"published": published, "state_id": after["state_id"], "label_ids": after["label_ids"]},
+            {
+                "published": published,
+                "state_id": after["state_id"],
+                "label_ids": after["label_ids"],
+                "assignee_ids": assignee_ids,
+            },
             status=status.HTTP_200_OK,
         )
 
