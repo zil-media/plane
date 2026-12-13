@@ -929,5 +929,30 @@
     "save_error_title": "Couldn't save the file",
     "save_error": "Zil Workspace didn't accept the file. Try again.",
     "unavailable_short": "Unavailable"
+  },
+  "zil_shoot": {
+    "title": "Shoot",
+    "make_hint": "A shoot is one shooting day with its pieces as sub-items. Moving it moves its pieces up to internal review.",
+    "make": "Make it a shoot",
+    "unmake": "Stop being a shoot",
+    "date": "Shoot date",
+    "filmmaker": "Filmmaker",
+    "location": "Location",
+    "location_placeholder": "Where it is shot",
+    "pieces": "Pieces",
+    "pieces_count": "{count, plural, one{# piece} other{# pieces}}",
+    "with_changes": "{count, plural, one{# with changes} other{# with changes}}",
+    "recorded": "Shot",
+    "not_recorded": "Not yet",
+    "open_footage": "Open the raw footage",
+    "follow_hint": "The filmmaker sees it in their portal and marks it as shot. Its pieces follow it up to internal review; from there each one moves on its own.",
+    "no_collaborators": "This brand has no production collaborators. Assign one to its project in Zil Workspace.",
+    "error_title": "Couldn't save the shoot",
+    "error": "Try again.",
+    "kind": {
+      "filmmaker": "Filmmaker",
+      "editor": "Editor",
+      "creator": "Content creator"
+    }
   }
 }

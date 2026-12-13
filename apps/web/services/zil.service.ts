@@ -44,6 +44,27 @@ export type TZilErpRef = {
 
 export type TZilIssueErpRefs = { client: TZilErpRef; project: TZilErpRef };
 
+/** A production collaborator of the brand (portal account), who can be a tanda's filmmaker. */
+export type TZilCollaborator = { id: string; email: string; name: string; kind: "filmmaker" | "editor" | "creator" };
+
+/** A work item as a tanda: one shooting day with its pieces (its sub-items). */
+export type TZilShoot = {
+  id: string;
+  issue_id: string;
+  shoot_date: string | null;
+  location: string;
+  filmmaker: TZilCollaborator | null;
+  recorded_at: string | null;
+  recorded_link: string | null;
+  pieces: number;
+  pieces_by_state: Record<string, number>;
+  with_changes: number;
+};
+
+export type TZilIssueShoot = { is_brand: boolean; shoot: TZilShoot | null; collaborators: TZilCollaborator[] };
+
+export type TZilShootChange = { shoot_date?: string | null; location?: string; filmmaker_id?: string | null };
+
 export type TZilErpDocTarget = { type: "Lead" | "MgmtClient"; id: string; name: string };
 
 /**
@@ -123,6 +144,36 @@ export class ZilService extends APIService {
       target_id: target.id,
     })
       .then(() => undefined)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async getIssueShoot(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilIssueShoot> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/zil-shoot/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Make the work item a tanda, or change its date, place or filmmaker. */
+  async saveIssueShoot(
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    change: TZilShootChange
+  ): Promise<TZilIssueShoot> {
+    return this.put(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/zil-shoot/`, change)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async deleteIssueShoot(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilIssueShoot> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/zil-shoot/`)
+      .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
       });

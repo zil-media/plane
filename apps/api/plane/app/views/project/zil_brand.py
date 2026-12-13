@@ -350,7 +350,11 @@ def serialize_portal(mapping, portal):
     """The "Portal del cliente" section of the Marca tab: on/off, its link and the client accounts."""
     from plane.utils.zil_client_portal import access_status, is_paused, portal_url
 
-    clients = ZilBrandClient.objects.filter(brand_project=mapping).select_related("user").order_by("email")
+    clients = (
+        ZilBrandClient.objects.filter(brand_project=mapping, kind=ZilBrandClient.CLIENT_KIND)
+        .select_related("user")
+        .order_by("email")
+    )
     return {
         "enabled": bool(portal and portal.enabled),
         "paused": is_paused(mapping.project, mapping),
@@ -541,7 +545,9 @@ class ZilProjectPortalInviteEndpoint(BaseAPIView):
         mapping = brand_mapping(slug, project_id)
         if mapping is None:
             return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
-        client = ZilBrandClient.objects.filter(brand_project=mapping, pk=client_id).first()
+        client = ZilBrandClient.objects.filter(
+            brand_project=mapping, pk=client_id, kind=ZilBrandClient.CLIENT_KIND
+        ).first()
         if client is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
         if not invite_client(client):

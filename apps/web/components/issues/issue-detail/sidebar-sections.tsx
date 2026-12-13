@@ -38,6 +38,7 @@ import { IssueModuleSelect } from "./module-select";
 import type { TIssueOperations } from "./root";
 import { IssueDetailSidebarGroup } from "./sidebar-group";
 import { IssueZilErpProperties } from "./zil-erp-properties";
+import { IssueZilShootProperties } from "./zil-shoot-properties";
 
 type Props = {
   workspaceSlug: string;
@@ -165,6 +166,14 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
             </SidebarPropertyListItem>
           )}
         </IssueDetailSidebarGroup>
+
+        <IssueZilShootProperties
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          issueId={issueId}
+          isPiece={!!issue.parent_id}
+          disabled={disabled}
+        />
 
         {hasProjectStructureProperties && (
           <>

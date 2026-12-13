@@ -16,7 +16,10 @@ from plane.authentication.views.zil_sync import ZilServiceView
 # what this build accepts, so Zil can tell an Ops behind it apart (and keep the old pushes for it).
 # "brand-clients": brand roster members with `role: "client"` (the client portal); an Ops without it
 # would take a client for a team member, so Zil leaves clients out until it sees this.
-ZIL_SYNC_FEATURES = ["brand-projects", "brand-clients"]
+# "brand-collaborators": members with `role: "collaborator"` and a `kind` (the production portal's
+# filmmakers, editors and creators); an older Ops would make them project members, so Zil sends them
+# as guests of the team until it sees this.
+ZIL_SYNC_FEATURES = ["brand-projects", "brand-clients", "brand-collaborators"]
 
 
 class ZilVersionEndpoint(ZilServiceView):

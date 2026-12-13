@@ -21,6 +21,14 @@ from plane.space.views.zil_portal import (
     PortalPostsEndpoint,
     PortalSendChangesEndpoint,
 )
+from plane.space.views.zil_portal_shoots import (
+    PortalShootAssetEndpoint,
+    PortalShootCommentsEndpoint,
+    PortalShootEndpoint,
+    PortalShootPieceEndpoint,
+    PortalShootRecordedEndpoint,
+    PortalShootsEndpoint,
+)
 from plane.space.views.zil_portal_scripts import (
     PortalScriptBatchEndpoint,
     PortalScriptBatchesEndpoint,
@@ -31,6 +39,29 @@ from plane.space.views.zil_portal_scripts import (
 urlpatterns = [
     path("portal/", PortalBrandsEndpoint.as_view(), name="zil-portal-brands"),
     path("portal/invite/<str:token>/", PortalInviteEndpoint.as_view(), name="zil-portal-invite"),
+    # the production portal ("Mis tandas"): before <uuid:project_id>, which would never match "shoots"
+    path("portal/shoots/", PortalShootsEndpoint.as_view(), name="zil-portal-shoots"),
+    path("portal/shoots/<uuid:shoot_id>/", PortalShootEndpoint.as_view(), name="zil-portal-shoot"),
+    path(
+        "portal/shoots/<uuid:shoot_id>/recorded/",
+        PortalShootRecordedEndpoint.as_view(),
+        name="zil-portal-shoot-recorded",
+    ),
+    path(
+        "portal/shoots/<uuid:shoot_id>/comments/",
+        PortalShootCommentsEndpoint.as_view(),
+        name="zil-portal-shoot-comments",
+    ),
+    path(
+        "portal/shoots/<uuid:shoot_id>/assets/<uuid:asset_id>/",
+        PortalShootAssetEndpoint.as_view(),
+        name="zil-portal-shoot-asset",
+    ),
+    path(
+        "portal/shoots/<uuid:shoot_id>/pieces/<uuid:piece_id>/",
+        PortalShootPieceEndpoint.as_view(),
+        name="zil-portal-shoot-piece",
+    ),
     path("portal/<uuid:project_id>/", PortalBrandEndpoint.as_view(), name="zil-portal-brand"),
     path("portal/<uuid:project_id>/posts/", PortalPostsEndpoint.as_view(), name="zil-portal-posts"),
     path("portal/<uuid:project_id>/posts/<uuid:issue_id>/", PortalPostEndpoint.as_view(), name="zil-portal-post"),

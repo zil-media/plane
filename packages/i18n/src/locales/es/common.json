@@ -929,5 +929,30 @@
     "save_error_title": "No se pudo guardar el archivo",
     "save_error": "Zil Workspace no aceptó el archivo. Inténtelo de nuevo.",
     "unavailable_short": "No disponible"
+  },
+  "zil_shoot": {
+    "title": "Tanda",
+    "make_hint": "Una tanda es una jornada de rodaje con sus piezas como sub-items. Al moverla se mueven sus piezas hasta Revisión interna.",
+    "make": "Convertir en tanda",
+    "unmake": "Dejar de ser tanda",
+    "date": "Fecha de rodaje",
+    "filmmaker": "Filmmaker",
+    "location": "Lugar",
+    "location_placeholder": "Dónde se graba",
+    "pieces": "Piezas",
+    "pieces_count": "{count, plural, one{# pieza} other{# piezas}}",
+    "with_changes": "{count, plural, one{# con cambios} other{# con cambios}}",
+    "recorded": "Grabada",
+    "not_recorded": "Todavía no",
+    "open_footage": "Abrir los crudos",
+    "follow_hint": "El filmmaker la ve en su portal y la marca como grabada. Sus piezas la siguen hasta Revisión interna; desde ahí cada una avanza sola.",
+    "no_collaborators": "Esta marca no tiene colaboradores de producción. Asigne uno a su proyecto en Zil Workspace.",
+    "error_title": "No se pudo guardar la tanda",
+    "error": "Inténtelo de nuevo.",
+    "kind": {
+      "filmmaker": "Filmmaker",
+      "editor": "Editor",
+      "creator": "Creador de contenido"
+    }
   }
 }

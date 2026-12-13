@@ -27,12 +27,16 @@ const PortalHomePage = observer(function PortalHomePage() {
   const router = useRouter();
   const { data, error } = useSWR(ready ? "PORTAL_BRANDS" : null, () => portalService.brands());
   const brands = useMemo(() => data?.brands ?? [], [data]);
+  // a production collaborator: their tandas ("Mis tandas"), straight there when they are no client
+  const collaborator = !!data?.collaborator;
   // one look for the page: the unit when all the brands share it, Zil's otherwise
   const unit = brands.length > 0 && brands.every((brand) => brand.unit === brands[0].unit) ? brands[0].unit : "zil";
 
   useEffect(() => {
-    if (brands.length === 1) router.replace(`/portal/${brands[0].id}`);
-  }, [brands, router]);
+    if (!data) return;
+    if (collaborator && brands.length === 0) router.replace("/portal/tandas");
+    else if (!collaborator && brands.length === 1) router.replace(`/portal/${brands[0].id}`);
+  }, [data, collaborator, brands, router]);
 
   if (error)
     return (
@@ -45,7 +49,7 @@ const PortalHomePage = observer(function PortalHomePage() {
       </PortalShell>
     );
 
-  if (!ready || !data || brands.length === 1)
+  if (!ready || !data || (collaborator ? brands.length === 0 : brands.length === 1))
     return (
       <div className="flex h-screen w-full items-center justify-center bg-surface-1">
         <LogoSpinner />
@@ -77,6 +81,14 @@ const PortalHomePage = observer(function PortalHomePage() {
         <h1 className="text-18 font-semibold text-primary">{t("zil_portal.my_brands")}</h1>
         <p className="text-13 text-tertiary">{t("zil_portal.my_brands_description")}</p>
       </div>
+      {collaborator && (
+        <Link
+          to="/portal/tandas"
+          className="self-start rounded-md border border-subtle px-4 py-3 text-14 font-medium text-primary hover:bg-layer-1"
+        >
+          {t("zil_portal.shoots.title")}
+        </Link>
+      )}
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {brands.map((brand) => (
           <li

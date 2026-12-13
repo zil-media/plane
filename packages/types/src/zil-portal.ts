@@ -253,3 +253,49 @@ export type TZilPortalScriptBatchCard = {
   count: number;
   reviewed: number;
 };
+
+/** A brand in the production portal ("Mis tandas"). */
+export type TZilPortalShootBrand = {
+  id: string;
+  name: string;
+  logo_url: string | null;
+  color: string | null;
+  unit?: "zil" | "meraki";
+};
+
+/** A tanda (a shooting day with its pieces) the signed-in collaborator is the filmmaker of. */
+export type TZilPortalShoot = {
+  id: string;
+  name: string;
+  shoot_date: string | null;
+  location: string;
+  recorded_at: string | null;
+  pieces: number;
+  brand: TZilPortalShootBrand;
+};
+
+export type TZilPortalShootLink = { title: string; url: string };
+
+export type TZilPortalShootPiece = {
+  id: string;
+  name: string;
+  description_html: string;
+  links: TZilPortalShootLink[];
+};
+
+export type TZilPortalShootComment = {
+  id: string;
+  html: string;
+  created_at: string;
+  author: string;
+  avatar_url: string | null;
+  is_mine: boolean;
+};
+
+export type TZilPortalShootDetail = Omit<TZilPortalShoot, "pieces"> & {
+  description_html: string;
+  recorded_link: string | null;
+  links: TZilPortalShootLink[];
+  pieces: TZilPortalShootPiece[];
+  comments: TZilPortalShootComment[];
+};

@@ -29,6 +29,7 @@ from plane.app.views.project.zil_brand import (
     ZilPageClientCommentsEndpoint,
     ZilPageClientCommentDetailEndpoint,
 )
+from plane.app.views.project.zil_shoot import ZilIssueShootEndpoint
 from plane.app.views.project.zil_scripts import (
     ZilScriptBatchesEndpoint,
     ZilScriptBatchScriptsEndpoint,
@@ -39,6 +40,12 @@ from plane.app.views.project.zil_scripts import (
 
 
 urlpatterns = [
+    # Zil shoots: a work item as a tanda (date, place, filmmaker; its pieces are its sub-items)
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/zil-shoot/",
+        ZilIssueShootEndpoint.as_view(),
+        name="zil-issue-shoot",
+    ),
     # Zil scripts: the "Guiones" tab of a brand (batches written straight in Ops)
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/",

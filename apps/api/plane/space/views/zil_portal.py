@@ -265,10 +265,18 @@ class PortalBaseEndpoint(BaseAPIView):
 
 
 class PortalBrandsEndpoint(PortalBaseEndpoint):
-    """GET: the brands whose portal the signed-in person is a client of ("Mis marcas")."""
+    """GET: the brands whose portal the signed-in person is a client of ("Mis marcas"), and whether
+    they are a production collaborator too (their "Mis tandas")."""
 
     def get(self, request):
-        return Response({"brands": [_brand(mapping, paused) for mapping, paused in client_brands(request.user)]})
+        from plane.utils.zil_shoots import is_collaborator
+
+        return Response(
+            {
+                "brands": [_brand(mapping, paused) for mapping, paused in client_brands(request.user)],
+                "collaborator": is_collaborator(request.user),
+            }
+        )
 
 
 class PortalBrandEndpoint(PortalBaseEndpoint):

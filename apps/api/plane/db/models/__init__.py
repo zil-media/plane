@@ -106,6 +106,7 @@ from .zil_brand import (
     ZilPageComment,
     ZilCommentMoment,
     ZilPostReview,
+    ZilShoot,
     ZilChangeDraft,
     ZilClientStatesTemplate,
     ZilScript,

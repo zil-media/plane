@@ -174,6 +174,21 @@ class ZilBrandClient(BaseModel):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="zil_brand_client_of"
     )
+    # what they are to the brand: its client contact, or a production collaborator (filmmaker, editor,
+    # creator) whom the team put on the brand in Zil. A collaborator signs in with their Zil account
+    # (no invitation) and sees only the shoots ("tandas") they were put on, never the client's portal.
+    CLIENT_KIND = "client"
+    FILMMAKER_KIND = "filmmaker"
+    EDITOR_KIND = "editor"
+    CREATOR_KIND = "creator"
+    COLLABORATOR_KINDS = (FILMMAKER_KIND, EDITOR_KIND, CREATOR_KIND)
+    KIND_CHOICES = (
+        (CLIENT_KIND, "Client"),
+        (FILMMAKER_KIND, "Filmmaker"),
+        (EDITOR_KIND, "Editor"),
+        (CREATOR_KIND, "Creator"),
+    )
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES, default=CLIENT_KIND)
     # the portal invitation (plane.utils.zil_client_portal): sha256 of the single-use link's token,
     # emptied once used; a new invitation replaces the old one
     invite_token_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
@@ -194,7 +209,7 @@ class ZilBrandClient(BaseModel):
         indexes = [models.Index(fields=["email"], name="zil_brand_client_email_idx")]
 
     def __str__(self):
-        return f"{self.email} -> {self.brand_project_id} (client)"
+        return f"{self.email} -> {self.brand_project_id} ({self.kind})"
 
 
 class ZilClientPortal(BaseModel):
@@ -502,3 +517,37 @@ class ZilScriptVersion(BaseModel):
 
     def __str__(self):
         return f"{self.script_id} {self.kind} {self.number or ''}"
+
+
+class ZilShoot(BaseModel):
+    """A shoot ("tanda"): one shooting day of a brand with all its pieces, edited together.
+
+    The tanda is a work item whose sub-items are its pieces. Moving the tanda moves its pieces with
+    it up to "Revisión interna" (plane.utils.zil_shoots); from there each piece moves on its own,
+    because the client approves them one by one. The filmmaker is one of the brand's collaborators
+    (a portal account, never a project member, so never a Plane assignee); the editor is the tanda's
+    assignee, as anyone of the team.
+    """
+
+    issue = models.OneToOneField("db.Issue", on_delete=models.CASCADE, related_name="zil_shoot")
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE, related_name="zil_shoots")
+    shoot_date = models.DateField(null=True, blank=True)
+    location = models.CharField(max_length=255, blank=True, default="")
+    filmmaker = models.ForeignKey(
+        ZilBrandClient, on_delete=models.SET_NULL, null=True, blank=True, related_name="shoots"
+    )
+    # "Grabado": the filmmaker's link to the raw footage, and when and who pressed it
+    recorded_at = models.DateTimeField(null=True, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="zil_recorded_shoots"
+    )
+    recorded_link = models.URLField(max_length=2000, blank=True, default="")
+
+    class Meta:
+        verbose_name = "Zil Shoot"
+        verbose_name_plural = "Zil Shoots"
+        db_table = "zil_shoots"
+        ordering = ("shoot_date", "created_at")
+
+    def __str__(self):
+        return f"shoot {self.issue_id} on {self.shoot_date}"

@@ -221,9 +221,9 @@ def _sync_labels(issue, content):
 
 def _client_ids(project_id):
     return set(
-        ZilBrandClient.objects.filter(brand_project__project_id=project_id, user__isnull=False).values_list(
-            "user_id", flat=True
-        )
+        ZilBrandClient.objects.filter(
+            brand_project__project_id=project_id, user__isnull=False, kind=ZilBrandClient.CLIENT_KIND
+        ).values_list("user_id", flat=True)
     )
 
 
