@@ -461,6 +461,8 @@
     "publish_description": "Elegí qué publicaciones marcadas «Visible al cliente» le mandás ahora. El cliente las ve desde que las publicás, le llega un mail y empieza a correr su tiempo para pedir cambios.",
     "publish_empty": "No hay publicaciones marcadas «Visible al cliente».",
     "publish_no_media": "Sin video ni imagen",
+    "publish_no_copy": "Sin copy",
+    "copy_placeholder": "Escribí el copy del posteo; es lo que lee el cliente",
     "publish_published_on": "Publicada el {date}",
     "publish_terms": "Por publicación: {rounds, plural, =0{rondas sin límite} one{# ronda de cambios} other{# rondas de cambios}} · {days, plural, =0{sin límite de días} one{# día hábil} other{# días hábiles}}",
     "publish_submit": "Publicar ({count})",
@@ -773,6 +775,7 @@
       "submit": "Ver mi calendario",
       "submitting": "Entrando…"
     },
+    "approved_script": "Guion aprobado (versión {version})",
     "scripts": {
       "to_review_title": "Guiones para revisar",
       "batch_progress": "{count, plural, one{# guion} other{# guiones}} · Revisaste {reviewed}",
@@ -928,6 +931,12 @@
     "see_comments": "{count, plural, one{Ver el comentario del cliente} other{Ver los # comentarios del cliente}}",
     "changes_hint": "El cliente pidió cambios. Corregí el guion y volvé a enviarlo: le llega como versión nueva.",
     "version_short": "v{version}",
+    "inline": {
+      "title": "Guion",
+      "edit": "Editar en Guiones",
+      "none_written": "Sin texto todavía",
+      "version_status": "Versión {version} · {status}"
+    },
     "history": {
       "open": "Historial",
       "title": "Historial de versiones",

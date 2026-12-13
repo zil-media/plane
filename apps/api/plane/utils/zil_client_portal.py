@@ -576,6 +576,12 @@ def client_access(mapping):
 # ---------------------------------------------------------------------------
 
 
+def has_copy(description_html):
+    """Whether a post's description says anything: text, or an image (the client reads it as the post's copy)."""
+    html = description_html or ""
+    return bool(strip_tags(html).strip()) or bool(re.search(r"<(img|image-component)\b", html, flags=re.IGNORECASE))
+
+
 def comment_text(comment):
     """A comment as one line of plain text for notices and emails. Its paragraphs stay apart: the
     stored `comment_stripped` glues them ("0:08 · reel.mp4Acá el logo…")."""

@@ -122,6 +122,12 @@ export function ZilPublishModal({ workspaceSlug, projectId, isOpen, changeRounds
                         {t("zil_brand.publish_no_media")}
                       </span>
                     )}
+                    {!post.has_copy && !published && (
+                      <span className="flex flex-shrink-0 items-center gap-1 text-11 text-warning-primary">
+                        <TriangleAlert className="size-3" aria-hidden="true" />
+                        {t("zil_brand.publish_no_copy")}
+                      </span>
+                    )}
                     <span className="flex-shrink-0 text-11 text-tertiary tabular-nums">
                       {published
                         ? t("zil_brand.publish_published_on", { date: renderFormattedDate(post.published_at) ?? "" })

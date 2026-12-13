@@ -1639,6 +1639,9 @@ class TestChangeRounds:
         reel = item(project, "Reel", published=False)
         carrusel = item(project, "Carrusel", published=False)
         later = item(project, "Próximo mes", published=False)
+        # no copy: an empty editor, and one with only an image
+        Issue.objects.filter(pk=carrusel.id).update(description_html='<p class="editor-paragraph-block"></p>')
+        Issue.objects.filter(pk=later.id).update(description_html='<image-component src="x"></image-component><p></p>')
         video(reel)
         url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/zil-portal/publish/"
         emails.reset_mock()
@@ -1649,6 +1652,7 @@ class TestChangeRounds:
         again = as_user(create_user).post(url, {"issue_ids": [str(reel.id)]}, format="json")
 
         assert (listed["Reel"]["has_media"], listed["Carrusel"]["has_media"]) == (True, False)
+        assert [listed[name]["has_copy"] for name in ("Reel", "Carrusel", "Próximo mes")] == [True, False, True]
         assert listed["Reel"]["published_at"] is None
         assert before.status_code == 404  # hidden until published
         assert published.json() == {"published": 2} and again.json() == {"published": 0}

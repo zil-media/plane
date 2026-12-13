@@ -104,6 +104,15 @@ export class ZilScriptsService extends APIService {
       });
   }
 
+  /** The script of a post (work item), as the team has it; null when the post has none. */
+  async byIssue(workspaceSlug: string, projectId: string, issueId: string): Promise<{ script: TZilScript | null }> {
+    return this.get(`${this.base(workspaceSlug, projectId)}/by-issue/${issueId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async createBatch(
     workspaceSlug: string,
     projectId: string,

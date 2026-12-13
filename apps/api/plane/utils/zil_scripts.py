@@ -676,7 +676,7 @@ def approved_script_of(issue):
     shown = client_script(script)
     return {
         key: shown[key]
-        for key in ("id", "code", "title", "details", "objective", "parts", "questions", "sections", "version")
+        for key in ("id", "code", "title", "details", "objective", "parts", "sections", "version")
     }
 
 

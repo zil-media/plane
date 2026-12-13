@@ -461,6 +461,8 @@
     "publish_description": "Pick which posts marked 'Visible al cliente' go out now. The client sees them from then on, gets an email, and their time to ask for changes starts.",
     "publish_empty": "No posts are marked 'Visible al cliente'.",
     "publish_no_media": "No video or image",
+    "publish_no_copy": "No copy",
+    "copy_placeholder": "Write the post copy; it is what the client reads",
     "publish_published_on": "Published on {date}",
     "publish_terms": "Per post: {rounds, plural, =0{unlimited rounds} one{# round of changes} other{# rounds of changes}} · {days, plural, =0{no day limit} one{# business day} other{# business days}}",
     "publish_submit": "Publish ({count})",
@@ -773,6 +775,7 @@
       "submit": "See my calendar",
       "submitting": "Signing in…"
     },
+    "approved_script": "Approved script (version {version})",
     "scripts": {
       "to_review_title": "Scripts to review",
       "batch_progress": "{count, plural, one{# script} other{# scripts}} · You reviewed {reviewed}",
@@ -928,6 +931,12 @@
     "see_comments": "{count, plural, one{See the client's comment} other{See the client's # comments}}",
     "changes_hint": "The client asked for changes. Fix the script and send it again: they get it as a new version.",
     "version_short": "v{version}",
+    "inline": {
+      "title": "Script",
+      "edit": "Edit in Scripts",
+      "none_written": "Nothing written yet",
+      "version_status": "Version {version} · {status}"
+    },
     "history": {
       "open": "History",
       "title": "Version history",

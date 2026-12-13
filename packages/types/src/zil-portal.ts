@@ -76,10 +76,18 @@ export type TZilPortalPost = {
   review?: TZilPortalReview | null;
 };
 
+/** The approved script shown under a post's copy: only what the client already read. */
+export type TZilPortalPostScript = Pick<
+  TZilPortalScript,
+  "id" | "code" | "title" | "details" | "objective" | "parts" | "sections" | "version"
+>;
+
 export type TZilPortalPostDetail = TZilPortalPost & {
   description_html: string;
   media: TZilPortalMedia[];
   links: { title: string; url: string }[];
+  /** the script the client approved for this post, as they read it (never the team's unsent edits); null when none */
+  script?: TZilPortalPostScript | null;
   /** it waits for this client's OK: "Aprobar" moves it on to Programado */
   can_approve?: boolean;
   /** this client just approved it and can still take it back */
@@ -207,6 +215,8 @@ export type TZilPublishablePost = {
   state_color: string | null;
   /** has a video or an image (uploaded or a Drive link) */
   has_media: boolean;
+  /** the description (the copy the client reads) says something */
+  has_copy: boolean;
   /** when it went out to the client; null: not yet */
   published_at: string | null;
 };
