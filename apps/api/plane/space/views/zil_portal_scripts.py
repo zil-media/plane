@@ -141,6 +141,7 @@ class PortalScriptVerdictEndpoint(PortalBaseEndpoint):
             verdict.decision = data["decision"]
             verdict.comments = data["comments"]
             verdict.answers = data["answers"]
+            verdict.reactions = data["reactions"]
             verdict.reason = data["reason"]
             verdict.updated_by = request.user
             verdict.save()
@@ -149,6 +150,7 @@ class PortalScriptVerdictEndpoint(PortalBaseEndpoint):
                 "decision": verdict.decision or None,
                 "comments": verdict.comments,
                 "answers": verdict.answers,
+                "reactions": verdict.reactions,
                 "reason": verdict.reason,
             }
         )

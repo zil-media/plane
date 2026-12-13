@@ -645,7 +645,20 @@
   "zil_video": {
     "title": "Reference videos",
     "play_on": "Play the {provider} video",
-    "open_on": "Open on {provider}"
+    "open_on": "Open on {provider}",
+    "position": "{current} of {total}",
+    "previous": "Previous reference",
+    "next": "Next reference",
+    "ask": "What do you think?",
+    "reaction": {
+      "fire": "Love it",
+      "like": "Works",
+      "doubt": "Not sure",
+      "dislike": "Not for us"
+    },
+    "client_reacted": "Client: {reaction}",
+    "react_prompt": "Tell us what you think of each one: {done} of {total}",
+    "all_reacted": "You reacted to all of them, thanks. The team gets it with your review."
   },
   "zil_portal": {
     "my_brands": "My brands",

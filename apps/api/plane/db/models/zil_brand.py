@@ -444,13 +444,15 @@ class ZilScriptVerdict(BaseModel):
     """What a client decided on a script, not sent yet: only they see it until "Enviar revisión".
 
     `decision` is "approved", "changes", "discarded" or empty; `comments` are their comments on a
-    passage ([{id, part_id, quote, text}]) and `answers` their answers to the questions ({id: text})."""
+    passage ([{id, part_id, quote, text}]), `answers` their answers to the questions ({id: text}) and
+    `reactions` what they think of each reference video ({link: "fire" | "like" | "doubt" | "dislike"})."""
 
     script = models.ForeignKey(ZilScript, on_delete=models.CASCADE, related_name="verdicts")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zil_script_verdicts")
     decision = models.CharField(max_length=16, blank=True, default="")
     comments = models.JSONField(default=list)
     answers = models.JSONField(default=dict)
+    reactions = models.JSONField(default=dict)
     reason = models.TextField(blank=True, default="")
 
     class Meta:

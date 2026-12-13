@@ -354,7 +354,21 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
               </summary>
               {section.kind === "references" && section.lines ? (
                 <div className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary">
-                  <VideoReferences lines={section.lines} withOthers />
+                  <VideoReferences
+                    lines={section.lines}
+                    withOthers
+                    reactions={verdict.reactions ?? {}}
+                    onReact={
+                      editable
+                        ? (link, reaction) => {
+                            const reactions = { ...verdict.reactions };
+                            if (reaction) reactions[link] = reaction;
+                            else delete reactions[link];
+                            onChange({ ...verdict, reactions });
+                          }
+                        : undefined
+                    }
+                  />
                 </div>
               ) : (
                 <div

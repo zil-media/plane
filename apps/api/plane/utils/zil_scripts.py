@@ -355,6 +355,16 @@ def _client_feedback(script, sent):
     }
 
 
+def _reference_reactions(script):
+    """{link: reaction}: what the client said of each reference on the last copy they reviewed."""
+    sent = (
+        ZilScriptVersion.objects.filter(script=script, kind=ZilScriptVersion.SENT, feedback__has_key="reactions")
+        .order_by("-number")
+        .first()
+    )
+    return {item["link"]: item["reaction"] for item in (sent.feedback.get("reactions") or [])} if sent else {}
+
+
 def team_script(script, clients=None):
     content = script.content or {}
     issue = script.issue
@@ -379,6 +389,8 @@ def team_script(script, clients=None):
         "open_comments": _open_comments(script, clients if clients is not None else _client_ids(script.project_id)),
         # what they asked for, to read it next to the text (the same is in the post's comments)
         "client_feedback": _client_feedback(script, sent),
+        # what the client thought of each reference video, shown on its cover
+        "reference_reactions": _reference_reactions(script),
         # the post in Ops, where the client's comments and the team's answers are
         "issue_path": f"/{script.project.workspace.slug}/browse/{script.project.identifier}-{issue.sequence_id}/",
         # when the panel got this text; sent back with each save, so a save over another person's
@@ -701,6 +713,18 @@ def _what_changed(before, after):
     return changes
 
 
+# what the client can say of a reference video: its emoji and words, for the comment in Ops
+REACTIONS = {"fire": "🔥 Me encanta", "like": "👍 Va", "doubt": "🤔 No sé", "dislike": "👎 No va"}
+
+
+def reference_lines(content):
+    """The references the client sees, one per line as the team wrote them (none while hidden)."""
+    box = ((content or {}).get("boxes") or {}).get("references") or {}
+    if not box.get("client_visible", True):
+        return []
+    return [line.strip() for line in str(box.get("text") or "").splitlines() if line.strip()]
+
+
 def client_script(script, portal=None, live=False):
     """A script as the client reads it: only what they see (no hidden box, no internal notes), from the
     copy they were sent. On v2 and later: what changed since the copy before and what they asked for
@@ -722,7 +746,7 @@ def client_script(script, portal=None, live=False):
         section = {"id": f"{script.id}-{box}", "kind": box, "html": html}
         if box == "references":
             # one per line, so the portal can play the video links in place
-            section["lines"] = [line.strip() for line in str(value["text"]).splitlines() if line.strip()]
+            section["lines"] = reference_lines(content)
         sections.append(section)
     return {
         "id": str(script.id),
@@ -806,6 +830,7 @@ def _verdict_json(verdict):
         "decision": verdict.decision or None,
         "comments": verdict.comments or [],
         "answers": verdict.answers or {},
+        "reactions": verdict.reactions or {},
         "reason": verdict.reason or "",
     }
 
@@ -821,7 +846,7 @@ def client_verdicts(scripts, user):
             if key in mine:
                 out[key] = _verdict_json(mine[key])
         else:
-            out[key] = {"decision": script.status, "comments": [], "answers": {}, "reason": ""}
+            out[key] = {"decision": script.status, "comments": [], "answers": {}, "reactions": {}, "reason": ""}
     return out
 
 
@@ -839,6 +864,8 @@ def clean_verdict(script, raw):
     if len(comments) > MAX_COMMENTS:
         raise ScriptError("Too many comments")
     answers = raw.get("answers") if isinstance(raw.get("answers"), dict) else {}
+    reactions = raw.get("reactions") if isinstance(raw.get("reactions"), dict) else {}
+    references = set(reference_lines(content))
     return {
         "decision": decision,
         "comments": [
@@ -852,6 +879,8 @@ def clean_verdict(script, raw):
             if isinstance(comment, dict) and str(comment.get("part_id")) in part_ids and _text(comment.get("text"), 1)
         ],
         "answers": {key: _text(value, 2000) for key, value in answers.items() if key in question_ids},
+        # only on the references of the copy they were sent
+        "reactions": {key: value for key, value in reactions.items() if key in references and value in REACTIONS},
         "reason": _text(raw.get("reason"), 2000),
     }
 
@@ -884,6 +913,25 @@ def _answers_html(content, answers):
         if key in questions and value
     ]
     return f"<p>Respuestas:</p><ul>{''.join(rows)}</ul>" if rows else ""
+
+
+def _reactions(content, reactions):
+    """[{link, reaction}] in the order the team listed the references."""
+    return [
+        {"link": line, "reaction": reactions[line]}
+        for line in reference_lines(content)
+        if (reactions or {}).get(line) in REACTIONS
+    ]
+
+
+def _reactions_html(content, reactions):
+    rows = [
+        f"<li>{REACTIONS[item['reaction']]}: "
+        f'<a href="{escape(item["link"])}" target="_blank" rel="noopener noreferrer">{escape(item["link"])}</a></li>'
+        for item in _reactions(content, reactions)
+        if re.match(r"^https?://\S+$", item["link"])
+    ]
+    return f"<p>Referencias:</p><ul>{''.join(rows)}</ul>" if rows else ""
 
 
 def send_review(portal, batch, user):
@@ -929,6 +977,7 @@ def send_review(portal, batch, user):
             content = client_content(script, sent)
             title = content.get("title") or content.get("auto_title") or script.issue.name
             answers = _answers_html(content, verdict.answers or {})
+            references = _reactions_html(content, verdict.reactions or {})
             # what the client said stays on the copy they reviewed (the next version shows it to them)
             if sent is not None:
                 sent.feedback = {
@@ -938,6 +987,7 @@ def send_review(portal, batch, user):
                         for c in verdict.comments or []
                     ],
                     "answers": _answers(content, verdict.answers or {}),
+                    "reactions": _reactions(content, verdict.reactions or {}),
                     "reason": verdict.reason or "",
                 }
                 sent.save(update_fields=["feedback", "updated_at"])
@@ -948,7 +998,9 @@ def send_review(portal, batch, user):
                     script.issue.save(update_fields=["state", "updated_at"])
                 comments.append(
                     _comment(
-                        script, user, f"<p><strong>Guion aprobado</strong> (versión {script.version})</p>{answers}"
+                        script,
+                        user,
+                        f"<p><strong>Guion aprobado</strong> (versión {script.version})</p>{answers}{references}",
                     )
                 )
             elif verdict.decision == "changes":
@@ -961,13 +1013,19 @@ def send_review(portal, batch, user):
                     )
                 if answers:
                     comments.append(_comment(script, user, answers))
+                if references:
+                    comments.append(_comment(script, user, references))
             else:
                 script.status = ZilScript.DISCARDED
                 if discarded_state is not None:
                     script.issue.state = discarded_state
                     script.issue.save(update_fields=["state", "updated_at"])
                 comments.append(
-                    _comment(script, user, f"<p><strong>Guion descartado</strong></p>{_paragraphs(verdict.reason)}")
+                    _comment(
+                        script,
+                        user,
+                        f"<p><strong>Guion descartado</strong></p>{_paragraphs(verdict.reason)}{references}",
+                    )
                 )
             counts[verdict.decision] += 1
             lines.append(f"{script.code} · {title}: {verdict.decision}")

@@ -797,6 +797,46 @@ class TestEdgeCases:
         assert all("lines" not in s for s in by_id[shown["id"]]["sections"] if s["kind"] != "references")
 
     @pytest.mark.django_db
+    def test_the_client_reacts_to_each_reference_and_the_team_sees_it(self, workspace, kfc, cm, cliente):
+        reel, short, note = (
+            "https://www.instagram.com/reel/DgvENhohMuK/",
+            "https://youtube.com/shorts/jNQXAC9IVRw",
+            "el de Nike, segundo 3",
+        )
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = write(batch["scripts"][0])
+        script["boxes"]["references"] = {"text": f"{reel}\n{short}\n{note}", "client_visible": True}
+        save(cm, workspace, kfc.project, batch, script)
+        cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
+        url = portal_url(kfc.project, f"{batch['id']}/{script['id']}/verdict/")
+
+        saved = cliente.put(
+            url,
+            {
+                "decision": "approved",
+                # the order they reacted in is not the order they read them in
+                "reactions": {short: "dislike", reel: "fire", "https://otro.test/": "like", note: "meh"},
+            },
+            format="json",
+        )
+
+        # only the copy's references and the two reactions there are
+        assert saved.status_code == status.HTTP_200_OK, saved.data
+        assert saved.data["reactions"] == {short: "dislike", reel: "fire"}
+        reopened = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["verdicts"][script["id"]]
+        assert reopened["reactions"] == {short: "dislike", reel: "fire"}
+
+        sent = cliente.post(portal_url(kfc.project, f"{batch['id']}/send/"), {"confirm": True}, format="json")
+        assert sent.status_code == status.HTTP_200_OK, sent.data
+
+        # in Ops, in the team's order, on the post's comment
+        texts = " ".join(IssueComment.objects.filter(access="EXTERNAL").values_list("comment_html", flat=True))
+        assert texts.index(f'🔥 Me encanta: <a href="{reel}"') < texts.index(f'👎 No va: <a href="{short}"')
+        # and on each cover of the editor
+        team = cm.get(team_url(workspace, kfc.project)).data["batches"][0]["scripts"][0]
+        assert team["reference_reactions"] == {reel: "fire", short: "dislike"}
+
+    @pytest.mark.django_db
     def test_a_deleted_script_leaves_the_client_and_the_send(self, workspace, kfc, cm, cliente):
         batch = sent_batch(cm, workspace, kfc.project, count=2)
         gone = batch["scripts"][0]["id"]

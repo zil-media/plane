@@ -645,7 +645,20 @@
   "zil_video": {
     "title": "Videos de referencia",
     "play_on": "Ver el video de {provider}",
-    "open_on": "Abrir en {provider}"
+    "open_on": "Abrir en {provider}",
+    "position": "{current} de {total}",
+    "previous": "Referencia anterior",
+    "next": "Referencia siguiente",
+    "ask": "¿Qué te parece?",
+    "reaction": {
+      "fire": "Me encanta",
+      "like": "Va",
+      "doubt": "No sé",
+      "dislike": "No va"
+    },
+    "client_reacted": "Cliente: {reaction}",
+    "react_prompt": "Contanos qué te parece cada una: {done} de {total}",
+    "all_reacted": "Reaccionaste a todas, gracias. Le llega al equipo con tu revisión."
   },
   "zil_portal": {
     "my_brands": "Mis marcas",

@@ -535,7 +535,7 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
                     <div className="pb-4">
                       <PortalScriptSheet
                         script={{ ...post.script, body_html: null, questions: [] }}
-                        verdict={{ decision: null, comments: [], answers: {}, reason: "" }}
+                        verdict={{ decision: null, comments: [], answers: {}, reactions: {}, reason: "" }}
                         editable={false}
                         commentable={false}
                         onChange={() => undefined}

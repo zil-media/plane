@@ -303,10 +303,15 @@ export type TZilPortalScriptComment = {
 };
 
 /** What the client decided on a script, not sent yet. */
+/** What the client thinks of a reference video. */
+export type TZilVideoReaction = "fire" | "like" | "doubt" | "dislike";
+
 export type TZilPortalScriptVerdict = {
   decision: TZilPortalScriptDecision | null;
   comments: TZilPortalScriptComment[];
   answers: Record<string, string>;
+  /** {reference link: reaction}, on the references of the copy they were sent */
+  reactions: Record<string, TZilVideoReaction>;
   reason: string;
 };
 

@@ -40,6 +40,8 @@ export type TZilScript = {
   title: string;
   /** the title Claude suggests while `title` is empty (read-only: the server keeps it) */
   auto_title?: string;
+  /** what the client thought of each reference video on the last copy they reviewed */
+  reference_reactions?: Record<string, "fire" | "like" | "doubt" | "dislike">;
   details: TZilScriptDetails;
   publish_date: string | null;
   objective: string;

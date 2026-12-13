@@ -177,10 +177,13 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
 function BoxEditor({
   kind,
   box,
+  reactions,
   onChange,
 }: {
   kind: TZilScriptBox;
   box: { text: string; client_visible: boolean };
+  /** what the client thought of each reference video */
+  reactions?: Record<string, "fire" | "like" | "doubt" | "dislike">;
   onChange: (box: { text: string; client_visible: boolean }) => void;
 }) {
   const { t } = useTranslation();
@@ -216,7 +219,7 @@ function BoxEditor({
           rows={2}
         />
       </div>
-      {kind === "references" && <VideoReferences lines={box.text.split("\n")} compact />}
+      {kind === "references" && <VideoReferences lines={box.text.split("\n")} reactions={reactions} compact />}
     </div>
   );
 }
@@ -364,6 +367,7 @@ export function ZilScriptEditor({ script, onChange }: Props) {
             key={kind}
             kind={kind}
             box={script.boxes[kind]}
+            reactions={script.reference_reactions}
             onChange={(box) => onChange({ ...script, boxes: { ...script.boxes, [kind]: box } })}
           />
         ))}
