@@ -112,6 +112,11 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.zil_drive_task.check_portal_drive_links",
         "schedule": crontab(minute=20, hour="*/2"),
     },
+    # Tandas: the filmmaker's email the day before the shoot (UTC 13:00 = 10:00 in Argentina)
+    "zil-shoot-reminders": {
+        "task": "plane.bgtasks.zil_shoot_task.remind_shoot_filmmakers",
+        "schedule": crontab(hour=13, minute=0),
+    },
 }
 
 

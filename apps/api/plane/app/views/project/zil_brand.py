@@ -358,7 +358,11 @@ def serialize_portal(mapping, portal):
     from plane.utils.zil_client_portal import access_status, is_paused, portal_url
     from plane.utils.zil_portal_activity import last_visits
 
-    clients = ZilBrandClient.objects.filter(brand_project=mapping).select_related("user").order_by("email")
+    clients = (
+        ZilBrandClient.objects.filter(brand_project=mapping, kind=ZilBrandClient.CLIENT_KIND)
+        .select_related("user")
+        .order_by("email")
+    )
     visits = last_visits(mapping.project_id)
     return {
         "enabled": bool(portal and portal.enabled),
@@ -653,7 +657,9 @@ class ZilProjectPortalInviteEndpoint(BaseAPIView):
         mapping = brand_mapping(slug, project_id)
         if mapping is None:
             return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
-        client = ZilBrandClient.objects.filter(brand_project=mapping, pk=client_id).first()
+        client = ZilBrandClient.objects.filter(
+            brand_project=mapping, pk=client_id, kind=ZilBrandClient.CLIENT_KIND
+        ).first()
         if client is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
         if not invite_client(client):

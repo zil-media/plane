@@ -20,6 +20,9 @@ import type {
   TZilPortalScriptBatch,
   TZilPortalScriptBatchCard,
   TZilPortalScriptVerdict,
+  TZilPortalShoot,
+  TZilPortalShootComment,
+  TZilPortalShootDetail,
 } from "@plane/types";
 // api service
 import { APIService } from "../api.service";
@@ -43,7 +46,8 @@ export class SitesPortalService extends APIService {
       });
   }
 
-  async brands(): Promise<{ brands: TZilPortalBrand[] }> {
+  /** `collaborator`: the person is also a production collaborator (their "Mis tandas"). */
+  async brands(): Promise<{ brands: TZilPortalBrand[]; collaborator?: boolean }> {
     return this.read(this.get("/api/public/portal/"));
   }
 
@@ -174,5 +178,28 @@ export class SitesPortalService extends APIService {
   /** `sign_in`: the account already has its own password, so it signs in with it (no session made here). */
   async acceptInvite(token: string, password: string): Promise<{ project_id: string; sign_in?: boolean }> {
     return this.read(this.post(`/api/public/portal/invite/${token}/`, { password }));
+  }
+
+  /** The production portal: the tandas the signed-in collaborator is the filmmaker of. */
+  async shoots(): Promise<{ shoots: TZilPortalShoot[] }> {
+    return this.read(this.get("/api/public/portal/shoots/"));
+  }
+
+  async shoot(shootId: string): Promise<TZilPortalShootDetail> {
+    return this.read(this.get(`/api/public/portal/shoots/${shootId}/`));
+  }
+
+  /** "Grabado": the link to the raw footage; the tanda moves to editing. */
+  async recordShoot(shootId: string, link: string): Promise<TZilPortalShootDetail> {
+    return this.read(this.post(`/api/public/portal/shoots/${shootId}/recorded/`, { link }));
+  }
+
+  async addShootComment(shootId: string, text: string): Promise<TZilPortalShootComment> {
+    return this.read(this.post(`/api/public/portal/shoots/${shootId}/comments/`, { text }));
+  }
+
+  /** A piece that wasn't shot leaves the tanda. */
+  async dropShootPiece(shootId: string, pieceId: string): Promise<TZilPortalShootDetail> {
+    return this.read(this.delete(`/api/public/portal/shoots/${shootId}/pieces/${pieceId}/`));
   }
 }

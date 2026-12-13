@@ -17,6 +17,7 @@ import { isValidNextPath } from "@plane/utils";
 // components
 import { AuthBanner } from "@/components/account/auth-forms/auth-banner";
 import { PortalAuthLayout } from "@/components/portal/auth-layout";
+import { zilSsoUrl } from "@/components/portal/zil-sso";
 import { EErrorAlertType } from "@/helpers/authentication.helper";
 import type { EAuthenticationErrorCodes } from "@/helpers/authentication.helper";
 // hooks
@@ -147,6 +148,13 @@ const PortalLoginPage = observer(function PortalLoginPage() {
           className="block text-center text-13 text-secondary hover:text-primary"
         >
           {t("zil_portal.login.forgot")}
+        </a>
+        {/* a production collaborator signs in with their Zil account, never a portal password */}
+        <a
+          href={zilSsoUrl(nextPath === "/portal" ? "/portal/tandas" : nextPath)}
+          className="block text-center text-13 text-secondary hover:text-primary"
+        >
+          {t("zil_portal.login_collaborator")}
         </a>
       </div>
     </PortalAuthLayout>

@@ -12,16 +12,19 @@ import { getFileURL } from "@plane/utils";
 
 type Props = {
   id: string;
-  projectId: string;
+  /** the brand's project: its images open through the portal's guarded asset endpoint */
+  projectId?: string;
+  /** another guarded asset endpoint (a tanda's, in "Mis tandas"), instead of the brand's */
+  assetBase?: string;
   html: string;
 };
 
 /** The portal's own file handler: images open through the portal's guarded asset endpoint. */
-function portalFileHandler(projectId: string): TFileHandler {
+function portalFileHandler(assetBase: string): TFileHandler {
   const getAssetSrc = async (path: string) => {
     if (!path) return "";
     if (path.startsWith("http")) return path;
-    return getFileURL(`/api/public/portal/${projectId}/assets/${path}/`) ?? "";
+    return getFileURL(`${assetBase}${path}/`) ?? "";
   };
   return {
     checkIfAssetExists: async () => true,
@@ -75,14 +78,14 @@ export function linkify(html: string): string {
 /** A post's copy or a document, read-only, as the team wrote it in Ops; an address written as is
  * opens like a link. */
 export function PortalContent(props: Props) {
-  const { id, projectId, html } = props;
+  const { id, projectId, assetBase, html } = props;
   if (!html || html === "<p></p>") return null;
   return (
     <RichTextEditorWithRef
       id={id}
       editable={false}
       initialValue={linkify(html)}
-      fileHandler={portalFileHandler(projectId)}
+      fileHandler={portalFileHandler(assetBase ?? `/api/public/portal/${projectId}/assets/`)}
       mentionHandler={{
         renderComponent: () => null,
         getMentionedEntityDetails: () => ({ display_name: "" }),

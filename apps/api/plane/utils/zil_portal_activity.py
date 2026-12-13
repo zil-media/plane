@@ -148,7 +148,7 @@ def post_activity(issue):
     clients = {
         client.user_id: client
         for client in ZilBrandClient.objects.filter(
-            brand_project__project_id=issue.project_id, user__isnull=False
+            brand_project__project_id=issue.project_id, user__isnull=False, kind=ZilBrandClient.CLIENT_KIND
         ).select_related("user")
     }
     views = {view.user_id: view for view in ZilPostView.objects.filter(issue=issue)}
