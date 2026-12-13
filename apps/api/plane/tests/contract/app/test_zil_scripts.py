@@ -948,3 +948,152 @@ class TestPostOwnerAndScript:
         issue_id = batch["scripts"][0]["issue_id"]
 
         assert cliente.get(team_url(workspace, kfc.project, f"by-issue/{issue_id}/")).status_code == 403
+
+
+class FakeClaude:
+    """Stands in for the Anthropic client: answers `title` and remembers each request."""
+
+    def __init__(self, title="Galería exterior antideslizante para la pileta", error=None):
+        self.title = title
+        self.error = error
+        self.requests = []
+        self.messages = self
+
+    def create(self, **request):
+        self.requests.append(request)
+        if self.error is not None:
+            raise self.error
+        return mock.Mock(stop_reason="end_turn", content=[mock.Mock(type="text", text=f"«{self.title}».")])
+
+
+@pytest.fixture
+def claude():
+    fake = FakeClaude()
+    with mock.patch("plane.utils.zil_script_titles._client", return_value=fake):
+        yield fake
+
+
+HOOK = "¿Tu pileta resbala? Esta galería exterior antideslizante aguanta el sol y el cloro todo el verano."
+
+
+def untitled(script, hook=HOOK):
+    """What the team writes when they skip the title: the hook and the rest of the parts."""
+    return write(
+        script,
+        title="",
+        parts=[dict(part, voice=hook if i == 0 else "Lo que se dice") for i, part in enumerate(script["parts"])],
+    )
+
+
+@pytest.mark.contract
+class TestSuggestedTitle:
+    """An untitled script gets a short title from its text (Claude Haiku 5.5): the panel and the
+    calendar stop reading "Guion 1 · Diciembre"."""
+
+    @pytest.mark.django_db
+    def test_an_untitled_script_is_named_from_its_text_like_the_teams_other_titles(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=2)
+        save(
+            cm, workspace, kfc.project, batch, write(batch["scripts"][1], title="Porcelanato símil madera en el living")
+        )
+
+        saved = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
+
+        script = ZilScript.objects.select_related("issue").get(pk=saved["id"])
+        assert saved["title"] == "" and saved["auto_title"] == "Galería exterior antideslizante para la pileta"
+        assert script.issue.name == "Galería exterior antideslizante para la pileta"
+        request = claude.requests[-1]
+        assert request["model"] == "claude-haiku-5-5"
+        prompt = request["messages"][0]["content"]
+        assert HOOK in prompt and kfc.project.name in prompt and "Porcelanato símil madera en el living" in prompt
+
+    @pytest.mark.django_db
+    def test_the_teams_title_wins_and_costs_no_call(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+
+        saved = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Junta para porcelanato"))
+
+        assert claude.requests == []
+        assert ZilScript.objects.get(pk=saved["id"]).issue.name == "Junta para porcelanato"
+
+    @pytest.mark.django_db
+    def test_too_little_text_or_the_same_text_asks_nothing(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        bare = untitled(batch["scripts"][0], hook="Hola")
+        bare["parts"] = [dict(part, voice="Hola" if i == 0 else "") for i, part in enumerate(bare["parts"])]
+        save(cm, workspace, kfc.project, batch, bare)
+        assert claude.requests == []
+
+        first = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
+        # the panel never sends the suggestion back: saving the same text keeps it and asks nothing
+        again = save(cm, workspace, kfc.project, batch, untitled(first))
+
+        assert len(claude.requests) == 1
+        assert again["auto_title"] == first["auto_title"]
+
+    @pytest.mark.django_db
+    def test_each_change_of_text_gets_a_title_for_the_text_as_it_stands(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        first = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
+        claude.title = "Galería antideslizante que no se mancha"
+
+        later = save(cm, workspace, kfc.project, batch, untitled(first, hook=HOOK + " Y no se mancha."))
+
+        assert len(claude.requests) == 2
+        assert "Y no se mancha." in claude.requests[-1]["messages"][0]["content"]
+        assert later["auto_title"] == "Galería antideslizante que no se mancha"
+
+    @pytest.mark.django_db
+    def test_a_long_answer_is_cut_at_a_word(self, workspace, kfc, cm, claude):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        claude.title = (
+            "Baño en Posadas con porcelanato de 60x120 gris perla, junta del mismo tono y luz cálida antes y después"
+        )
+
+        saved = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
+
+        assert len(saved["auto_title"]) <= 80
+        assert claude.title.startswith(saved["auto_title"]) and claude.title[len(saved["auto_title"])] == " "
+
+    @pytest.mark.django_db
+    def test_a_script_left_without_a_suggestion_gets_one_when_it_is_sent(self, workspace, kfc, cm, cliente, claude):
+        import anthropic
+        import httpx2
+
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        down = FakeClaude(error=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.test")))
+        with mock.patch("plane.utils.zil_script_titles._client", return_value=down):
+            first = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
+        assert first["auto_title"] == ""
+        claude.title = "Galería antideslizante gris para la pileta"
+
+        response = cm.post(
+            team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [first["id"]]}, format="json"
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert {s["id"]: s["status"] for s in response.data["scripts"]} == {first["id"]: "review"}
+        seen = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["batch"]["scripts"]
+        assert [s["title"] for s in seen] == ["Galería antideslizante gris para la pileta"]
+
+    @pytest.mark.django_db
+    def test_without_a_key_or_when_claude_fails_the_script_saves_with_its_usual_name(self, workspace, kfc, cm):
+        import anthropic
+        import httpx2
+
+        batch = new_batch(cm, workspace, kfc.project, count=2)
+        no_key = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][0]))
+
+        failing = FakeClaude(error=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.test")))
+        with mock.patch("plane.utils.zil_script_titles._client", return_value=failing):
+            failed = save(cm, workspace, kfc.project, batch, untitled(batch["scripts"][1]))
+
+        for saved in (no_key, failed):
+            script = ZilScript.objects.select_related("issue").get(pk=saved["id"])
+            assert saved["auto_title"] == ""
+            assert script.issue.name.startswith("Guion ") and script.issue.name.endswith("· Diciembre")
+        # and without any title it is not ready to send
+        response = cm.post(
+            team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [no_key["id"]]}, format="json"
+        )
+        assert {s["id"]: s["status"] for s in response.data["scripts"]}[no_key["id"]] == "draft"

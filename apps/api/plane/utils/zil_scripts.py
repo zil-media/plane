@@ -38,6 +38,7 @@ from plane.db.models import (
     ZilScriptVerdict,
     ZilScriptVersion,
 )
+from plane.utils.zil_script_titles import carry_auto_title, refresh_auto_title
 from plane.utils.zil_client_portal import (
     FORMAT_LABELS,
     NETWORK_LABELS,
@@ -162,7 +163,8 @@ def missing(content, publish_date):
     """What a script still needs before it can go to the client (the panel shows the same). A post
     without a date never reaches the calendar, so the publish date is part of being ready."""
     out = []
-    if not content.get("title"):
+    # the suggested title counts: naming every script by hand is what it saves the team
+    if not (content.get("title") or content.get("auto_title")):
         out.append("title")
     if not publish_date:
         out.append("publish_date")
@@ -175,7 +177,7 @@ def missing(content, publish_date):
 
 
 def _issue_name(content, script_code, batch):
-    return content.get("title") or f"Guion {script_code} · {batch.title}"[:255]
+    return (content.get("title") or content.get("auto_title") or f"Guion {script_code} · {batch.title}")[:255]
 
 
 def _state(project, name):
@@ -362,6 +364,8 @@ def team_script(script, clients=None):
         "issue_id": str(script.issue_id),
         "code": script.code,
         "title": content.get("title", ""),
+        # what Claude suggests while the title is empty (the panel shows it until the team writes one)
+        "auto_title": content.get("auto_title", ""),
         "details": content.get("details") or empty_content()["details"],
         "publish_date": issue.target_date.isoformat() if issue.target_date else None,
         "objective": content.get("objective", ""),
@@ -496,7 +500,9 @@ def update_script(script, data, user, record=True):
     Raises ScriptConflict when someone else saved after the text this save started from."""
     if _seen_before(script, data.get("loaded_at"), user):
         raise ScriptConflict()
-    content = clean_content(data)
+    content = carry_auto_title(script.content, clean_content(data))
+    # untitled: Claude names it from what it says (before the transaction: it's a network call)
+    refresh_auto_title(script, content)
     code = str(data.get("code") or script.code).strip()[:32]
     publish_date = data.get("publish_date")
     issue = script.issue
@@ -558,6 +564,26 @@ def notify_clients_scripts(project, batch, count):
         )
 
 
+def _name_untitled(batch, ids, user):
+    """The client reads the title: an untitled script goes with a title drawn from its final text."""
+    for script in ZilScript.objects.filter(batch=batch, issue__deleted_at__isnull=True).select_related(
+        "issue", "project", "batch"
+    ):
+        content = dict(script.content or {})
+        if str(script.id) not in ids or content.get("title"):
+            continue
+        before = content.get("auto_title")
+        refresh_auto_title(script, content)
+        if content.get("auto_title") == before:
+            continue
+        with transaction.atomic():
+            script.content = content
+            script.save(update_fields=["content", "updated_at"])
+            script.issue.name = _issue_name(content, script.code, batch)
+            script.issue.updated_by = user
+            script.issue.save(update_fields=["name", "updated_by", "updated_at"])
+
+
 def send_scripts(batch, script_ids, user):
     """Send the chosen ready scripts to the client: those never sent (v1) and those the team changed
     since the client's copy (the next version, whatever the client had decided). Each send freezes a
@@ -567,6 +593,7 @@ def send_scripts(batch, script_ids, user):
     if _portal_mapping(project.id) is None:
         raise ScriptError("The client portal is off for this brand", code="portal_off")
     ids = {str(value) for value in script_ids or []}
+    _name_untitled(batch, ids, user)
     now = timezone.now()
     sent = 0
     sent_issues = []
@@ -692,7 +719,7 @@ def client_script(script, portal=None, live=False):
     return {
         "id": str(script.id),
         "code": script.code,
-        "title": content.get("title") or script.issue.name,
+        "title": content.get("title") or content.get("auto_title") or script.issue.name,
         "details": [chip for chip in chips if chip],
         "objective": content.get("objective") or None,
         "parts": [
@@ -892,7 +919,7 @@ def send_review(portal, batch, user):
                 continue
             sent = last_sent(script)
             content = client_content(script, sent)
-            title = content.get("title") or script.issue.name
+            title = content.get("title") or content.get("auto_title") or script.issue.name
             answers = _answers_html(content, verdict.answers or {})
             # what the client said stays on the copy they reviewed (the next version shows it to them)
             if sent is not None:

@@ -26,7 +26,8 @@ const FIELD =
 /** What a script still needs before it can go to the client (the API checks the same). */
 export function missingOf(script: TZilScript): ("title" | "publish_date" | "hook" | "voice")[] {
   const missing: ("title" | "publish_date" | "hook" | "voice")[] = [];
-  if (!script.title.trim()) missing.push("title");
+  // the suggested title counts, as in the API
+  if (!script.title.trim() && !script.auto_title) missing.push("title");
   // a post without a date never shows on the calendar
   if (!script.publish_date) missing.push("publish_date");
   if (!script.parts[0]?.voice.trim()) missing.push("hook");
@@ -275,7 +276,7 @@ export function ZilScriptEditor({ script, onChange }: Props) {
           <TextArea
             value={script.title}
             onChange={(event) => onChange({ ...script, title: event.target.value })}
-            placeholder={t("zil_scripts.title_placeholder")}
+            placeholder={script.auto_title || t("zil_scripts.title_placeholder")}
             aria-label={t("zil_scripts.title_placeholder")}
             size="2xl"
             surface="inline"

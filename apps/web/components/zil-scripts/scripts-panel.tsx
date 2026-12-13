@@ -202,6 +202,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                           unsent_changes: saved.unsent_changes,
                           open_comments: saved.open_comments,
                           loaded_at: saved.loaded_at,
+                          auto_title: saved.auto_title,
                         }
                       : s
                   ),
@@ -427,7 +428,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   <span
                     className={cn("min-w-0 flex-1 truncate text-13", item.title ? "text-primary" : "text-placeholder")}
                   >
-                    {item.title || t("zil_scripts.untitled")}
+                    {item.title || item.auto_title || t("zil_scripts.untitled")}
                   </span>
                   {item.open_comments > 0 && (
                     <span className="flex items-center gap-0.5 text-11 text-warning-primary">

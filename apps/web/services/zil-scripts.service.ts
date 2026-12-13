@@ -38,6 +38,8 @@ export type TZilScript = {
   issue_id: string;
   code: string;
   title: string;
+  /** the title Claude suggests while `title` is empty (read-only: the server keeps it) */
+  auto_title?: string;
   details: TZilScriptDetails;
   publish_date: string | null;
   objective: string;
