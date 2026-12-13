@@ -6,24 +6,21 @@
 
 import type { TIssueActivity } from "@plane/types";
 
+/** Returns the i18n key of the sentence for a relation activity. */
 export const getRelationActivityContent = (activity: TIssueActivity | undefined): string | undefined => {
   if (!activity) return;
 
   switch (activity.field) {
     case "blocking":
-      return activity.old_value === ""
-        ? `marked this work item is blocking work item `
-        : `removed the blocking work item `;
+      return activity.old_value === "" ? "work_item_activity.blocking_added" : "work_item_activity.blocking_removed";
     case "blocked_by":
       return activity.old_value === ""
-        ? `marked this work item is being blocked by `
-        : `removed this work item being blocked by work item `;
+        ? "work_item_activity.blocked_by_added"
+        : "work_item_activity.blocked_by_removed";
     case "duplicate":
-      return activity.old_value === ""
-        ? `marked this work item as duplicate of `
-        : `removed this work item as a duplicate of `;
+      return activity.old_value === "" ? "work_item_activity.duplicate_added" : "work_item_activity.duplicate_removed";
     case "relates_to":
-      return activity.old_value === "" ? `marked that this work item relates to ` : `removed the relation from `;
+      return activity.old_value === "" ? "work_item_activity.relates_added" : "work_item_activity.relates_removed";
   }
 
   return;

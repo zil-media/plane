@@ -5,11 +5,14 @@
  */
 
 import { observer } from "mobx-react";
+import { useTranslation } from "@plane/i18n";
 import { PriorityOutline } from "@makeplane/propel/icons";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 // components
 import { IssueActivityBlockComponent, IssueLink } from "./";
+
+const PRIORITY_KEYS = new Set(["urgent", "high", "medium", "low", "none"]);
 
 type TIssuePriorityActivity = { activityId: string; showIssue?: boolean; ends: "top" | "bottom" | undefined };
 
@@ -19,6 +22,7 @@ export const IssuePriorityActivity = observer(function IssuePriorityActivity(pro
   const {
     activity: { getActivityById },
   } = useIssueDetail();
+  const { t } = useTranslation();
 
   const activity = getActivityById(activityId);
 
@@ -30,8 +34,11 @@ export const IssuePriorityActivity = observer(function IssuePriorityActivity(pro
       ends={ends}
     >
       <>
-        set the priority to <span className="font-medium text-primary">{activity.new_value}</span>
-        {showIssue ? ` for ` : ``}
+        {t("work_item_activity.set_priority")}{" "}
+        <span className="font-medium text-primary">
+          {activity.new_value && PRIORITY_KEYS.has(activity.new_value) ? t(activity.new_value) : activity.new_value}
+        </span>
+        {showIssue ? ` ${t("work_item_activity.connector_for")} ` : ``}
         {showIssue && <IssueLink activityId={activityId} />}.
       </>
     </IssueActivityBlockComponent>

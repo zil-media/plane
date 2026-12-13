@@ -5,6 +5,7 @@
  */
 
 import { observer } from "mobx-react";
+import { useTranslation } from "@plane/i18n";
 // types
 import type { TIssueRelationTypes } from "@plane/types";
 // hooks
@@ -23,6 +24,7 @@ export const IssueRelationActivity = observer(function IssueRelationActivity(pro
   const {
     activity: { getActivityById },
   } = useIssueDetail();
+  const { t } = useTranslation();
 
   const activity = getActivityById(activityId);
   const ISSUE_RELATION_OPTIONS = useTimeLineRelationOptions();
@@ -35,7 +37,7 @@ export const IssueRelationActivity = observer(function IssueRelationActivity(pro
       activityId={activityId}
       ends={ends}
     >
-      {activityContent}
+      {activityContent ? `${t(activityContent)} ` : null}
       {activity.old_value === "" ? (
         <span className="font-medium text-primary">{activity.new_value}.</span>
       ) : (
