@@ -75,7 +75,11 @@ CONTENT_STATES = [
     {"name": "Guion", "color": "#3F76FF", "group": "started", "sequence": 105000},
     # an approved script's post, until its video or design is done (plane.utils.zil_scripts)
     {"name": "Producción", "color": "#6366F1", "group": "started", "sequence": 107500},
+    # a shoot's pieces once shot, while the editor works on them (plane.utils.zil_shoots)
+    {"name": "Edición", "color": "#7C3AED", "group": "started", "sequence": 108750},
     {"name": "Diseño", "color": "#8B5CF6", "group": "started", "sequence": 110000},
+    # the team looks at the cut before the client does
+    {"name": "Revisión interna", "color": "#D97706", "group": "started", "sequence": 112500},
     {"name": REVIEW_STATE, "color": "#F59E0B", "group": "started", "sequence": 115000},
     {"name": SCHEDULED_STATE, "color": "#26B5CE", "group": "started", "sequence": 120000},
     {"name": "Publicado", "color": "#22C55E", "group": "completed", "sequence": 125000},
@@ -275,7 +279,9 @@ def portal_for(user, project_id):
     portal = ZilClientPortal.objects.filter(project=project).first()
     is_member = ProjectMember.objects.filter(project=project, member=user, is_active=True).exists()
     is_client = (
-        not is_member and user.is_active and ZilBrandClient.objects.filter(brand_project=mapping, user=user).exists()
+        not is_member
+        and user.is_active
+        and ZilBrandClient.objects.filter(brand_project=mapping, user=user, kind=ZilBrandClient.CLIENT_KIND).exists()
     )
     if not (is_member or is_client):
         raise PortalDenied()
@@ -291,6 +297,7 @@ def client_brands(user):
     rows = (
         ZilBrandClient.objects.filter(
             user=user,
+            kind=ZilBrandClient.CLIENT_KIND,
             brand_project__kind=ZilBrandProject.BRAND_KIND,
             brand_project__deleted_at__isnull=True,
             brand_project__project__deleted_at__isnull=True,
@@ -311,7 +318,8 @@ def client_brands(user):
 
 
 def is_portal_client(user):
-    """Whether `user` is a client of any brand (with an account), whatever the portal's state."""
+    """Whether `user` has a portal account of any brand (a client or a production collaborator),
+    whatever the portal's state: their place is the portal, never the team's onboarding."""
     return ZilBrandClient.objects.filter(
         user=user, brand_project__deleted_at__isnull=True, brand_project__project__deleted_at__isnull=True
     ).exists()
@@ -500,7 +508,10 @@ def invite_pending(portal):
     """Invite every client of the portal's brand who was never invited. Returns how many."""
     sent = 0
     for client in ZilBrandClient.objects.filter(
-        brand_project__project_id=portal.project_id, user__isnull=False, invited_at__isnull=True
+        brand_project__project_id=portal.project_id,
+        kind=ZilBrandClient.CLIENT_KIND,
+        user__isnull=False,
+        invited_at__isnull=True,
     ).select_related("brand_project__project", "user"):
         sent += int(invite_client(client))
     return sent
@@ -512,7 +523,9 @@ def client_for_token(token):
     if not token or len(token) > 200:
         return None
     client = (
-        ZilBrandClient.objects.filter(invite_token_hash=_hash(token), user__isnull=False)
+        ZilBrandClient.objects.filter(
+            invite_token_hash=_hash(token), user__isnull=False, kind=ZilBrandClient.CLIENT_KIND
+        )
         .select_related("user", "brand_project__project", "brand_project__workspace")
         .first()
     )
@@ -560,7 +573,11 @@ def access_status(client):
 def client_access(mapping):
     """[{email, status, invitedAt, lastLogin}] of a brand project's clients, for the roster answer."""
     out = []
-    for client in ZilBrandClient.objects.filter(brand_project=mapping).select_related("user").order_by("email"):
+    for client in (
+        ZilBrandClient.objects.filter(brand_project=mapping, kind=ZilBrandClient.CLIENT_KIND)
+        .select_related("user")
+        .order_by("email")
+    ):
         out.append(
             {
                 "email": client.email,
@@ -635,7 +652,11 @@ def _web_issue_url(project, issue):
 def _clients_of(mapping):
     return list(
         ZilBrandClient.objects.filter(
-            brand_project=mapping, user__isnull=False, user__is_active=True, user__last_login_time__isnull=False
+            brand_project=mapping,
+            kind=ZilBrandClient.CLIENT_KIND,
+            user__isnull=False,
+            user__is_active=True,
+            user__last_login_time__isnull=False,
         ).values_list("email", flat=True)
     )
 
@@ -1166,7 +1187,9 @@ def dispatch_portal_events(
             continue
         if is_member:
             notify_clients_reply(issue, comment)
-        elif ZilBrandClient.objects.filter(brand_project__project_id=issue.project_id, user=author).exists():
+        elif ZilBrandClient.objects.filter(
+            brand_project__project_id=issue.project_id, user=author, kind=ZilBrandClient.CLIENT_KIND
+        ).exists():
             if round_info:
                 ids = round_info.get("comments") or [str(comment.id)]
                 round_comments = sorted(

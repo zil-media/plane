@@ -13,6 +13,9 @@ export default [
   route("portal", "./portal/page.tsx"),
   route("portal/login", "./portal/login/page.tsx"),
   route("portal/invite/:token", "./portal/invite/[token]/page.tsx"),
+  // the production portal: a collaborator's tandas ("Mis tandas")
+  route("portal/tandas", "./portal/tandas/page.tsx"),
+  route("portal/tandas/:shootId", "./portal/tandas/[shootId]/page.tsx"),
   route("portal/:projectId", "./portal/[projectId]/page.tsx"),
   route(":workspaceSlug/:projectId", "./[workspaceSlug]/[projectId]/page.tsx"),
   layout("./issues/[anchor]/layout.tsx", [route("issues/:anchor", "./issues/[anchor]/page.tsx")]),

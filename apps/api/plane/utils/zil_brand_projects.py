@@ -24,6 +24,9 @@ on each one (POST /api/zil/sync/brand-projects/). Nobody sets anything up in Ops
   picked as its CM), and is also kept by email in case that account can't be made.
 - a member with `role: "client"` is one of the brand's client contacts (`ZilBrandClient`): they get
   an Ops account if they had none and join no project or workspace; the brand's portal is theirs.
+- a member with `role: "collaborator"` (and `kind`: filmmaker, editor or creator) is a production
+  collaborator the team put on the brand in Zil: a `ZilBrandClient` of that kind, never a project
+  member. They sign in with their Zil account and see in the portal only the shoots they are on.
 
 Safe against a bad push: an authoritative but empty list archives nothing (it is a truncated
 payload, not "no brands"), and one that would archive more than half of the workspace's brands
@@ -82,6 +85,8 @@ GUEST_ROLE = 5
 BRAND_ROLES = {"member": MEMBER_ROLE, "guest": GUEST_ROLE}
 # a brand's client contact: sees the brand's portal, is never a member of anything (ZilBrandClient)
 CLIENT_ROLE = "client"
+# a production collaborator of the brand (ZilBrandClient with a collaborator kind): portal only
+COLLABORATOR_ROLE = "collaborator"
 
 DEFAULT_BRAND_ICON = "storefront"
 MIGRATION_PROJECT_NAME = "Migración"
@@ -227,7 +232,8 @@ def _restore(project):
 
 
 def _parse_members(raw_members):
-    """({email: team role}, {client email: name}). Someone both on the team and a client is team only."""
+    """({email: team role}, {portal email: (name, kind)}). Someone both on the team and in the portal
+    is team only; someone sent both as client and as collaborator is a client."""
     desired = {}
     clients = {}
     for member in raw_members or []:
@@ -237,14 +243,23 @@ def _parse_members(raw_members):
         if "@" not in email:
             continue
         role_name = str(member.get("role") or "member").strip().lower()
-        if role_name == CLIENT_ROLE:
-            # the contact's name in Zil Workspace names their account (nothing else of the client travels)
-            clients[email] = str(member.get("name") or "").strip()[:255] or clients.get(email, "")
+        if role_name in (CLIENT_ROLE, COLLABORATOR_ROLE):
+            if role_name == CLIENT_ROLE:
+                kind = ZilBrandClient.CLIENT_KIND
+            else:
+                kind = str(member.get("kind") or "").strip().lower()
+                if kind not in ZilBrandClient.COLLABORATOR_KINDS:
+                    kind = ZilBrandClient.CREATOR_KIND
+            prev_name, prev_kind = clients.get(email, ("", None))
+            if prev_kind == ZilBrandClient.CLIENT_KIND:
+                kind = prev_kind
+            # the person's name in Zil Workspace names their account (nothing else of them travels)
+            clients[email] = (str(member.get("name") or "").strip()[:255] or prev_name, kind)
             continue
         role = BRAND_ROLES.get(role_name, MEMBER_ROLE)
         # the same person twice keeps the higher role
         desired[email] = max(role, desired.get(email, 0))
-    return desired, {email: name for email, name in clients.items() if email not in desired}
+    return desired, {email: entry for email, entry in clients.items() if email not in desired}
 
 
 def _workspace_roles(workspace_id):
@@ -279,30 +294,34 @@ def _ensure_member(project, user_id, role):
 
 
 def apply_clients(mapping, clients, team, authoritative, stats):
-    """Make the brand's client contacts in this workspace the ones Zil sent. Returns whether anything changed.
+    """Make the brand's portal accounts in this workspace (client contacts and production
+    collaborators) the ones Zil sent. Returns whether anything changed.
 
     Each gets an Ops account if they had none, and joins nothing: their access is the row. One who
-    is on the brand's team now stops being a client even without `authoritative` (the team wins).
+    is on the brand's team now leaves the portal even without `authoritative` (the team wins). Only
+    clients are invited: a collaborator signs in with their Zil account.
     """
     changed = False
     stored = {row.email: row for row in ZilBrandClient.objects.filter(brand_project=mapping)}
     for email in sorted(clients):
+        name, kind = clients[email]
         user_id = None
-        provisioned = provision_brand_client_user(email, clients[email])
+        provisioned = provision_brand_client_user(email, name)
         if provisioned is not None:
             user_id, created = provisioned
             stats["users_provisioned"] += int(created)
         row = stored.get(email)
         if row is None:
-            row = ZilBrandClient(brand_project=mapping, email=email, user_id=user_id)
+            row = ZilBrandClient(brand_project=mapping, email=email, user_id=user_id, kind=kind)
             row.save(disable_auto_set_user=True)
             stats["clients_added"] += 1
             changed = True
             _invite_when_kept(row)
-        elif row.user_id != user_id:
-            # an account made since, or one deactivated since (it loses the portal)
+        elif row.user_id != user_id or row.kind != kind:
+            # an account made since, or one deactivated since (it loses the portal); or a new kind
             row.user_id = user_id
-            row.save(update_fields=["user", "updated_at"])
+            row.kind = kind
+            row.save(update_fields=["user", "kind", "updated_at"])
             changed = True
             if row.invited_at is None:
                 _invite_when_kept(row)
@@ -317,7 +336,7 @@ def apply_clients(mapping, clients, team, authoritative, stats):
 def _invite_when_kept(row):
     """A new client of a brand whose portal is on gets its invitation once the roster is kept (a dry
     run sends nothing). With the portal off, turning it on invites them (zil_client_portal)."""
-    if row.user_id is None:
+    if row.user_id is None or row.kind != ZilBrandClient.CLIENT_KIND:
         return
     pk = row.pk
 
@@ -755,8 +774,8 @@ def apply_user_brand_projects(email, items, authoritative=False, user=None):
         if not is_valid_client_id(brand_id):
             continue
         role_name = str(item.get("role") or "member").strip().lower()
-        if role_name == CLIENT_ROLE:
-            continue  # clients come only in the brand roster (apply_clients): this path is the team's
+        if role_name in (CLIENT_ROLE, COLLABORATOR_ROLE):
+            continue  # the portal's accounts come only in the brand roster (apply_clients): this is the team's
         role = BRAND_ROLES.get(role_name, MEMBER_ROLE)
         slug = str(item.get("workspace_slug") or "").strip().lower() or None
         wanted[(brand_id, slug)] = max(role, wanted.get((brand_id, slug), 0))
@@ -764,8 +783,14 @@ def apply_user_brand_projects(email, items, authoritative=False, user=None):
     mappings = ZilBrandProject.objects.filter(
         kind=ZilBrandProject.BRAND_KIND, project__deleted_at__isnull=True
     ).select_related("project", "workspace")
+    # a production collaborator of a brand is in its portal, never on its project (the roster decides)
+    in_portal = set(
+        ZilBrandClient.objects.filter(email=email)
+        .exclude(kind=ZilBrandClient.CLIENT_KIND)
+        .values_list("brand_project_id", flat=True)
+    )
     targets = {}
-    for mapping in mappings.filter(zil_brand_id__in={brand_id for brand_id, _ in wanted}):
+    for mapping in mappings.filter(zil_brand_id__in={brand_id for brand_id, _ in wanted}).exclude(pk__in=in_portal):
         role = wanted.get((mapping.zil_brand_id, mapping.workspace.slug)) or wanted.get((mapping.zil_brand_id, None))
         if role:
             targets[mapping.id] = (mapping, role)

@@ -33,18 +33,26 @@ from plane.app.views.project.zil_brand import (
     ZilPageClientCommentsEndpoint,
     ZilPageClientCommentDetailEndpoint,
 )
+from plane.app.views.project.zil_shoot import ZilIssueShootEndpoint
 from plane.app.views.project.zil_scripts import (
     ZilScriptBatchDetailEndpoint,
     ZilScriptBatchesEndpoint,
     ZilScriptByIssueEndpoint,
     ZilScriptBatchScriptsEndpoint,
     ZilScriptBatchSendEndpoint,
+    ZilScriptBatchShootEndpoint,
     ZilScriptDetailEndpoint,
     ZilScriptVersionsEndpoint,
 )
 
 
 urlpatterns = [
+    # Zil shoots: a work item as a tanda (date, place, filmmaker; its pieces are its sub-items)
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/zil-shoot/",
+        ZilIssueShootEndpoint.as_view(),
+        name="zil-issue-shoot",
+    ),
     # Zil scripts: the "Guiones" tab of a brand (batches written straight in Ops)
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/",
@@ -80,6 +88,11 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/send/",
         ZilScriptBatchSendEndpoint.as_view(),
         name="zil-script-batch-send",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/shoot/",
+        ZilScriptBatchShootEndpoint.as_view(),
+        name="zil-script-batch-shoot",
     ),
     # Zil brands: the person's brand projects ("Mis marcas") and a brand's live sheet ("Marca" tab)
     path("workspaces/<str:slug>/zil-brands/", ZilMyBrandsEndpoint.as_view(), name="zil-my-brands"),

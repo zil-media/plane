@@ -1662,6 +1662,14 @@ def issue_activity(
         except Exception as e:
             log_exception(e)
 
+        # a tanda that moved takes its pieces with it (plane.utils.zil_shoots)
+        try:
+            from plane.utils.zil_shoots import dispatch_shoot_events
+
+            dispatch_shoot_events(type, issue_id, actor_id, requested_data=requested_data)
+        except Exception as e:
+            log_exception(e)
+
         if notification:
             notifications.delay(
                 type=type,
