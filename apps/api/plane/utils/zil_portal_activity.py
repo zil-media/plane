@@ -97,7 +97,7 @@ def merge_ranges(ranges):
     return merged, sum(end - start for start, end in merged)
 
 
-def record_watch(project, issue, user, media, name, ranges, duration, now=None):
+def record_watch(project, issue, user, media, name, ranges, duration, now=None, retry=True):
     """Add the seconds of a video the client just played to what they had watched of it."""
     now = now or timezone.now()
     try:
@@ -114,8 +114,10 @@ def record_watch(project, issue, user, media, name, ranges, duration, now=None):
             watch.last_watched_at = now
             watch.save(update_fields=["seen", "watched", "duration", "name", "last_watched_at", "updated_at"])
     except IntegrityError:
+        if not retry:
+            raise
         # the first report of this video arrived twice at once: add it to the row the other one made
-        return record_watch(project, issue, user, media, name, ranges, duration, now)
+        return record_watch(project, issue, user, media, name, ranges, duration, now, retry=False)
     return watch
 
 
@@ -123,9 +125,9 @@ def last_visits(project):
     """{user id: when they were last in the portal} for the brand's clients."""
     out = {}
     for user_id, seen in (
-        ZilPortalVisit.objects.filter(project=project).order_by("user_id", "-last_seen_at").values_list(
-            "user_id", "last_seen_at"
-        )
+        ZilPortalVisit.objects.filter(project=project)
+        .order_by("user_id", "-last_seen_at")
+        .values_list("user_id", "last_seen_at")
     ):
         out.setdefault(user_id, seen)
     return out

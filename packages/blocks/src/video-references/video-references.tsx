@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, Play, X } from "lucide-react";
 // plane imports
 import {
@@ -139,6 +139,9 @@ type PlayerProps = {
 /** The player of one reference, with the previous and next ones a click (or an arrow key) away. */
 function VideoPlayer({ videos, at, onMove, reactions, onReact }: PlayerProps) {
   const { t } = useTranslation();
+  // the step to the next reference after a reaction, cancelled if the person moves or closes first
+  const advance = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(advance.current), [at]);
   const video = at === null ? null : (videos[at] ?? null);
   const name = video ? PROVIDER_NAME[video.provider] : "";
   const reaction = video ? reactions[video.url] : undefined;
@@ -157,13 +160,20 @@ function VideoPlayer({ videos, at, onMove, reactions, onReact }: PlayerProps) {
     if (!video || !onReact) return;
     onReact(video.url, reaction === value ? null : value);
     // a reaction moves on to the next reference, like reviewing them in a row (after a beat, to see it land)
-    if (reaction !== value && hasNext && at !== null) window.setTimeout(() => onMove(at + 1), 450);
+    if (reaction !== value && hasNext && at !== null) {
+      window.clearTimeout(advance.current);
+      advance.current = window.setTimeout(() => onMove(at + 1), 450);
+    }
   };
   return (
     <Dialog
       open={!!video}
       onOpenChange={(open) => {
-        if (!open) onMove(null);
+        if (!open) {
+          // closed right after reacting: it stays closed instead of opening the next one
+          window.clearTimeout(advance.current);
+          onMove(null);
+        }
       }}
     >
       <DialogContent size={video?.vertical ? "xs" : "lg"}>

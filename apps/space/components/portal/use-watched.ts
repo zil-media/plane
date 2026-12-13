@@ -50,7 +50,8 @@ export function useWatched(report: TWatchedReport | undefined) {
     /** a time update of the playing video */
     onTime: (element: HTMLVideoElement) => {
       if (!report || element.paused || element.seeking) return;
-      duration.current = element.duration || duration.current;
+      // a live stream reports Infinity, a video still loading NaN: keep the last real length
+      if (Number.isFinite(element.duration) && element.duration > 0) duration.current = element.duration;
       const now = element.currentTime;
       const previous = last.current;
       const open = pending.current[pending.current.length - 1];
@@ -64,7 +65,7 @@ export function useWatched(report: TWatchedReport | undefined) {
     },
     /** paused or ended: report now */
     onStop: (element: HTMLVideoElement) => {
-      duration.current = element.duration || duration.current;
+      if (Number.isFinite(element.duration) && element.duration > 0) duration.current = element.duration;
       flush();
     },
   };

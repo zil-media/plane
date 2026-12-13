@@ -1027,7 +1027,6 @@ class FakeClaude:
     details = {
         "format": "Reel",
         "network": "Instagram",
-        "duration": "30 s",
         "speaker": "El dueño a cámara",
         "objective": "Que quien tiene pileta pida la galería antideslizante",
     }
@@ -1193,13 +1192,14 @@ class TestSheetFilledFromTheScript:
         saved = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Galería para la pileta"))
 
         assert saved["details"]["network"] == "Instagram"
-        assert saved["details"]["duration"] == "30 s" and saved["details"]["speaker"] == "El dueño a cámara"
+        # 15 spoken words read at 2.5 a second, rounded up to 5 s: worked out, not asked
+        assert saved["details"]["duration"] == "10 s" and saved["details"]["speaker"] == "El dueño a cámara"
         assert saved["details"]["kind"] == ""  # paid or organic is the media plan's call: never filled
         assert saved["objective"] == "Que quien tiene pileta pida la galería antideslizante"
         [request] = claude.sheet_requests()
         assert request["model"] == "claude-haiku-5-5"
         prompt = request["messages"][0]["content"]
-        assert "Campos vacíos: network, duration, speaker, objective" in prompt  # format was already Reel
+        assert "Campos vacíos: network, speaker, objective" in prompt  # format was already Reel
         assert "Hook: lo que se dice" in prompt
         # the post follows: its network label comes from the filled sheet
         issue = ZilScript.objects.get(pk=saved["id"]).issue
@@ -1246,7 +1246,7 @@ class TestSheetFilledFromTheScript:
         stale["details"] = dict(typed["details"], duration="", speaker="", network="")
         later = save(cm, workspace, kfc.project, batch, stale)
 
-        assert later["details"]["duration"] == filled["details"]["duration"] == "30 s"
+        assert later["details"]["duration"] == filled["details"]["duration"] == "10 s"
         assert later["objective"] == filled["objective"]
 
     @pytest.mark.django_db
@@ -1257,7 +1257,25 @@ class TestSheetFilledFromTheScript:
         saved = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Galería para la pileta"))
 
         assert saved["details"]["network"] == ""
-        assert saved["details"]["duration"] == "30 s"
+        assert saved["details"]["duration"] == "10 s"
+
+    @pytest.mark.django_db
+    def test_the_duration_comes_from_the_spoken_words_even_without_claude(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = write(batch["scripts"][0], title="Galería para la pileta")
+        # 26 words: 10.4 s at 2.5 a second, so 15 s
+        script["parts"] = [dict(p, voice=" ".join(["palabra"] * n)) for p, n in zip(script["parts"], (6, 15, 5))]
+
+        saved = save(cm, workspace, kfc.project, batch, script)  # no key: Claude is off
+
+        assert saved["details"]["duration"] == "15 s" and saved["details"]["speaker"] == ""
+
+        # a key shows up later: the fields it couldn't ask are asked then (the duration isn't redone)
+        fake = FakeClaude()
+        with mock.patch("plane.utils.zil_script_ai._client", return_value=fake):
+            again = save(cm, workspace, kfc.project, batch, dict(saved, loaded_at=saved["loaded_at"]))
+        assert again["details"]["speaker"] == "El dueño a cámara" and again["details"]["duration"] == "15 s"
+        assert "Campos vacíos: network, speaker, objective" in fake.sheet_requests()[0]["messages"][0]["content"]
 
     @pytest.mark.django_db
     def test_what_the_text_did_not_tell_is_not_asked_on_every_save(self, workspace, kfc, cm, claude):

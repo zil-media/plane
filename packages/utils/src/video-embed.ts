@@ -42,7 +42,8 @@ export function videoEmbedOf(value: string): TVideoEmbed | null {
   if (host === "instagram.com") {
     const at = path.findIndex((part) => ["reel", "reels", "p", "tv"].includes(part));
     const id = at >= 0 ? path[at + 1] : undefined;
-    if (!id || !/^[\w-]+$/.test(id)) return null;
+    // a shortcode is 10+ letters and digits ("reels/audio/…" is a song's page, not a reel)
+    if (!id || !/^[\w-]{8,}$/.test(id)) return null;
     const kind = path[at] === "p" ? "p" : "reel";
     return {
       provider: "instagram",
@@ -83,11 +84,14 @@ export function videoEmbedOf(value: string): TVideoEmbed | null {
     };
   }
   if (host === "vimeo.com") {
-    const id = path.find((part) => /^\d+$/.test(part));
-    if (!id) return null;
+    const at = path.findIndex((part) => /^\d+$/.test(part));
+    if (at < 0) return null;
+    const id = path[at];
+    // an unlisted video plays only with its private hash: vimeo.com/123/abc123 or ?h=abc123
+    const hash = url.searchParams.get("h") ?? (/^[0-9a-f]{6,}$/.test(path[at + 1] ?? "") ? path[at + 1] : null);
     return {
       provider: "vimeo",
-      src: `https://player.vimeo.com/video/${id}`,
+      src: `https://player.vimeo.com/video/${id}${hash ? `?h=${hash}` : ""}`,
       url: written,
       vertical: false,
       oembed: `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${id}`)}&width=640`,

@@ -785,10 +785,7 @@ def approved_script_of(issue):
     if sent is None:
         return None
     shown = client_script(script)
-    return {
-        key: shown[key]
-        for key in ("id", "code", "title", "details", "objective", "parts", "sections", "version")
-    }
+    return {key: shown[key] for key in ("id", "code", "title", "details", "objective", "parts", "sections", "version")}
 
 
 def _previous(script, sent, content):

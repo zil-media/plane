@@ -13,6 +13,7 @@
 
 import hashlib
 import logging
+import math
 import os
 
 from django.utils import timezone
@@ -91,7 +92,10 @@ def _ask(client, script, source):
     references = _references(script)
     prompt = [f"Marca: {brand}", f"Tanda: {script.batch.title}"]
     if references:
-        prompt.append("Así nombró el equipo otros guiones de esta marca:\n" + "\n".join(f"- {t}" for t in references))
+        prompt.append(
+            "Así nombró el equipo otros guiones de esta marca (su estilo; el idioma del nombre es el del guion):\n"
+            + "\n".join(f"- {t}" for t in references)
+        )
     prompt.append(f"El guion:\n{source}")
     import anthropic
 
@@ -176,6 +180,11 @@ NETWORKS = ("Instagram", "TikTok", "Facebook", "LinkedIn", "YouTube")
 # not "kind" (paid or organic): that is the media plan's call, the text doesn't tell it
 DETAIL_FIELDS = ("format", "network", "duration", "speaker")
 FIELDS = (*DETAIL_FIELDS, "objective")
+# what Claude is asked for: the duration is arithmetic on the spoken words (see `estimated_duration`)
+ASKED = tuple(field for field in FIELDS if field != "duration")
+# people say about this many words a second; the duration goes up in steps of this many seconds
+WORDS_PER_SECOND = 2.5
+DURATION_STEP = 5
 MAX_SCRIPT_CHARS = 12000
 
 DETAILS_SYSTEM = (
@@ -199,11 +208,6 @@ DETAILS_SCHEMA = {
             "enum": [*NETWORKS, ""],
             "description": "Only when the script names or clearly targets one network.",
         },
-        "duration": {
-            "type": "string",
-            "description": 'How long the video runs when read at a natural pace, like "30 s". People say '
-            "about 2.5 words a second; pauses and on-screen-only parts add time.",
-        },
         "speaker": {
             "type": "string",
             "description": 'Who speaks or appears, in a few words, like "el dueño a cámara" or "voz en off".',
@@ -213,7 +217,7 @@ DETAILS_SCHEMA = {
             "description": "What the video has to achieve for the brand, in one sentence.",
         },
     },
-    "required": list(FIELDS),
+    "required": list(ASKED),
     "additionalProperties": False,
 }
 
@@ -244,6 +248,21 @@ def _script_text(content):
     return "\n".join(lines)[:MAX_SCRIPT_CHARS]
 
 
+def spoken_words(content):
+    return sum(len((part.get("voice") or "").split()) for part in content.get("parts") or [])
+
+
+def estimated_duration(content):
+    """How long the video runs read at a natural pace, rounded up to a step ("10 s"), or "" when
+    nothing is said. The same arithmetic every time: a model asked for it filled it one day and left
+    it empty the next for the same script."""
+    words = spoken_words(content)
+    if not words:
+        return ""
+    seconds = math.ceil(words / WORDS_PER_SECOND / DURATION_STEP) * DURATION_STEP
+    return f"{seconds} s"
+
+
 def keep_filled_details(old, new, loaded_at):
     """A save the panel built before it got the filled sheet sends those fields empty: keep the fill.
     Once the panel has it (its `loaded_at` is after the fill), an empty field is the team's choice."""
@@ -268,16 +287,23 @@ def fill_details(script, content):
     # asked once: what it left empty (the text didn't tell) isn't asked again on every save
     if _fingerprint(",".join(empty)) == content.get("auto_details_source"):
         return content
-    text = _script_text(content)
-    client = _client()
+    if "duration" in empty:
+        duration = estimated_duration(content)
+        if duration:
+            _set(content, "duration", duration)
+            filled["duration"] = duration
+    asked = [field for field in empty if field in ASKED]
+    client = _client() if asked else None
     if client is None:
-        return content
-    words = sum(len((part.get("voice") or "").split()) for part in content.get("parts") or [])
-    known = {field: _value(content, field) for field in FIELDS if field not in empty}
+        # no key (or nothing to ask): the duration is kept as filled; the rest is asked once there is one
+        return _record_fill(content, filled, empty, answered=not asked)
+    text = _script_text(content)
+    words = spoken_words(content)
+    known = {field: _value(content, field) for field in FIELDS if field not in asked}
     prompt = "\n\n".join(
         [
             f"Marca: {script.project.name}",
-            "Campos vacíos: " + ", ".join(empty),
+            "Campos vacíos: " + ", ".join(asked),
             "Ya completos: " + (", ".join(f"{k}={v}" for k, v in known.items()) or "ninguno"),
             f"Palabras habladas en el guion: {words}",
             f"El guion:\n{text}",
@@ -298,18 +324,18 @@ def fill_details(script, content):
         )
     except anthropic.APIError as exc:
         logger.warning("script details: %s: %s", type(exc).__name__, exc)
-        return content
+        return _record_fill(content, filled, empty, answered=False)
     if response.stop_reason != "end_turn":
         logger.warning("script details: stopped with %s", response.stop_reason)
-        return content
+        return _record_fill(content, filled, empty, answered=False)
     try:
         answer = json.loads(next(block.text for block in response.content if block.type == "text"))
     except (StopIteration, ValueError):
         logger.warning("script details: no JSON in the answer")
-        return content
+        return _record_fill(content, filled, empty, answered=False)
     allowed = {"format": FORMATS, "network": NETWORKS}
-    limits = {"duration": 40, "speaker": 120, "objective": 2000}
-    for field in empty:
+    limits = {"speaker": 120, "objective": 2000}
+    for field in asked:
         value = " ".join(str(answer.get(field) or "").split())
         if field in allowed and value not in allowed[field]:
             continue
@@ -317,7 +343,16 @@ def fill_details(script, content):
         if value:
             _set(content, field, value)
             filled[field] = value
-    content["auto_details"] = filled
-    content["auto_details_source"] = _fingerprint(",".join(f for f in empty if f not in filled))
-    content["auto_details_at"] = timezone.now().isoformat()
+    return _record_fill(content, filled, empty, answered=True)
+
+
+def _record_fill(content, filled, empty, answered):
+    """Keep what was filled (a field the team empties afterwards stays empty). Once Claude answered,
+    the fields it left empty are marked as asked, so they aren't asked again on every save; when it
+    couldn't answer, the next save asks again. Returns `content`."""
+    if filled != (content.get("auto_details") or {}):
+        content["auto_details"] = filled
+        content["auto_details_at"] = timezone.now().isoformat()
+    if answered:
+        content["auto_details_source"] = _fingerprint(",".join(f for f in empty if f not in filled))
     return content

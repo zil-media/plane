@@ -1076,18 +1076,6 @@ def drive_meta(status_code=200, mime="video/mp4", name="reel-final.mp4"):
     return response
 
 
-def video(issue, name="reel.mp4"):
-    return FileAsset.objects.create(
-        asset=f"kfc/{name}",
-        attributes={"name": name, "type": "video/mp4", "size": 10},
-        entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
-        issue=issue,
-        project=issue.project,
-        workspace_id=issue.workspace_id,
-        is_uploaded=True,
-    )
-
-
 @pytest.fixture
 def workspace_bridge(monkeypatch):
     monkeypatch.setenv("ZIL_BASE_URL", "https://zil.test")
@@ -2160,6 +2148,36 @@ class TestPortalActivity:
         assert row.seen == [[0, 20], [28, 30]]
         assert row.watched == 22 and row.duration == 30
         assert row.name == "reel-final-version-aprobada.mp4"  # an attachment keeps its own name
+
+    @pytest.mark.django_db
+    def test_two_first_reports_at_once_add_up_and_a_lasting_error_is_raised(self, kfc, cliente):
+        from django.db import IntegrityError
+        from django.db.models.query import QuerySet
+
+        from plane.utils.zil_portal_activity import record_watch
+
+        post = item(kfc.project, "Reel")
+        real = QuerySet.get_or_create
+        calls = []
+
+        def racing(self, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                # the other report made the row a moment before this one
+                real(self, *args, **kwargs)
+                raise IntegrityError("duplicate key")
+            return real(self, *args, **kwargs)
+
+        with mock.patch.object(QuerySet, "get_or_create", racing):
+            record_watch(kfc.project, post, cliente, "drive:1AbCdEfGhIjK", "reel", [[0, 10]], 30)
+        assert ZilVideoWatch.objects.get(issue=post, media="drive:1AbCdEfGhIjK").watched == 10
+
+        def broken(self, *args, **kwargs):
+            raise IntegrityError("not a race")
+
+        # retried once, then the error shows (no endless retrying)
+        with mock.patch.object(QuerySet, "get_or_create", broken), pytest.raises(IntegrityError):
+            record_watch(kfc.project, post, cliente, "drive:2AbCdEfGhIjK", "reel", [[0, 10]], 30)
 
     @pytest.mark.django_db
     def test_a_watch_report_must_be_one_of_the_posts_videos(self, kfc, cliente):
