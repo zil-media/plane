@@ -27,6 +27,7 @@ import { useEditorAsset } from "@/hooks/store/use-editor-asset";
 import { useInstance } from "@/hooks/store/use-instance";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import useKeypress from "@/hooks/use-keypress";
+import { useZilProjectBrandProject } from "@/hooks/use-zil-brands";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // plane web services
 import { WorkspaceService } from "@/services/workspace.service";
@@ -80,6 +81,8 @@ export const IssueDescriptionEditor = observer(function IssueDescriptionEditor(p
   // store hooks
   const { getWorkspaceBySlug } = useWorkspace();
   const workspaceId = getWorkspaceBySlug(workspaceSlug?.toString())?.id ?? "";
+  // in a brand's project the description is the post's copy, as on the post's page
+  const isBrandPost = !!useZilProjectBrandProject(workspaceSlug?.toString(), projectId ?? undefined);
   const { config } = useInstance();
   const { uploadEditorAsset, duplicateEditorAsset } = useEditorAsset();
   // platform
@@ -196,7 +199,11 @@ export const IssueDescriptionEditor = observer(function IssueDescriptionEditor(p
                 onEnterKeyPress={() => submitBtnRef?.current?.click()}
                 ref={editorRef}
                 tabIndex={getIndex("description_html")}
-                placeholder={(isFocused, description) => t(getDescriptionPlaceholderI18n(isFocused, description))}
+                placeholder={(isFocused, description) =>
+                  isBrandPost
+                    ? t("zil_brand.copy_placeholder")
+                    : t(getDescriptionPlaceholderI18n(isFocused, description))
+                }
                 searchMentionCallback={async (payload) =>
                   await workspaceService.searchEntity(workspaceSlug?.toString() ?? "", {
                     ...payload,
