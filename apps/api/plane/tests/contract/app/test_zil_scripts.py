@@ -753,3 +753,24 @@ class TestPostOwnerAndScript:
         response = cliente.get(f"/api/public/portal/{kfc.project.id}/posts/{issue.id}/")
 
         assert response.status_code == status.HTTP_200_OK and response.data["script"] is None
+
+    @pytest.mark.django_db
+    def test_the_work_item_page_reads_its_script_and_a_post_without_one_gets_null(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], title="Mantenimiento de planta"))
+        url = team_url(workspace, kfc.project, f"by-issue/{script['issue_id']}/")
+
+        found = cm.get(url)
+        none = cm.get(team_url(workspace, kfc.project, f"by-issue/{kfc.project.id}/"))
+
+        assert found.status_code == status.HTTP_200_OK
+        assert found.data["script"]["id"] == script["id"] and found.data["script"]["title"] == "Mantenimiento de planta"
+        assert found.data["script"]["status"] == "draft" and found.data["script"]["version"] == 1
+        assert none.status_code == status.HTTP_200_OK and none.data == {"script": None}
+
+    @pytest.mark.django_db
+    def test_the_client_and_a_guest_cannot_read_the_team_script_of_a_post(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        issue_id = batch["scripts"][0]["issue_id"]
+
+        assert cliente.get(team_url(workspace, kfc.project, f"by-issue/{issue_id}/")).status_code == 403

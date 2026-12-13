@@ -66,6 +66,21 @@ class ZilScriptBatchesEndpoint(BaseAPIView):
         return Response(team_batch(batch), status=status.HTTP_201_CREATED)
 
 
+class ZilScriptByIssueEndpoint(BaseAPIView):
+    """GET → {"script": the post's script as the team has it, or null}: the work item page reads it there."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, issue_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        script = (
+            ZilScript.objects.filter(project_id=project_id, issue_id=issue_id, issue__deleted_at__isnull=True)
+            .select_related("issue", "project__workspace")
+            .first()
+        )
+        return Response({"script": team_script(script) if script is not None else None})
+
+
 class ZilScriptBatchScriptsEndpoint(BaseAPIView):
     """POST → one more script at the end of the batch."""
 
