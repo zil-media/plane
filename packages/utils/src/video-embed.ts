@@ -12,6 +12,10 @@ export type TVideoEmbed = {
   url: string;
   /** a reel/short/TikTok (9:16) or a regular video (16:9) */
   vertical: boolean;
+  /** the cover image, when the network serves it to anyone */
+  poster?: string;
+  /** a public oEmbed endpoint whose `thumbnail_url` is the cover (TikTok, Vimeo) */
+  oembed?: string;
 };
 
 const parse = (value: string): URL | null => {
@@ -45,6 +49,7 @@ export function videoEmbedOf(value: string): TVideoEmbed | null {
       src: `https://www.instagram.com/${kind}/${id}/embed/`,
       url: written,
       vertical: true,
+      poster: `https://www.instagram.com/p/${id}/media/?size=l`,
     };
   }
   if (host === "tiktok.com") {
@@ -56,6 +61,7 @@ export function videoEmbedOf(value: string): TVideoEmbed | null {
       src: `https://www.tiktok.com/player/v1/${id}?rel=0&description=1&music_info=0`,
       url: written,
       vertical: true,
+      oembed: `https://www.tiktok.com/oembed?url=${encodeURIComponent(`https://www.tiktok.com${url.pathname}`)}`,
     };
   }
   if (host === "youtube.com" || host === "youtu.be") {
@@ -68,18 +74,36 @@ export function videoEmbedOf(value: string): TVideoEmbed | null {
       vertical = path[0] === "shorts";
     }
     if (!id || !/^[\w-]{6,}$/.test(id)) return null;
-    return { provider: "youtube", src: `https://www.youtube-nocookie.com/embed/${id}`, url: written, vertical };
+    return {
+      provider: "youtube",
+      src: `https://www.youtube-nocookie.com/embed/${id}`,
+      url: written,
+      vertical,
+      poster: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    };
   }
   if (host === "vimeo.com") {
     const id = path.find((part) => /^\d+$/.test(part));
     if (!id) return null;
-    return { provider: "vimeo", src: `https://player.vimeo.com/video/${id}`, url: written, vertical: false };
+    return {
+      provider: "vimeo",
+      src: `https://player.vimeo.com/video/${id}`,
+      url: written,
+      vertical: false,
+      oembed: `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${id}`)}&width=640`,
+    };
   }
   if (host === "drive.google.com") {
     const at = path.indexOf("d");
     const id = path[0] === "file" && at >= 0 ? path[at + 1] : url.searchParams.get("id");
     if (!id || !/^[\w-]+$/.test(id)) return null;
-    return { provider: "drive", src: `https://drive.google.com/file/d/${id}/preview`, url: written, vertical: false };
+    return {
+      provider: "drive",
+      src: `https://drive.google.com/file/d/${id}/preview`,
+      url: written,
+      vertical: false,
+      poster: `https://drive.google.com/thumbnail?id=${id}&sz=w640`,
+    };
   }
   if (host === "facebook.com" && (path.includes("reel") || path.includes("videos") || path[0] === "watch")) {
     const href = encodeURIComponent(written);

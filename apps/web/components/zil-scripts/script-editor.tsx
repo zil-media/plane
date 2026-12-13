@@ -11,9 +11,8 @@ import { ArrowDown, ArrowUp, CircleHelp, Eye, EyeOff, Plus, Trash2 } from "lucid
 import { useTranslation } from "@plane/i18n";
 import { TextArea } from "@makeplane/propel/components/text-area";
 import { DateSelect } from "@plane/blocks/property-select";
+import { VideoReferences } from "@plane/blocks/video-references";
 import { cn, getDate, renderFormattedPayloadDate } from "@plane/utils";
-// components
-import { ReferenceVideos } from "./reference-videos";
 // services
 import type { TZilScript, TZilScriptBox, TZilScriptDetails, TZilScriptPart } from "@/services/zil-scripts.service";
 
@@ -217,7 +216,7 @@ function BoxEditor({
           rows={2}
         />
       </div>
-      {kind === "references" && <ReferenceVideos text={box.text} />}
+      {kind === "references" && <VideoReferences lines={box.text.split("\n")} compact />}
     </div>
   );
 }

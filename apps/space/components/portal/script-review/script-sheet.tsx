@@ -10,6 +10,7 @@ import { ChevronDown, CircleHelp, MessageSquare, Trash2 } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
+import { VideoReferences } from "@plane/blocks/video-references";
 import type {
   TZilPortalScript,
   TZilPortalScriptComment,
@@ -17,7 +18,6 @@ import type {
   TZilPortalScriptVerdict,
 } from "@plane/types";
 import { cn } from "@plane/utils";
-import { PortalReferenceList } from "./reference-list";
 
 const TEXTAREA =
   "w-full resize-none rounded-md border border-subtle bg-surface-1 p-3 text-13 text-primary placeholder:text-placeholder focus:border-accent-strong focus:outline-none";
@@ -354,7 +354,7 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
               </summary>
               {section.kind === "references" && section.lines ? (
                 <div className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary">
-                  <PortalReferenceList lines={section.lines} />
+                  <VideoReferences lines={section.lines} withOthers />
                 </div>
               ) : (
                 <div

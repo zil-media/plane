@@ -39,6 +39,7 @@
     "./spinner": "./dist/spinner/index.js",
     "./toast": "./dist/toast/index.js",
     "./types": "./dist/types/index.js",
+    "./video-references": "./dist/video-references/index.js",
     "./utils": "./dist/utils/index.js",
     "./virtual-list": "./dist/virtual-list/index.js",
     "./work-item-properties": "./dist/work-item-properties/index.js",

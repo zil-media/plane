@@ -642,6 +642,11 @@
       "metricool_empty": "Nada programado"
     }
   },
+  "zil_video": {
+    "title": "Videos de referencia",
+    "play_on": "Ver el video de {provider}",
+    "open_on": "Abrir en {provider}"
+  },
   "zil_portal": {
     "my_brands": "Mis marcas",
     "my_brands_description": "Las marcas que Zil trabaja con vos.",
@@ -809,7 +814,6 @@
       "comment_placeholder": "Escribí tu comentario sobre este fragmento",
       "comment_add": "Agregar",
       "your_comment": "Tu comentario sin enviar",
-      "open_reference": "Abrir en {provider}",
       "select_hint": "Seleccioná una frase del guion para comentarla.",
       "approve": "Aprobar",
       "request_changes": "Pedir cambios",
@@ -909,7 +913,6 @@
     "copy": "Texto del posteo",
     "references": "Referencias",
     "references_placeholder": "Links a reels, TikToks o videos de YouTube, uno por línea. El video se ve acá mismo.",
-    "open_reference": "Abrir en {provider}",
     "production": "Producción",
     "production_placeholder": "Planos, notas de grabación, música, inserts de edición",
     "visible_to_client": "Visible al cliente",
