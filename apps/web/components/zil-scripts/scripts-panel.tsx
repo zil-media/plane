@@ -661,12 +661,16 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         onClose={() => setRenaming(false)}
         title={batch.title}
         onRename={async (title) => {
+          // what's being typed is saved first; only the name changes here (the server's copy of the
+          // scripts would put back an older text on screen)
+          await flush();
           const renamed = await service.renameBatch(workspaceSlug, projectId, batch.id, title);
           await mutate(
-            (now) => now && { batches: now.batches.map((item) => (item.id === renamed.id ? renamed : item)) },
-            {
-              revalidate: false,
-            }
+            (now) =>
+              now && {
+                batches: now.batches.map((item) => (item.id === renamed.id ? { ...item, title: renamed.title } : item)),
+              },
+            { revalidate: false }
           );
           setToast({ type: "success", title: t("zil_scripts.renamed") });
         }}
@@ -675,7 +679,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         isOpen={confirmingDelete}
         title={t("zil_scripts.delete_script_title")}
         content={t("zil_scripts.delete_script_text")}
-        primaryButtonText={{ default: t("zil_scripts.delete_script"), loading: t("zil_scripts.saving") }}
+        primaryButtonText={{ default: t("zil_scripts.delete_script"), loading: t("deleting") }}
         secondaryButtonText={t("cancel")}
         isSubmitting={deleting}
         handleClose={() => !deleting && setConfirmingDelete(false)}

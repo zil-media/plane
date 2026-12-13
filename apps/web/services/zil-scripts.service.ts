@@ -72,6 +72,8 @@ export type TZilScriptFeedback = {
   decision?: "approved" | "changes" | "discarded";
   comments?: { part_id: string; quote: string; text: string }[];
   answers?: { question: string; answer: string }[];
+  /** what they thought of each reference video, in the team's order */
+  reactions?: { link: string; reaction: "fire" | "like" | "doubt" | "dislike" }[];
   reason?: string;
 };
 
@@ -83,7 +85,7 @@ export type TZilScriptVersion = {
   author: string | null;
   created_at: string;
   updated_at: string;
-  content: Pick<TZilScript, "title" | "details" | "objective" | "parts" | "questions" | "boxes">;
+  content: Pick<TZilScript, "title" | "auto_title" | "details" | "objective" | "parts" | "questions" | "boxes">;
   feedback: TZilScriptFeedback;
 };
 

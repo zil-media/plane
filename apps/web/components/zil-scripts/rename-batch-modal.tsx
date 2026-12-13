@@ -39,7 +39,7 @@ export function ZilRenameBatchModal({ isOpen, onClose, title, onRename }: Props)
       await onRename(value.trim());
       onClose();
     } catch {
-      setError(t("zil_scripts.load_error"));
+      setError(t("zil_scripts.rename_error"));
     } finally {
       setSaving(false);
     }

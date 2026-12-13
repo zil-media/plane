@@ -963,6 +963,7 @@
     "rename_batch_title": "Renombrar la pestaña",
     "rename_batch_text": "El cliente la ve con el nombre nuevo. Las publicaciones sin título propio también lo toman.",
     "rename_batch_save": "Guardar nombre",
+    "rename_error": "No pudimos cambiar el nombre. Probá de nuevo en un momento.",
     "renamed": "Cambiamos el nombre de la pestaña.",
     "load_error": "No pudimos cargar los guiones. Probá de nuevo en un momento.",
     "batch_name_required": "Ponele un nombre a la pestaña.",

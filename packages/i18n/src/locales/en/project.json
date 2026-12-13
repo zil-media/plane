@@ -962,6 +962,7 @@
     "rename_batch_title": "Rename the tab",
     "rename_batch_text": "The client sees the new name. Posts without a title of their own take it too.",
     "rename_batch_save": "Save name",
+    "rename_error": "We couldn't rename the tab. Try again in a moment.",
     "renamed": "Tab renamed.",
     "delete_script": "Delete script",
     "load_error": "We couldn't load the scripts. Try again in a moment.",

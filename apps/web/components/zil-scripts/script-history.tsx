@@ -13,6 +13,7 @@ import { Button } from "@makeplane/propel/components/button";
 import { setToast } from "@plane/blocks/toast";
 import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
+import { VIDEO_REACTIONS } from "@plane/blocks/video-references";
 import { cn } from "@plane/utils";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
@@ -65,8 +66,11 @@ export function ZilScriptContentView({
     <>
       {showTitle && (
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-24 font-semibold text-primary">{content.title}</h2>
-          {before && before.title !== content.title && <ChangeTag kind="changed" />}
+          {/* an untitled script goes by the title Claude suggested for it */}
+          <h2 className="text-24 font-semibold text-primary">{content.title || content.auto_title}</h2>
+          {before && (before.title || before.auto_title) !== (content.title || content.auto_title) && (
+            <ChangeTag kind="changed" />
+          )}
         </div>
       )}
       {content.objective && (
@@ -145,7 +149,8 @@ function VersionView({
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6">
       <ZilScriptContentView content={version.content} before={showChanges ? before?.content : undefined} />
-      {version.kind === "sent" && (feedback.comments?.length || feedback.answers?.length || feedback.reason) ? (
+      {version.kind === "sent" &&
+      (feedback.comments?.length || feedback.answers?.length || feedback.reactions?.length || feedback.reason) ? (
         <section className="space-y-2 rounded-md border border-subtle bg-layer-1 p-4">
           <h3 className="flex items-center gap-1.5 text-13 font-medium text-primary">
             <MessageSquare className="size-4" aria-hidden="true" />
@@ -159,6 +164,20 @@ function VersionView({
           {feedback.answers?.map((answer) => (
             <p key={answer.question} className="text-13 text-secondary">
               <span className="font-medium text-primary">{answer.question}</span> {answer.answer}
+            </p>
+          ))}
+          {feedback.reactions?.map((item) => (
+            <p key={item.link} className="flex min-w-0 items-center gap-1.5 text-13 text-secondary">
+              <span>{VIDEO_REACTIONS.find((r) => r.key === item.reaction)?.emoji}</span>
+              <span className="shrink-0">{t(`zil_video.reaction.${item.reaction}`)}:</span>
+              <a
+                href={item.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="truncate text-accent-primary underline"
+              >
+                {item.link}
+              </a>
             </p>
           ))}
           {feedback.reason && <p className="text-13 text-secondary">{feedback.reason}</p>}

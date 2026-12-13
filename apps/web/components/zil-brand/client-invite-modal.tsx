@@ -60,12 +60,12 @@ export function ZilClientInviteModal({ workspaceSlug, projectId, isOpen, contact
 
   const invite = async () => {
     setInviting(true);
-    const people = [
-      ...contacts
-        .filter((contact) => chosen.has(contact.email))
-        .map((contact) => ({ email: contact.email, name: contact.name ?? undefined })),
-      ...(typed ? [{ email: typed, name: name.trim() || undefined }] : []),
-    ];
+    const picked = contacts
+      .filter((contact) => chosen.has(contact.email))
+      .map((contact) => ({ email: contact.email, name: contact.name ?? undefined }));
+    // a typed email that is also ticked goes once
+    const typedAgain = picked.some((person) => person.email.toLowerCase() === typed.toLowerCase());
+    const people = [...picked, ...(typed && !typedAgain ? [{ email: typed, name: name.trim() || undefined }] : [])];
     const results = await Promise.allSettled(
       people.map((person) => zilBrandService.inviteClient(workspaceSlug, projectId, person))
     );
