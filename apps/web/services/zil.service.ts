@@ -56,6 +56,8 @@ export type TZilShoot = {
   filmmaker: TZilCollaborator | null;
   recorded_at: string | null;
   recorded_link: string | null;
+  /** the shoot's folder in the brand's Drive (JORNADAS/date), made by Zil Workspace */
+  drive_folder_url: string | null;
   pieces: number;
   pieces_by_state: Record<string, number>;
   with_changes: number;

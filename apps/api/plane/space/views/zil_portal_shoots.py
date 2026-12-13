@@ -102,6 +102,8 @@ def _detail(shoot, user):
         **_summary(shoot),
         "description_html": tanda.description_html or "<p></p>",
         "recorded_link": shoot.recorded_link or None,
+        # where the raw footage goes (JORNADAS/<date>): "Grabado" starts with it
+        "drive_folder_url": shoot.drive_folder_url or None,
         "links": links.get(tanda.id, []),
         "pieces": [
             {

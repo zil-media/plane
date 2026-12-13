@@ -295,6 +295,8 @@ export type TZilPortalShootComment = {
 export type TZilPortalShootDetail = Omit<TZilPortalShoot, "pieces"> & {
   description_html: string;
   recorded_link: string | null;
+  /** the shoot's folder in the brand's Drive (JORNADAS/date): where the raw footage goes */
+  drive_folder_url: string | null;
   links: TZilPortalShootLink[];
   pieces: TZilPortalShootPiece[];
   comments: TZilPortalShootComment[];

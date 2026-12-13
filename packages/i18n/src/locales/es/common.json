@@ -931,6 +931,10 @@
     "unavailable_short": "No disponible"
   },
   "zil_shoot": {
+    "folder": "Carpeta",
+    "folder_open": "JORNADAS en Drive",
+    "folder_none": "Sin carpeta (la marca no tiene Drive vinculado o no hay acceso)",
+    "folder_needs_date": "Se crea al poner la fecha",
     "title": "Tanda",
     "make_hint": "Una tanda es una jornada de rodaje con sus piezas como sub-items. Al moverla se mueven sus piezas hasta Revisión interna.",
     "make": "Convertir en tanda",

@@ -931,6 +931,10 @@
     "unavailable_short": "Unavailable"
   },
   "zil_shoot": {
+    "folder": "Folder",
+    "folder_open": "JORNADAS in Drive",
+    "folder_none": "No folder (the brand has no linked Drive or no access)",
+    "folder_needs_date": "Made when the date is set",
     "title": "Shoot",
     "make_hint": "A shoot is one shooting day with its pieces as sub-items. Moving it moves its pieces up to internal review.",
     "make": "Make it a shoot",

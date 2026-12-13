@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import useSWR from "swr";
-import { CalendarDays, Clapperboard, ExternalLink, Layers, MapPin, Video } from "lucide-react";
+import { CalendarDays, Clapperboard, ExternalLink, FolderOpen, Layers, MapPin, Video } from "lucide-react";
 import { Button } from "@makeplane/propel/components/button";
 import { useTranslation } from "@plane/i18n";
 import { Select } from "@plane/blocks/select";
@@ -152,6 +152,23 @@ export function IssueZilShootProperties({ workspaceSlug, projectId, issueId, isP
                 }}
                 className={inputClass}
               />
+            </SidebarPropertyListItem>
+            <SidebarPropertyListItem icon={FolderOpen} label={t("zil_shoot.folder")}>
+              {shoot.drive_folder_url ? (
+                <a
+                  href={shoot.drive_folder_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-w-0 items-center gap-1 px-2 text-body-xs-regular text-accent-primary hover:underline"
+                >
+                  <span className="truncate">{t("zil_shoot.folder_open")}</span>
+                  <ExternalLink className="size-3.5 shrink-0" />
+                </a>
+              ) : (
+                <span className="px-2 text-body-xs-regular text-placeholder">
+                  {shoot.shoot_date ? t("zil_shoot.folder_none") : t("zil_shoot.folder_needs_date")}
+                </span>
+              )}
             </SidebarPropertyListItem>
             <SidebarPropertyListItem icon={Layers} label={t("zil_shoot.pieces")}>
               <span className="px-2 text-body-xs-regular text-primary">

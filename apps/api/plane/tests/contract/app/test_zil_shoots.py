@@ -436,3 +436,39 @@ class TestMore:
         assert emails.call_count == 1
         assert remind_filmmakers(today=date(2026, 12, 1)) == 0
         assert remind_filmmakers(today=date(2026, 11, 30)) == 0
+
+
+@pytest.mark.contract
+class TestDriveFolder:
+    @pytest.mark.django_db
+    def test_the_date_asks_workspace_for_the_folder_and_keeps_it_on_the_tanda(
+        self, kfc, create_user, django_capture_on_commit_callbacks
+    ):
+        tanda = work_item(kfc.project, "Tanda")
+        work_item(kfc.project, "Bacon", parent=tanda)
+        answer = mock.Mock(status_code=200, json=lambda: {"url": "https://drive.google.com/drive/folders/dia"})
+        with (
+            mock.patch("plane.utils.zil_client.zil_enabled", return_value=True),
+            mock.patch("plane.utils.zil_client._post", return_value=answer) as post,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            save_shoot(tanda, {"shoot_date": "2026-12-16"}, create_user)
+        path, body = post.call_args[0]
+        assert path == "/api/zil/shoot-folder"
+        assert body["brandId"] == KFC and body["date"] == "2026-12-16" and body["email"] == create_user.email
+        assert [p["title"] for p in body["pieces"]] == ["Bacon"]
+        shoot = ZilShoot.objects.get(issue=tanda)
+        assert shoot.drive_folder_url == "https://drive.google.com/drive/folders/dia"
+        assert IssueLink.objects.filter(issue=tanda, title="Carpeta de la jornada").count() == 1
+
+    @pytest.mark.django_db
+    def test_without_a_folder_from_workspace_nothing_breaks(self, kfc, create_user, django_capture_on_commit_callbacks):
+        tanda = work_item(kfc.project, "Tanda")
+        answer = mock.Mock(status_code=409, text="NO_BRAND_FOLDER")
+        with (
+            mock.patch("plane.utils.zil_client.zil_enabled", return_value=True),
+            mock.patch("plane.utils.zil_client._post", return_value=answer),
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            save_shoot(tanda, {"shoot_date": "2026-12-16"}, create_user)
+        assert ZilShoot.objects.get(issue=tanda).drive_folder_url == ""

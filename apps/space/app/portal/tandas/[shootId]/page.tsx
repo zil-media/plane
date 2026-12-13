@@ -59,7 +59,8 @@ function RecordForm({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [link, setLink] = useState("");
+  // the shoot's Drive folder, when Zil made it: what most of the time gets pasted
+  const [link, setLink] = useState(shoot.drive_folder_url ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 

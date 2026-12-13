@@ -549,6 +549,9 @@ class ZilShoot(BaseModel):
     )
     # the filmmaker's email the day before the shoot, sent once per date
     reminded_for = models.DateField(null=True, blank=True)
+    # the shoot's folder in the brand's Drive (JORNADAS/<date>), made by Zil Workspace when the date is set
+    drive_folder_url = models.URLField(max_length=2000, blank=True, default="")
+    drive_folder_date = models.DateField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Zil Shoot"

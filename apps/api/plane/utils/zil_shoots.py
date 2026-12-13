@@ -215,6 +215,7 @@ def serialize_shoot(shoot, tanda=None):
         "filmmaker": _person(shoot.filmmaker),
         "recorded_at": shoot.recorded_at.isoformat() if shoot.recorded_at else None,
         "recorded_link": shoot.recorded_link or None,
+        "drive_folder_url": shoot.drive_folder_url or None,
         "pieces": sum(counts.values()),
         "pieces_by_state": counts,
         "with_changes": with_changes,
@@ -256,6 +257,9 @@ def save_shoot(tanda, data, user):
             shoot.filmmaker = None
     shoot.updated_by = user
     shoot.save(disable_auto_set_user=True)
+    if shoot.shoot_date and shoot.shoot_date != shoot.drive_folder_date:
+        shoot_id, email = shoot.pk, user.email
+        transaction.on_commit(lambda: request_shoot_folder(shoot_id, email))
     if shoot.filmmaker_id and shoot.filmmaker_id != previous_filmmaker:
         filmmaker_id = shoot.filmmaker_id
         transaction.on_commit(lambda: notify_filmmaker(shoot.pk, filmmaker_id))
@@ -342,7 +346,61 @@ def shoot_from_batch(batch, user):
         post.parent = tanda
         post.updated_by = user
         post.save(update_fields=["parent", "updated_by", "updated_at"], disable_auto_set_user=True)
+    if posts and shoot.shoot_date:
+        # the new pieces get their folder too
+        shoot_id, email = shoot.pk, user.email
+        transaction.on_commit(lambda: request_shoot_folder(shoot_id, email, force=True))
     return shoot, len(posts)
+
+
+FOLDER_LINK_TITLE = "Carpeta de la jornada"
+
+
+def request_shoot_folder(shoot_id, email, force=False):
+    """Ask Zil Workspace for the shoot's folders in the brand's Drive (JORNADAS/<date>/<piece> and
+    FINALES, acting as `email`) and keep the link on the tanda. Quiet when Workspace can't: a brand
+    without its Drive folder linked, no access, or an older Workspace. Returns the url or None."""
+    from plane.utils.zil_client import ZilUnavailable, _post, zil_enabled
+
+    shoot = ZilShoot.objects.filter(pk=shoot_id).select_related("issue__project").first()
+    if shoot is None or not shoot.shoot_date or not zil_enabled():
+        return None
+    if not force and shoot.drive_folder_date == shoot.shoot_date and shoot.drive_folder_url:
+        return shoot.drive_folder_url
+    mapping = brand_mapping_of(shoot.project_id)
+    if mapping is None:
+        return None
+    project = shoot.issue.project
+    body = {
+        "brandId": mapping.zil_brand_id,
+        "date": shoot.shoot_date.isoformat(),
+        "email": email,
+        "pieces": [
+            {"key": f"{project.identifier}-{piece.sequence_id}", "title": (piece.name or "")[:200]}
+            for piece in pieces(shoot.issue)[:60]
+        ],
+    }
+    try:
+        response = _post("/api/zil/shoot-folder", body)
+    except ZilUnavailable:
+        logger.warning("Workspace did not answer for the shoot folder", extra={"shoot": str(shoot_id)})
+        return None
+    if response.status_code != 200:
+        logger.info("no shoot folder: %s %s", response.status_code, response.text[:200])
+        return None
+    url = str((response.json() or {}).get("url") or "")[:MAX_LINK]
+    if not url.startswith("https://"):
+        return None
+    ZilShoot.objects.filter(pk=shoot_id).update(
+        drive_folder_url=url, drive_folder_date=shoot.shoot_date, updated_at=timezone.now()
+    )
+    tanda = shoot.issue
+    IssueLink.objects.filter(issue=tanda, title=FOLDER_LINK_TITLE).exclude(url=url).delete(soft=False)
+    if not IssueLink.objects.filter(issue=tanda, url=url).exists():
+        IssueLink(
+            issue=tanda, project_id=tanda.project_id, workspace_id=tanda.workspace_id, url=url, title=FOLDER_LINK_TITLE
+        ).save(disable_auto_set_user=True)
+    return url
 
 
 def batch_shoot(batch):
