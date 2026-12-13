@@ -5,6 +5,7 @@
  */
 
 import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, CircleHelp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
@@ -22,10 +23,12 @@ const NETWORKS = ["Instagram", "TikTok", "Facebook", "LinkedIn", "YouTube"];
 const FIELD =
   "w-full rounded-md border-[0.5px] border-subtle-1 bg-layer-2 px-2 py-1 text-13 text-primary outline-none placeholder:text-placeholder focus:border-accent-strong";
 
-/** What a script still needs before it can go to the client. */
-export function missingOf(script: TZilScript): ("title" | "hook" | "voice")[] {
-  const missing: ("title" | "hook" | "voice")[] = [];
+/** What a script still needs before it can go to the client (the API checks the same). */
+export function missingOf(script: TZilScript): ("title" | "publish_date" | "hook" | "voice")[] {
+  const missing: ("title" | "publish_date" | "hook" | "voice")[] = [];
   if (!script.title.trim()) missing.push("title");
+  // a post without a date never shows on the calendar
+  if (!script.publish_date) missing.push("publish_date");
   if (!script.parts[0]?.voice.trim()) missing.push("hook");
   else if (script.parts.some((part) => !part.voice.trim() && !part.screen.trim() && !part.visual.trim()))
     missing.push("voice");
@@ -86,6 +89,7 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
       <div className="flex items-center gap-2">
         <input
           value={part.label}
+          data-focus-id={part.id}
           onChange={(event) => set("label")(event.target.value)}
           aria-label={t("zil_scripts.part_label")}
           className="w-40 rounded-sm bg-transparent px-1 py-0.5 text-12 font-medium text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
@@ -236,14 +240,29 @@ export function ZilScriptEditor({ script, onChange }: Props) {
     parts.splice(index + step, 0, moved);
     onChange({ ...script, parts });
   };
-  const addPart = () =>
-    onChange({
-      ...script,
-      parts: [...script.parts, { id: crypto.randomUUID(), label: "", time: "", voice: "", screen: "", visual: "" }],
-    });
+  // what was just added: its field takes the focus once it is on screen, so typing goes there
+  const root = useRef<HTMLElement>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusId) return;
+    const field = root.current?.querySelector<HTMLElement>(`[data-focus-id="${focusId}"]`);
+    if (!field) return;
+    field.focus();
+    setFocusId(null);
+  }, [focusId, script.parts.length, script.questions.length]);
+  const addPart = () => {
+    const id = crypto.randomUUID();
+    onChange({ ...script, parts: [...script.parts, { id, label: "", time: "", voice: "", screen: "", visual: "" }] });
+    setFocusId(id);
+  };
+  const addQuestion = () => {
+    const id = crypto.randomUUID();
+    onChange({ ...script, questions: [...script.questions, { id, text: "" }] });
+    setFocusId(id);
+  };
 
   return (
-    <article className="mx-auto w-full max-w-3xl space-y-8 px-8 py-8">
+    <article ref={root} className="mx-auto w-full max-w-3xl space-y-8 px-8 py-8">
       {/* number and title */}
       <header className="flex items-start gap-3">
         <input
@@ -364,6 +383,7 @@ export function ZilScriptEditor({ script, onChange }: Props) {
                 <CircleHelp className="size-4 flex-shrink-0 text-warning-primary" aria-hidden="true" />
                 <input
                   value={question.text}
+                  data-focus-id={question.id}
                   onChange={(event) =>
                     onChange({
                       ...script,
@@ -391,9 +411,7 @@ export function ZilScriptEditor({ script, onChange }: Props) {
         )}
         <button
           type="button"
-          onClick={() =>
-            onChange({ ...script, questions: [...script.questions, { id: crypto.randomUUID(), text: "" }] })
-          }
+          onClick={addQuestion}
           className="flex items-center gap-1 rounded-sm px-1.5 py-1 text-13 text-secondary hover:bg-layer-1"
         >
           <Plus className="size-3.5" />

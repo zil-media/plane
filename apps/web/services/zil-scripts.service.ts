@@ -53,6 +53,12 @@ export type TZilScript = {
   open_comments: number;
   /** the post in Ops ("/slug/browse/ATE-12/"), where the client's comments are */
   issue_path: string;
+  /** what the client asked for on the copy they reviewed, while the script has changes to make */
+  client_feedback: {
+    version: number | null;
+    comments: { part_id: string; quote: string; text: string }[];
+    answers: { question: string; answer: string }[];
+  } | null;
   /** when the panel got this text: a save over another person's newer edit is refused (409) */
   loaded_at: string;
 };
@@ -110,6 +116,19 @@ export class ZilScriptsService extends APIService {
     data: { title: string; count: number }
   ): Promise<TZilScriptBatch> {
     return this.post(`${this.base(workspaceSlug, projectId)}/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async renameBatch(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    title: string
+  ): Promise<TZilScriptBatch> {
+    return this.patch(`${this.base(workspaceSlug, projectId)}/${batchId}/`, { title })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

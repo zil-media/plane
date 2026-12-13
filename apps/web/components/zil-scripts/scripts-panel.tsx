@@ -15,12 +15,15 @@ import {
   FileText,
   History,
   MessageSquare,
+  Pencil,
   Plus,
   Send,
+  Trash2,
   X,
 } from "lucide-react";
 import { orderBy } from "lodash-es";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 // plane imports
 import { useTranslation } from "@plane/i18n";
@@ -30,12 +33,15 @@ import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
 import { cn } from "@plane/utils";
 // hooks
+import { useAppRouter } from "@/hooks/use-app-router";
 import { useZilProjectPortal } from "@/hooks/use-zil-brands";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
 import type { TZilScript, TZilScriptBatch, TZilScriptReviewStatus } from "@/services/zil-scripts.service";
 // local imports
+import { ZilClientFeedback } from "./client-feedback";
 import { ZilNewBatchModal } from "./new-batch-modal";
+import { ZilRenameBatchModal } from "./rename-batch-modal";
 import { ZilScriptHistory } from "./script-history";
 import { ZilScriptEditor, missingOf } from "./script-editor";
 
@@ -117,16 +123,27 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const key = `ZIL_SCRIPTS_${projectId}`;
   const { data, error, mutate } = useSWR(key, () => service.batches(workspaceSlug, projectId));
   const { portal } = useZilProjectPortal(workspaceSlug, projectId);
+  // the script being written lives in the URL (?script=): reloading, going back or coming from a
+  // notification lands on it
+  const router = useAppRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const scriptId = searchParams.get("script");
   const [batchId, setBatchId] = useState<string | null>(null);
-  const [scriptId, setScriptId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [confirmingSend, setConfirmingSend] = useState(false);
   const [sending, setSending] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
 
   const batches = data?.batches ?? [];
-  const batch: TZilScriptBatch | undefined = batches.find((item) => item.id === batchId) ?? batches[0];
+  const batch: TZilScriptBatch | undefined =
+    batches.find((item) => item.scripts.some((s) => s.id === scriptId)) ??
+    batches.find((item) => item.id === batchId) ??
+    batches[0];
   const scripts = batch?.scripts ?? [];
   const index = Math.max(
     0,
@@ -139,6 +156,12 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   );
   const readyTotal = scripts.filter((item) => missingOf(item).length === 0).length;
 
+  const setScriptId = useCallback(
+    (id: string | null) => {
+      router.replace(id ? `${pathname}?script=${id}` : pathname);
+    },
+    [router, pathname]
+  );
   const replace = useCallback(
     (next: TZilScript) =>
       mutate(
@@ -201,7 +224,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     )
   );
 
-  const go = (at: number) => {
+  const goTo = (at: number) => {
     void flush();
     const next = scripts[Math.min(Math.max(at, 0), scripts.length - 1)];
     if (next) setScriptId(next.id);
@@ -212,7 +235,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
-        go(index + 1);
+        goTo(index + 1);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -232,6 +255,32 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       { revalidate: false }
     );
     setScriptId(added.id);
+  };
+  const removeScript = async () => {
+    if (!batch || !script) return;
+    setDeleting(true);
+    try {
+      await flush();
+      await service.deleteScript(workspaceSlug, projectId, batch.id, script.id);
+      const rest = scripts.filter((item) => item.id !== script.id);
+      await mutate(
+        (now) =>
+          now && {
+            batches: now.batches.map((item) => (item.id === batch.id ? { ...item, scripts: rest } : item)),
+          },
+        { revalidate: false }
+      );
+      // the one that took its place (or the one before, at the end)
+      setBatchId(batch.id);
+      setScriptId(rest[Math.min(index, rest.length - 1)]?.id ?? null);
+      setConfirmingDelete(false);
+      setToast({ type: "success", title: t("zil_scripts.deleted") });
+    } catch {
+      setConfirmingDelete(false);
+      setToast({ type: "error", title: t("zil_scripts.delete_error") });
+    } finally {
+      setDeleting(false);
+    }
   };
   const send = async () => {
     if (!batch) return;
@@ -363,7 +412,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => go(at)}
+                  onClick={() => goTo(at)}
                   className={cn(
                     "flex w-full items-center gap-2 px-4 py-1.5 text-left",
                     item.id === script?.id ? "bg-layer-1" : "hover:bg-layer-1"
@@ -420,7 +469,18 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex flex-shrink-0 items-center gap-4 border-b border-subtle px-6 py-3">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-14 font-medium text-primary">{batch.title}</p>
+              <div className="flex items-center gap-1">
+                <p className="truncate text-14 font-medium text-primary">{batch.title}</p>
+                <button
+                  type="button"
+                  onClick={() => setRenaming(true)}
+                  aria-label={t("zil_scripts.rename_batch")}
+                  title={t("zil_scripts.rename_batch")}
+                  className="flex-shrink-0 rounded-sm p-1 text-tertiary hover:bg-layer-1 hover:text-primary"
+                >
+                  <Pencil className="size-3" />
+                </button>
+              </div>
               <div className="mt-1 flex items-center gap-2">
                 <div className="h-1 w-40 overflow-hidden rounded-full bg-layer-3">
                   <div
@@ -436,6 +496,16 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             <span className="text-12 text-placeholder">
               {saveState === "saving" ? t("zil_scripts.saving") : t("zil_scripts.saved")}
             </span>
+            {script && script.status === "draft" && (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-13 text-secondary hover:text-danger-primary"
+              >
+                <Trash2 className="size-3.5" />
+                {t("zil_scripts.delete_script")}
+              </button>
+            )}
             {script && (
               <button
                 type="button"
@@ -489,12 +559,15 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
               <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
                 <div className="mx-auto w-full max-w-3xl px-8 pt-6">
                   {script.status === "changes" ? (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-warning-subtle px-3 py-2 text-13 text-warning-primary">
-                      <MessageSquare className="size-4 flex-shrink-0" aria-hidden="true" />
-                      <span className="flex-1">{t("zil_scripts.changes_hint")}</span>
-                      <Link href={script.issue_path} className="font-medium underline">
-                        {t("zil_scripts.see_comments", { count: script.open_comments })}
-                      </Link>
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-warning-subtle px-3 py-2 text-13 text-warning-primary">
+                        <MessageSquare className="size-4 flex-shrink-0" aria-hidden="true" />
+                        <span className="flex-1">{t("zil_scripts.changes_hint")}</span>
+                        <Link href={script.issue_path} className="font-medium underline">
+                          {t("zil_scripts.open_post")}
+                        </Link>
+                      </div>
+                      <ZilClientFeedback script={script} />
                     </div>
                   ) : script.unsent_changes && script.status !== "draft" ? (
                     <p className="flex items-center gap-2 rounded-md bg-accent-subtle px-3 py-2 text-13 text-accent-primary">
@@ -540,7 +613,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   icon={<ChevronLeft className="size-3.5" />}
                   label={t("zil_scripts.previous_script")}
                   disabled={index === 0}
-                  onClick={() => go(index - 1)}
+                  onClick={() => goTo(index - 1)}
                 />
                 <span className="text-12 text-placeholder">{t("zil_scripts.shortcut_next")}</span>
                 <Button
@@ -551,7 +624,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   iconPosition="end"
                   label={t("zil_scripts.next_script")}
                   disabled={index >= scripts.length - 1}
-                  onClick={() => go(index + 1)}
+                  onClick={() => goTo(index + 1)}
                 />
               </div>
             </>
@@ -560,6 +633,31 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       </div>
 
       {newBatch}
+      <ZilRenameBatchModal
+        isOpen={renaming}
+        onClose={() => setRenaming(false)}
+        title={batch.title}
+        onRename={async (title) => {
+          const renamed = await service.renameBatch(workspaceSlug, projectId, batch.id, title);
+          await mutate(
+            (now) => now && { batches: now.batches.map((item) => (item.id === renamed.id ? renamed : item)) },
+            {
+              revalidate: false,
+            }
+          );
+          setToast({ type: "success", title: t("zil_scripts.renamed") });
+        }}
+      />
+      <ConfirmDialog
+        isOpen={confirmingDelete}
+        title={t("zil_scripts.delete_script_title")}
+        content={t("zil_scripts.delete_script_text")}
+        primaryButtonText={{ default: t("zil_scripts.delete_script"), loading: t("zil_scripts.saving") }}
+        secondaryButtonText={t("cancel")}
+        isSubmitting={deleting}
+        handleClose={() => !deleting && setConfirmingDelete(false)}
+        handleSubmit={() => void removeScript()}
+      />
       <ConfirmDialog
         isOpen={confirmingSend}
         variant="primary"
