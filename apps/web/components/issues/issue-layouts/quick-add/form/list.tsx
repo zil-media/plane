@@ -8,6 +8,7 @@ import { observer } from "mobx-react";
 import { Input } from "@makeplane/propel/components/input";
 import { useTranslation } from "@plane/i18n";
 import { calculateIdentifierWidth } from "../../utils";
+import { ISSUE_NAME_MAX_LENGTH } from "../constants";
 import type { TQuickAddIssueForm } from "../root";
 
 export const ListQuickAddIssueForm = observer(function ListQuickAddIssueForm(props: TQuickAddIssueForm) {
@@ -40,8 +41,13 @@ export const ListQuickAddIssueForm = observer(function ListQuickAddIssueForm(pro
           aria-invalid={hasError}
           data-invalid={hasError || undefined}
           placeholder={isEpic ? t("epic.title.label") : t("issue.title.label")}
+          maxLength={ISSUE_NAME_MAX_LENGTH}
           {...register("name", {
             required: isEpic ? t("epic.title.required") : t("issue.title.required"),
+            maxLength: {
+              value: ISSUE_NAME_MAX_LENGTH,
+              message: t("form.title.max_length", { length: ISSUE_NAME_MAX_LENGTH }),
+            },
           })}
         />
       </div>
