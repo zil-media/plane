@@ -44,6 +44,9 @@ export function ZilPublishModal({ workspaceSlug, projectId, isOpen, changeRounds
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [publishing, setPublishing] = useState(false);
   const posts = data?.posts ?? [];
+  // the ones that can still go out: already published ones stay ticked and locked
+  const unpublished = posts.filter((post) => !post.published_at).map((post) => post.id);
+  const allChosen = unpublished.length > 0 && unpublished.every((id) => chosen.has(id));
 
   const close = () => {
     setChosen(new Set());
@@ -97,47 +100,63 @@ export function ZilPublishModal({ workspaceSlug, projectId, isOpen, changeRounds
             ) : posts.length === 0 ? (
               <p className="py-6 text-center text-13 text-secondary">{t("zil_brand.publish_empty")}</p>
             ) : (
-              posts.map((post) => {
-                const published = !!post.published_at;
-                return (
+              <>
+                {unpublished.length > 1 && (
                   <label
-                    key={post.id}
-                    htmlFor={`publish-${post.id}`}
-                    className="flex w-full cursor-pointer items-center gap-3 rounded-sm px-3 py-2 text-13 text-secondary hover:bg-surface-2 has-[:disabled]:cursor-default has-[:disabled]:opacity-60"
+                    htmlFor="publish-all"
+                    className="flex w-full cursor-pointer items-center gap-3 border-b border-subtle px-3 pt-1 pb-2 text-13 text-secondary"
                   >
                     <Checkbox
-                      id={`publish-${post.id}`}
-                      checked={published || chosen.has(post.id)}
-                      disabled={published}
-                      onCheckedChange={() => toggle(post.id)}
+                      id="publish-all"
+                      checked={allChosen}
+                      indeterminate={chosen.size > 0 && !allChosen}
+                      onCheckedChange={() => setChosen(allChosen ? new Set() : new Set(unpublished))}
                     />
-                    <span
-                      className="size-2 flex-shrink-0 rounded-full"
-                      style={{ backgroundColor: post.state_color ?? undefined }}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-primary">{post.name}</span>
-                    {!post.has_media && !published && (
-                      <span className="flex flex-shrink-0 items-center gap-1 text-11 text-warning-primary">
-                        <TriangleAlert className="size-3" aria-hidden="true" />
-                        {t("zil_brand.publish_no_media")}
-                      </span>
-                    )}
-                    {!post.has_copy && !published && (
-                      <span className="flex flex-shrink-0 items-center gap-1 text-11 text-warning-primary">
-                        <TriangleAlert className="size-3" aria-hidden="true" />
-                        {t("zil_brand.publish_no_copy")}
-                      </span>
-                    )}
-                    <span className="flex-shrink-0 text-11 text-tertiary tabular-nums">
-                      {published
-                        ? t("zil_brand.publish_published_on", { date: renderFormattedDate(post.published_at) ?? "" })
-                        : [post.target_date ? renderFormattedDate(post.target_date) : null, post.target_time]
-                            .filter(Boolean)
-                            .join(" · ")}
-                    </span>
+                    {t("issue.select.select_all")}
                   </label>
-                );
-              })
+                )}
+                {posts.map((post) => {
+                  const published = !!post.published_at;
+                  return (
+                    <label
+                      key={post.id}
+                      htmlFor={`publish-${post.id}`}
+                      className="flex w-full cursor-pointer items-center gap-3 rounded-sm px-3 py-2 text-13 text-secondary hover:bg-surface-2 has-[:disabled]:cursor-default has-[:disabled]:opacity-60"
+                    >
+                      <Checkbox
+                        id={`publish-${post.id}`}
+                        checked={published || chosen.has(post.id)}
+                        disabled={published}
+                        onCheckedChange={() => toggle(post.id)}
+                      />
+                      <span
+                        className="size-2 flex-shrink-0 rounded-full"
+                        style={{ backgroundColor: post.state_color ?? undefined }}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-primary">{post.name}</span>
+                      {!post.has_media && !published && (
+                        <span className="flex flex-shrink-0 items-center gap-1 text-11 text-warning-primary">
+                          <TriangleAlert className="size-3" aria-hidden="true" />
+                          {t("zil_brand.publish_no_media")}
+                        </span>
+                      )}
+                      {!post.has_copy && !published && (
+                        <span className="flex flex-shrink-0 items-center gap-1 text-11 text-warning-primary">
+                          <TriangleAlert className="size-3" aria-hidden="true" />
+                          {t("zil_brand.publish_no_copy")}
+                        </span>
+                      )}
+                      <span className="flex-shrink-0 text-11 text-tertiary tabular-nums">
+                        {published
+                          ? t("zil_brand.publish_published_on", { date: renderFormattedDate(post.published_at) ?? "" })
+                          : [post.target_date ? renderFormattedDate(post.target_date) : null, post.target_time]
+                              .filter(Boolean)
+                              .join(" · ")}
+                      </span>
+                    </label>
+                  );
+                })}
+              </>
             )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle px-5 pt-4">

@@ -80,20 +80,21 @@ type PartProps = {
   onRemove: () => void;
 };
 
-/** One timed part, written the way the client will read it: the voice big, the screen text and the
- * shot under it. */
+/** One timed part, written the way the client reads it in the portal: name and time on the rail, what
+ * is said big, then the on-screen text and the shot as "En pantalla:" and "Imagen:" lines. */
 function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps) {
   const { t } = useTranslation();
   const set = (field: keyof TZilScriptPart) => (value: string) => onChange({ ...part, [field]: value });
   return (
-    <div className="group relative border-l-2 border-strong py-0.5 pl-4">
+    <div className="group border-l-2 border-subtle py-0.5 pl-4 focus-within:border-accent-strong">
       <div className="flex items-center gap-2">
         <input
           value={part.label}
           data-focus-id={part.id}
           onChange={(event) => set("label")(event.target.value)}
+          placeholder={t("zil_scripts.part_label")}
           aria-label={t("zil_scripts.part_label")}
-          className="w-40 rounded-sm bg-transparent px-1 py-0.5 text-12 font-medium text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
+          className="w-40 rounded-sm bg-transparent px-1 py-0.5 text-12 font-medium text-secondary outline-none placeholder:text-placeholder hover:bg-layer-1 focus:bg-layer-1"
         />
         <input
           value={part.time}
@@ -131,43 +132,39 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
           </button>
         </div>
       </div>
-      <div className="flex w-full">
-        <TextArea
-          value={part.voice}
-          onChange={(event) => set("voice")(event.target.value)}
-          placeholder={t("zil_scripts.voice_placeholder")}
-          aria-label={t("zil_scripts.voice")}
-          size="lg"
-          surface="inline"
-          autoResize
-          rows={1}
-        />
-      </div>
-      <div className="mt-1 grid grid-cols-1 gap-2 md:grid-cols-2">
+      <div className="mt-1 space-y-1.5 pl-1">
         <div className="flex w-full">
           <TextArea
-            value={part.screen}
-            onChange={(event) => set("screen")(event.target.value)}
-            placeholder={t("zil_scripts.screen_placeholder")}
-            aria-label={t("zil_scripts.screen")}
-            size="md"
-            surface="field"
-            autoResize
-            rows={1}
-          />
-        </div>
-        <div className="flex w-full">
-          <TextArea
-            value={part.visual}
-            onChange={(event) => set("visual")(event.target.value)}
-            placeholder={t("zil_scripts.visual_placeholder")}
-            aria-label={t("zil_scripts.visual")}
-            size="md"
+            value={part.voice}
+            onChange={(event) => set("voice")(event.target.value)}
+            placeholder={t("zil_scripts.voice_placeholder")}
+            aria-label={t("zil_scripts.voice")}
+            size="lg"
             surface="inline"
             autoResize
             rows={1}
           />
         </div>
+        {(
+          [
+            ["screen", "zil_portal.scripts.part_on_screen", "zil_scripts.screen_placeholder"],
+            ["visual", "zil_portal.scripts.part_visual", "zil_scripts.visual_placeholder"],
+          ] as const
+        ).map(([field, label, placeholder]) => (
+          <div key={field} className="flex w-full items-start gap-1">
+            <span className="flex-shrink-0 text-caption-md-regular leading-tight text-tertiary">{t(label)}:</span>
+            <TextArea
+              value={part[field]}
+              onChange={(event) => set(field)(event.target.value)}
+              placeholder={t(placeholder)}
+              aria-label={t(label)}
+              size="md"
+              surface="inline"
+              autoResize
+              rows={1}
+            />
+          </div>
+        ))}
       </div>
     </div>
   );
