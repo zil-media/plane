@@ -7,6 +7,7 @@
 import { observer } from "mobx-react";
 import { Input } from "@makeplane/propel/components/input";
 import { useTranslation } from "@plane/i18n";
+import { ISSUE_NAME_MAX_LENGTH } from "../constants";
 import type { TQuickAddIssueForm } from "../root";
 
 export const KanbanQuickAddIssueForm = observer(function KanbanQuickAddIssueForm(props: TQuickAddIssueForm) {
@@ -24,8 +25,13 @@ export const KanbanQuickAddIssueForm = observer(function KanbanQuickAddIssueForm
             data-invalid={hasError || undefined}
             autoComplete="off"
             placeholder={isEpic ? t("epic.title.label") : t("issue.title.label")}
+            maxLength={ISSUE_NAME_MAX_LENGTH}
             {...register("name", {
               required: isEpic ? t("epic.title.required") : t("issue.title.required"),
+              maxLength: {
+                value: ISSUE_NAME_MAX_LENGTH,
+                message: t("form.title.max_length", { length: ISSUE_NAME_MAX_LENGTH }),
+              },
             })}
           />
         </div>

@@ -126,7 +126,11 @@ export const QuickAddIssueRoot = observer(function QuickAddIssueRoot(props: TQui
         },
       });
 
-      await quickAddPromise;
+      try {
+        await quickAddPromise;
+      } catch {
+        // The promise toast above already tells the user the work item could not be created.
+      }
     }
   };
 
