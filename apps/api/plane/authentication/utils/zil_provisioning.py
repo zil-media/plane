@@ -274,6 +274,29 @@ def provision_brand_client_user(email, name=""):
     return user.id, True
 
 
+def provision_staff_stand_in(email, name=""):
+    """Make the Ops account of someone on Zil's staff who never signed in to Ops.
+
+    Without an account they are a member of no workspace, so nobody can assign them work until
+    their first sign-in. The account is the one that sign-in would make (no local password, email
+    verified upstream, Spanish), named as in Zil; the caller then gives it the workspaces of the
+    person's BUs, and the sign-in later only logs them in. Anyone who already has an account
+    (signed in, a stand-in, deactivated or a bot) is left to the caller.
+
+    Returns the new user or None.
+    """
+    email = (email or "").strip().lower()
+    if "@" not in email or User.objects.filter(email=email).exists():
+        return None
+    try:
+        with transaction.atomic():
+            user = _make_stand_in_user(email)
+            _name_client(user, name)
+    except IntegrityError:
+        return None  # made at the same time by their own sign-in: that one wins
+    return user
+
+
 def provision_brand_team_user(email, workspace_id, role):
     """Give an Ops account to someone Zil put on a brand team who never signed in to Ops.
 

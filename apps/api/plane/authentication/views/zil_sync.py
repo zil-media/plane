@@ -50,6 +50,7 @@ from plane.settings.storage import S3Storage
 from plane.utils.zil_brand_projects import apply_user_brand_projects
 from plane.authentication.utils.zil_provisioning import (
     ensure_workspace,
+    provision_staff_stand_in,
     provision_user_workspaces,
     deactivate_user,
     deactivate_workspace,
@@ -132,12 +133,11 @@ class ZilWorkspaceSyncEndpoint(ZilServiceView):
 class ZilUserSyncEndpoint(ZilServiceView):
     """Reconcile an existing Plane user's memberships / deprovision them.
 
-    Only acts on users that already exist in Plane (i.e. have logged in at
-    least once), except `brand_projects: [{brandId, role, workspace_slug?}]`
-    (with `brand_projects_authoritative` to also revoke), which is kept by email
-    and is the fast path of a brand revocation (plane.utils.zil_brand_projects).
-    Brand-new users are provisioned from their signed token on first login, so
-    there is nothing else to do here for them.
+    Someone with no account who has workspaces gets a stand-in account first
+    (provision_staff_stand_in), so staff are members of their BU workspaces before
+    their first login. `brand_projects: [{brandId, role, workspace_slug?}]`
+    (with `brand_projects_authoritative` to also revoke) is kept by email and is
+    the fast path of a brand revocation (plane.utils.zil_brand_projects).
     """
 
     def post(self, request):
@@ -158,6 +158,11 @@ class ZilUserSyncEndpoint(ZilServiceView):
                 authoritative=request.data.get("brand_projects_authoritative") is True,
                 user=user,
             )
+
+        # someone on the staff who never signed in gets their account now, so they are in their
+        # workspaces (and can be given work) from the day Zil puts them on a BU
+        if not user and request.data.get("workspaces") and not request.data.get("suspended"):
+            user = provision_staff_stand_in(email, request.data.get("name"))
 
         if not user:
             body = {"status": "skipped", "reason": "user_not_in_plane"}
@@ -284,7 +289,8 @@ class ZilUserLogoutEndpoint(ZilServiceView):
 
 
 class ZilReconcileEndpoint(ZilServiceView):
-    """Full reconcile: upsert every workspace, then sync every existing user.
+    """Full reconcile: upsert every workspace, then sync every user, making the account of anyone
+    on the staff who never signed in.
 
     Intended for a periodic (nightly) job as a backstop for missed events.
     """
@@ -307,12 +313,15 @@ class ZilReconcileEndpoint(ZilServiceView):
                 log_exception(e)
                 ws_failed += 1
 
-        users_synced, users_skipped, users_deactivated = 0, 0, 0
+        users_synced, users_skipped, users_deactivated, users_provisioned = 0, 0, 0, 0
         for u in users:
             email = str(u.get("email") or "").strip().lower()
             if not email:
                 continue
             existing = User.objects.filter(email=email, is_bot=False).first()
+            if not existing and u.get("workspaces") and not u.get("suspended"):
+                existing = provision_staff_stand_in(email, u.get("name"))
+                users_provisioned += int(existing is not None)
             if not existing:
                 users_skipped += 1
                 continue
@@ -340,6 +349,7 @@ class ZilReconcileEndpoint(ZilServiceView):
                     "synced": users_synced,
                     "skipped": users_skipped,
                     "deactivated": users_deactivated,
+                    "provisioned": users_provisioned,
                 },
             },
             status=status.HTTP_200_OK,
