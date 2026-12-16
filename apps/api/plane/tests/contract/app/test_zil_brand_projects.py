@@ -25,6 +25,7 @@ from plane.db.models import (
     ZilBrandProject,
     ZilBrandRoster,
 )
+from plane.utils.zil_brand_projects import save_brand_member
 
 KFC = "0123456789abcdef0123a001"
 WENDYS = "0123456789abcdef0123a002"
@@ -633,6 +634,39 @@ class TestUserBrandProjectsFastPath:
         assert body["brand_projects"]["removed"] == 1
         assert nueva.id not in active_member_ids(project_of(KFC))
         assert not ZilBrandMember.objects.filter(email="nueva@zil.global").exists()
+
+    @pytest.mark.django_db
+    def test_a_row_stored_by_a_concurrent_sync_is_updated_not_duplicated(self, workspace):
+        push(workspace, [brand(KFC, "KFC")])
+        mapping = ZilBrandProject.objects.get(zil_brand_id=KFC)
+        # another request stored the person after this one read nothing
+        ZilBrandMember.objects.create(brand_project=mapping, email="ian@zil.global", role=15)
+
+        save_brand_member(mapping, "ian@zil.global", 20, None)
+
+        rows = ZilBrandMember.objects.filter(brand_project=mapping, email="ian@zil.global")
+        assert [row.role for row in rows] == [20]
+
+    @pytest.mark.django_db
+    def test_two_syncs_that_both_read_nothing_do_not_fail(self, workspace):
+        push(workspace, [brand(KFC, "KFC")])
+        mapping = ZilBrandProject.objects.get(zil_brand_id=KFC)
+        ZilBrandMember.objects.create(brand_project=mapping, email="ian@zil.global", role=15)
+        # the fast path's own read races the other request: it saw no row
+        real_filter = ZilBrandMember.objects.filter
+        first_read = {"done": False}
+
+        def racing_filter(*args, **kwargs):
+            if kwargs.get("brand_project") == mapping and not first_read["done"]:
+                first_read["done"] = True
+                return ZilBrandMember.objects.none()
+            return real_filter(*args, **kwargs)
+
+        with mock.patch.object(ZilBrandMember.objects, "filter", side_effect=racing_filter):
+            body = self.sync_user({"email": "ian@zil.global", "brand_projects": [{"brandId": KFC, "role": "member"}]})
+
+        assert body["brand_projects"]["provisioned"] == 1
+        assert ZilBrandMember.objects.filter(brand_project=mapping, email="ian@zil.global").count() == 1
 
 
 @pytest.mark.contract

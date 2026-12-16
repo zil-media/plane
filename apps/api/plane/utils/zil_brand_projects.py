@@ -43,7 +43,7 @@ import re
 import unicodedata
 
 # Django imports
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 # Module imports
@@ -348,6 +348,25 @@ def _invite_when_kept(row):
     transaction.on_commit(send)
 
 
+def save_brand_member(mapping, email, role, row):
+    """Keep Zil's wish that `email` is on the brand's team with `role`. `row` is what the caller read
+    (None: none yet). Zil can sync the same person twice at once (two /sync/user calls, or one with
+    the roster): when another request stored the row after we read, we update theirs instead of
+    failing on the unique (brand_project, email)."""
+    if row is None:
+        try:
+            with transaction.atomic():
+                ZilBrandMember(brand_project=mapping, email=email, role=role).save(disable_auto_set_user=True)
+            return
+        except IntegrityError:
+            row = ZilBrandMember.objects.filter(brand_project=mapping, email=email).first()
+            if row is None:
+                raise
+    if row.role != role:
+        row.role = role
+        row.save(update_fields=["role", "updated_at"])
+
+
 def apply_members(mapping, raw_members, members_authoritative, stats, ws_roles=None):
     """Make the project's members the brand's team, and its client contacts the brand's clients.
     Returns whether anything changed."""
@@ -359,12 +378,7 @@ def apply_members(mapping, raw_members, members_authoritative, stats, ws_roles=N
     # who Zil wants, by email: also those who never signed in, applied on their first sign-in
     stored = {row.email: row for row in ZilBrandMember.objects.filter(brand_project=mapping)}
     for email, role in desired.items():
-        row = stored.get(email)
-        if row is None:
-            ZilBrandMember(brand_project=mapping, email=email, role=role).save(disable_auto_set_user=True)
-        elif row.role != role:
-            row.role = role
-            row.save(update_fields=["role", "updated_at"])
+        save_brand_member(mapping, email, role, stored.get(email))
     if members_authoritative:
         gone = [row.pk for email, row in stored.items() if email not in desired]
         if gone:
@@ -797,12 +811,9 @@ def apply_user_brand_projects(email, items, authoritative=False, user=None):
 
     with transaction.atomic():
         for mapping, role in targets.values():
-            row = ZilBrandMember.objects.filter(brand_project=mapping, email=email).first()
-            if row is None:
-                ZilBrandMember(brand_project=mapping, email=email, role=role).save(disable_auto_set_user=True)
-            elif row.role != role:
-                row.role = role
-                row.save(update_fields=["role", "updated_at"])
+            save_brand_member(
+                mapping, email, role, ZilBrandMember.objects.filter(brand_project=mapping, email=email).first()
+            )
             ws_role = (
                 WorkspaceMember.objects.filter(workspace_id=mapping.workspace_id, member=user, is_active=True)
                 .values_list("role", flat=True)
