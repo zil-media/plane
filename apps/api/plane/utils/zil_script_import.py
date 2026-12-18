@@ -496,16 +496,27 @@ def _schema():
                             "items": text,
                         },
                         "copy": {"type": "string", "description": "The post's copy or caption, with its line breaks."},
-                        "references": {"type": "string", "description": "Links to example videos, one per line."},
+                        "references": {
+                            "type": "string",
+                            "description": (
+                                "Links to example videos, one per line, each with the note the document gives about "
+                                "it on the next line (the client sees the video and that note together)."
+                            ),
+                        },
                         "production": {
                             "type": "string",
                             "description": (
-                                "Shot list, shooting and editing notes, music, KPI, and the team's internal notes."
+                                "Shot list, shooting and editing notes, music, KPI, and the team's internal notes. "
+                                "Not what format, network, paid/organic or date already say."
                             ),
                         },
                         "production_visible": {
                             "type": "boolean",
-                            "description": "false when production holds notes meant only for the team, not the client.",
+                            "description": (
+                                "Whether the client sees this box in their portal, under how it will be shot. "
+                                "The team shows it when it helps the client picture the video; it hides "
+                                "logistics, reminders and notes about the client."
+                            ),
                         },
                     },
                     "required": [
