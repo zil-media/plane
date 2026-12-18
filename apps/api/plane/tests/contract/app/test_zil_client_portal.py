@@ -1420,6 +1420,26 @@ class TestDriveWarnings:
 
         check.assert_called_once_with(str(link.id))
 
+    @pytest.mark.django_db
+    def test_the_crawl_keeps_who_pasted_the_link_and_what_changed_meanwhile(self, kfc, cm):
+        issue = item(kfc.project, "Reel")
+        link = drive_link(issue, cm)
+        crawled_url = link.url
+        IssueLink.objects.filter(pk=link.pk).update(title="Reel v2")
+
+        with (
+            mock.patch(
+                "plane.bgtasks.work_item_link_task.crawl_google_drive_link_metadata", return_value={"title": "x"}
+            ),
+            mock.patch("plane.bgtasks.zil_drive_task.check_drive_link.delay"),
+        ):
+            crawl_work_item_link_title(str(link.id), crawled_url)
+
+        link.refresh_from_db()
+        assert link.created_by_id == cm.id
+        assert link.title == "Reel v2"
+        assert link.metadata == {"title": "x"}
+
 
 @pytest.mark.contract
 class TestDriveStream:

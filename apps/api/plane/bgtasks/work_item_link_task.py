@@ -389,17 +389,15 @@ def crawl_work_item_link_title(id: str, url: str) -> None:
     else:
         meta_data = crawl_work_item_link_title_and_favicon(url)
 
-    try:
-        issue_link = IssueLink.objects.get(id=id)
-    except IssueLink.DoesNotExist:
+    # Only the metadata: a full save() here runs with no user, so it would wipe who pasted the link
+    # (the Drive check and the client portal read the file as that person) and could put back a url
+    # or title someone changed while the crawl ran.
+    if not IssueLink.objects.filter(id=id).update(metadata=meta_data):
         logger.warning(f"IssueLink not found for the id {id} and the url {url}")
         return
-
-    issue_link.metadata = meta_data
-    issue_link.save()
 
     if provider == PROVIDER_GOOGLE_DRIVE:
         # a brand portal's video: whether the client can open it (the team's warning in Ops)
         from plane.bgtasks.zil_drive_task import check_drive_link
 
-        check_drive_link.delay(str(issue_link.id))
+        check_drive_link.delay(str(id))
