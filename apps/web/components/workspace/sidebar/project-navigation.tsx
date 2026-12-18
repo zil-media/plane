@@ -9,6 +9,7 @@ import { orderBy } from "lodash-es";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
+import useSWR from "swr";
 import { EUserPermissionsLevel, EUserPermissions } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import {
@@ -20,7 +21,7 @@ import {
   WorkItemsOutline,
 } from "@makeplane/propel/icons";
 import type { EUserProjectRoles } from "@plane/types";
-import { CalendarCheck, FileText, Store } from "lucide-react";
+import { CalendarCheck, CalendarDays, FileText, Store } from "lucide-react";
 // plane ui
 // components
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
@@ -29,8 +30,12 @@ import { ListItemLink } from "@makeplane/propel/elements/list";
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
+import { useProjectView } from "@/hooks/store/use-project-view";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useZilProjectBrandProject } from "@/hooks/use-zil-brands";
+
+// plane.utils.zil_client_portal.CALENDAR_VIEW
+const CONTENT_CALENDAR_VIEW = "Calendario de contenidos";
 
 export type TNavigationItem = {
   name: string;
@@ -58,6 +63,7 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
   const { getPartialProjectById } = useProject();
   const isBrandProject = !!useZilProjectBrandProject(workspaceSlug, projectId);
   const { allowPermissions } = useUserPermissions();
+  const { getProjectViews, fetchViews } = useProjectView();
   const {
     issue: { getIssueIdByIdentifier, getIssueById },
   } = useIssueDetail();
@@ -69,6 +75,16 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
     : undefined;
   const workItem = workItemId ? getIssueById(workItemId) : undefined;
   const project = getPartialProjectById(projectId);
+  // a brand project's content calendar is the saved view the client portal seeds for it
+  const showsCalendar = isBrandProject && !!project?.issue_views_view;
+  useSWR(
+    showsCalendar ? `PROJECT_VIEWS_${workspaceSlug}_${projectId}` : null,
+    () => fetchViews(workspaceSlug, projectId),
+    { revalidateIfStale: false, revalidateOnFocus: false }
+  );
+  const calendarViewId = showsCalendar
+    ? getProjectViews(projectId)?.find((view) => view.name === CONTENT_CALENDAR_VIEW)?.id
+    : undefined;
   // handlers
   const handleProjectClick = () => {
     if (window.innerWidth < 768) {
@@ -91,6 +107,16 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
         shouldRender: true,
         sortOrder: 1,
+      },
+      {
+        i18n_key: "sidebar.calendar",
+        key: "calendar",
+        name: "Calendar",
+        href: `/${slug}/projects/${id}/views/${calendarViewId}`,
+        icon: CalendarDays,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
+        shouldRender: !!calendarViewId,
+        sortOrder: 1.5,
       },
       {
         i18n_key: "sidebar.cycles",
@@ -176,7 +202,7 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         sortOrder: 9,
       },
     ],
-    [project, isBrandProject]
+    [project, isBrandProject, calendarViewId]
   );
 
   // memoized navigation items and adding additional navigation items
@@ -209,10 +235,13 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
       const isEpicActive = item.key === "epics" && epicCondition;
       // pathname condition
       const isPathnameActive = pathname.includes(item.href);
+      // the calendar is a view of its own: Views stays unlit while it is open
+      const isCalendarOpen = !!calendarViewId && pathname.includes(`/views/${calendarViewId}`);
+      if (item.key === "views" && isCalendarOpen) return false;
       // return
       return isWorkItemActive || isEpicActive || isPathnameActive;
     },
-    [pathname, workItem, workItemId, projectId]
+    [pathname, workItem, workItemId, projectId, calendarViewId]
   );
 
   if (!project) return null;
