@@ -159,6 +159,11 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const [confirmingSend, setConfirmingSend] = useState(false);
   const [sending, setSending] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // several scripts picked in the list, to send or delete together
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const lastPicked = useRef<string | null>(null);
+  const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
+  const [sendIds, setSendIds] = useState<string[] | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   const batches = data?.batches ?? [];
@@ -177,6 +182,41 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     (item) => (item.status === "draft" || item.unsent_changes) && missingOf(item).length === 0
   );
   const readyTotal = scripts.filter((item) => missingOf(item).length === 0).length;
+  const picked = scripts.filter((item) => selected.has(item.id));
+  const pickedReady = ready.filter((item) => selected.has(item.id));
+  // a new tab starts with nothing picked
+  useEffect(() => {
+    setSelected(new Set());
+    lastPicked.current = null;
+  }, [batch?.id]);
+  // Esc lets go of the picked scripts
+  useEffect(() => {
+    if (selected.size === 0) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelected(new Set());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected.size]);
+  const togglePicked = (id: string, range: boolean) => {
+    // read before the update: the updater runs after lastPicked moves on to this one
+    const from = lastPicked.current ? scripts.findIndex((item) => item.id === lastPicked.current) : -1;
+    const to = scripts.findIndex((item) => item.id === id);
+    setSelected((now) => {
+      const next = new Set(now);
+      // shift-click: everything between the last one picked and this one, like it
+      if (range && from >= 0 && to >= 0) {
+        const on = !now.has(id);
+        for (const item of scripts.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+          if (on) next.add(item.id);
+          else next.delete(item.id);
+        }
+      } else if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    lastPicked.current = id;
+  };
 
   const setScriptId = useCallback(
     (id: string | null) => {
@@ -336,25 +376,52 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       setDeleting(false);
     }
   };
+  // deletes the picked scripts: those the client already saw stay, and the toast says so
+  const removePicked = async () => {
+    if (!batch) return;
+    setDeleting(true);
+    await flush();
+    // those the client already saw are refused and stay
+    const results = await Promise.allSettled(
+      picked.map((item) => service.deleteScript(workspaceSlug, projectId, batch.id, item.id))
+    );
+    const gone = picked.filter((_, at) => results[at].status === "fulfilled").map((item) => item.id);
+    const rest = scripts.filter((item) => !gone.includes(item.id));
+    await mutate(
+      (now) =>
+        now && {
+          batches: now.batches.map((item) => (item.id === batch.id ? { ...item, scripts: rest } : item)),
+        },
+      { revalidate: false }
+    );
+    if (script && gone.includes(script.id)) setScriptId(rest[Math.min(index, rest.length - 1)]?.id ?? null);
+    setSelected(new Set(picked.filter((item) => !gone.includes(item.id)).map((item) => item.id)));
+    setConfirmingBulkDelete(false);
+    setDeleting(false);
+    const kept = picked.length - gone.length;
+    setToast(
+      kept === 0
+        ? { type: "success", title: t("zil_scripts.selection.deleted", { count: gone.length }) }
+        : { type: "warning", title: t("zil_scripts.selection.deleted_some", { count: gone.length, kept }) }
+    );
+  };
   const send = async () => {
     if (!batch) return;
     setSending(true);
     try {
       await flush();
-      const sent = await service.sendBatch(
-        workspaceSlug,
-        projectId,
-        batch.id,
-        ready.map((item) => item.id)
-      );
+      const sent = await service.sendBatch(workspaceSlug, projectId, batch.id, sendIds ?? ready.map((item) => item.id));
       await mutate((now) => now && { batches: now.batches.map((item) => (item.id === sent.id ? sent : item)) }, {
         revalidate: false,
       });
       setConfirmingSend(false);
+      setSendIds(null);
+      setSelected(new Set());
       setToast({ type: "success", title: t("zil_scripts.sent") });
     } catch (sendError) {
       const code = (sendError as { code?: string } | undefined)?.code;
       setConfirmingSend(false);
+      setSendIds(null);
       setToast({
         type: "error",
         title: code === "portal_off" ? t("zil_scripts.portal_off") : t("zil_scripts.load_error"),
@@ -497,50 +564,76 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           <div className="flex-1 overflow-y-auto py-2">
             {scripts.map((item, at) => {
               const isReady = missingOf(item).length === 0;
+              const isPicked = selected.has(item.id);
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => goTo(at)}
                   className={cn(
-                    "flex w-full items-center gap-2 px-4 py-1.5 text-left",
-                    item.id === script?.id ? "bg-layer-1" : "hover:bg-layer-1"
+                    "group/row flex w-full items-center",
+                    item.id === script?.id ? "bg-layer-1" : isPicked ? "bg-accent-subtle" : "hover:bg-layer-1"
                   )}
                 >
-                  <span className="w-8 flex-shrink-0 text-11 text-tertiary">{item.code}</span>
-                  {item.version > 1 && (
-                    <span className="flex-shrink-0 rounded-sm border border-subtle px-1 text-10 text-tertiary">
-                      {t("zil_scripts.version_short", { version: item.version })}
-                    </span>
-                  )}
-                  <span
-                    className={cn("min-w-0 flex-1 truncate text-13", item.title ? "text-primary" : "text-placeholder")}
-                  >
-                    {item.title || item.auto_title || t("zil_scripts.untitled")}
-                  </span>
-                  {item.open_comments > 0 && (
-                    <span className="flex items-center gap-0.5 text-11 text-warning-primary">
-                      <MessageSquare className="size-3" />
-                      {item.open_comments}
-                    </span>
-                  )}
-                  {item.unsent_changes && item.status !== "draft" ? (
-                    <span className="rounded-sm bg-accent-subtle px-1 py-0.5 text-10 font-medium text-accent-primary">
-                      {t("zil_scripts.unsent")}
-                    </span>
-                  ) : item.status !== "draft" ? (
-                    <span className={cn("rounded-sm px-1 py-0.5 text-10 font-medium", STATUS_TONE[item.status])}>
-                      {t(`zil_scripts.status.${item.status}`)}
-                    </span>
-                  ) : isReady ? (
-                    <Check
-                      className="size-3.5 flex-shrink-0 text-success-primary"
-                      aria-label={t("zil_scripts.ready")}
+                  {/* the number; on hover, or while picking, the box to pick it */}
+                  <label className="flex w-12 flex-shrink-0 cursor-pointer items-center self-stretch pl-4">
+                    <input
+                      type="checkbox"
+                      checked={isPicked}
+                      onChange={() => {}}
+                      onClick={(event) => togglePicked(item.id, event.shiftKey)}
+                      aria-label={t("zil_scripts.selection.pick", { code: item.code })}
+                      className={cn(
+                        "accent-(--color-accent-primary)",
+                        selected.size > 0 ? "block" : "hidden group-hover/row:block"
+                      )}
                     />
-                  ) : (
-                    <span className="size-1.5 flex-shrink-0 rounded-full bg-layer-3" aria-hidden="true" />
-                  )}
-                </button>
+                    <span
+                      className={cn("text-11 text-tertiary", selected.size > 0 ? "hidden" : "group-hover/row:hidden")}
+                    >
+                      {item.code}
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => goTo(at)}
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-4 text-left"
+                  >
+                    {item.version > 1 && (
+                      <span className="flex-shrink-0 rounded-sm border border-subtle px-1 text-10 text-tertiary">
+                        {t("zil_scripts.version_short", { version: item.version })}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        "min-w-0 flex-1 truncate text-13",
+                        item.title ? "text-primary" : "text-placeholder"
+                      )}
+                    >
+                      {item.title || item.auto_title || t("zil_scripts.untitled")}
+                    </span>
+                    {item.open_comments > 0 && (
+                      <span className="flex items-center gap-0.5 text-11 text-warning-primary">
+                        <MessageSquare className="size-3" />
+                        {item.open_comments}
+                      </span>
+                    )}
+                    {item.unsent_changes && item.status !== "draft" ? (
+                      <span className="rounded-sm bg-accent-subtle px-1 py-0.5 text-10 font-medium text-accent-primary">
+                        {t("zil_scripts.unsent")}
+                      </span>
+                    ) : item.status !== "draft" ? (
+                      <span className={cn("rounded-sm px-1 py-0.5 text-10 font-medium", STATUS_TONE[item.status])}>
+                        {t(`zil_scripts.status.${item.status}`)}
+                      </span>
+                    ) : isReady ? (
+                      <Check
+                        className="size-3.5 flex-shrink-0 text-success-primary"
+                        aria-label={t("zil_scripts.ready")}
+                      />
+                    ) : (
+                      <span className="size-1.5 flex-shrink-0 rounded-full bg-layer-3" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               );
             })}
             <button
@@ -553,6 +646,52 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
               {t("zil_scripts.add_script")}
             </button>
           </div>
+          {/* what to do with the picked scripts, under the list so it doesn't move */}
+          {selected.size > 0 && (
+            <div className="flex flex-shrink-0 items-center gap-1 border-t border-subtle px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => setSelected(new Set())}
+                aria-label={t("zil_scripts.selection.clear")}
+                className="rounded-sm p-1 text-tertiary hover:bg-layer-1 hover:text-secondary"
+              >
+                <X className="size-3.5" />
+              </button>
+              <span className="min-w-0 flex-1 truncate text-12 text-secondary">
+                {t("zil_scripts.selection.count", { count: selected.size })}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelected(selected.size === scripts.length ? new Set() : new Set(scripts.map((item) => item.id)))
+                }
+                className="rounded-sm px-1.5 py-1 text-12 text-secondary hover:bg-layer-1"
+              >
+                {selected.size === scripts.length ? t("zil_scripts.selection.none") : t("zil_scripts.selection.all")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSendIds(pickedReady.map((item) => item.id));
+                  setConfirmingSend(true);
+                }}
+                disabled={pickedReady.length === 0}
+                title={pickedReady.length === 0 ? t("zil_scripts.selection.none_ready") : undefined}
+                aria-label={t("zil_scripts.selection.send", { count: pickedReady.length })}
+                className="rounded-sm p-1 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
+              >
+                <Send className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingBulkDelete(true)}
+                aria-label={t("zil_scripts.selection.delete", { count: selected.size })}
+                className="rounded-sm p-1 text-tertiary hover:bg-layer-1 hover:text-danger-primary"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          )}
         </aside>
 
         {/* the batch on top, the script below */}
@@ -649,7 +788,10 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
               icon={<Send className="size-3.5" />}
               label={ready.length > 0 ? t("zil_scripts.send_count", { count: ready.length }) : t("zil_scripts.send")}
               disabled={ready.length === 0}
-              onClick={() => setConfirmingSend(true)}
+              onClick={() => {
+                setSendIds(null);
+                setConfirmingSend(true);
+              }}
             />
           </div>
 
@@ -666,7 +808,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           {script && !historyOpen && (
             <>
               <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto w-full max-w-3xl px-8 pt-6">
+                <div className="w-full px-8 pt-6">
                   {script.status === "changes" ? (
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-warning-subtle px-3 py-2 text-13 text-warning-primary">
@@ -773,17 +915,34 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         handleSubmit={() => void removeScript()}
       />
       <ConfirmDialog
+        isOpen={confirmingBulkDelete}
+        title={t("zil_scripts.selection.delete_title", { count: picked.length })}
+        content={t("zil_scripts.selection.delete_text")}
+        primaryButtonText={{
+          default: t("zil_scripts.selection.delete", { count: picked.length }),
+          loading: t("deleting"),
+        }}
+        secondaryButtonText={t("cancel")}
+        isSubmitting={deleting}
+        handleClose={() => !deleting && setConfirmingBulkDelete(false)}
+        handleSubmit={() => void removePicked()}
+      />
+      <ConfirmDialog
         isOpen={confirmingSend}
         variant="primary"
         title={t("zil_scripts.send_confirm_title")}
         content={t("zil_scripts.send_confirm_text")}
         primaryButtonText={{
-          default: t("zil_scripts.send_count", { count: ready.length }),
+          default: t("zil_scripts.send_count", { count: sendIds?.length ?? ready.length }),
           loading: t("zil_scripts.saving"),
         }}
         secondaryButtonText={t("cancel")}
         isSubmitting={sending}
-        handleClose={() => !sending && setConfirmingSend(false)}
+        handleClose={() => {
+          if (sending) return;
+          setConfirmingSend(false);
+          setSendIds(null);
+        }}
         handleSubmit={() => void send()}
       />
     </div>
