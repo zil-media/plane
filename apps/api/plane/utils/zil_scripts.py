@@ -15,7 +15,7 @@ import json
 import re
 import uuid
 from collections import namedtuple
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
@@ -452,6 +452,38 @@ def create_batch(project, title, count, user):
         batch = ZilScriptBatch.objects.create(project=project, title=title, created_by=user, updated_by=user)
         for position in range(count):
             _new_script(batch, position, user)
+    return batch
+
+
+def create_batch_from(project, title, drafts, user):
+    """A tab made from an imported document ("Importar guiones"): one post per script, with its text,
+    date and network/format labels already in place. Raises ScriptError."""
+    title = str(title or "").strip()[:255]
+    if not title:
+        raise ScriptError("The batch needs a name")
+    if not isinstance(drafts, list) or not 1 <= len(drafts) <= MAX_BATCH:
+        raise ScriptError(f"Between 1 and {MAX_BATCH} scripts")
+    cleaned = []
+    for draft in drafts:
+        content = clean_content(draft)
+        publish_date = draft.get("publish_date") if isinstance(draft, dict) else None
+        try:
+            publish_date = date.fromisoformat(str(publish_date)) if publish_date else None
+        except ValueError as exc:
+            raise ScriptError("Invalid publish date") from exc
+        cleaned.append((content, publish_date))
+    with transaction.atomic():
+        batch = ZilScriptBatch.objects.create(project=project, title=title, created_by=user, updated_by=user)
+        for position, (content, publish_date) in enumerate(cleaned):
+            script = _new_script(batch, position, user)
+            script.content = content
+            script.save(update_fields=["content", "updated_at"])
+            issue = script.issue
+            issue.name = _issue_name(content, script.code, batch)
+            issue.target_date = publish_date
+            issue.save(update_fields=["name", "target_date", "updated_at"])
+            _sync_labels(issue, content)
+            _record_edit(script, content, user)
     return batch
 
 

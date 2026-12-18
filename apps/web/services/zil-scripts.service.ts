@@ -100,6 +100,23 @@ export type TZilScriptBatch = {
   approved_pending?: number;
 };
 
+/** A script read from an imported document, before it is created (what the preview shows). */
+export type TZilScriptDraft = Pick<
+  TZilScript,
+  "title" | "details" | "publish_date" | "objective" | "parts" | "questions" | "boxes"
+>;
+
+/** An import: the template reads at once; any other document is sorted by Claude in the background. */
+export type TZilScriptImport = {
+  id: string;
+  status: "working" | "done" | "failed";
+  /** the tab name the document suggests ("Enero"), or "" */
+  batch_title: string;
+  scripts: TZilScriptDraft[];
+  /** why it failed, for the person ("too_long", "unreadable", "no_scripts", "claude") */
+  error: string;
+};
+
 /**
  * The scripts of a brand (the "Guiones" tab): batches written directly in Ops, one post per script.
  */
@@ -132,7 +149,7 @@ export class ZilScriptsService extends APIService {
   async createBatch(
     workspaceSlug: string,
     projectId: string,
-    data: { title: string; count: number }
+    data: { title: string; count: number } | { title: string; scripts: TZilScriptDraft[] }
   ): Promise<TZilScriptBatch> {
     return this.post(`${this.base(workspaceSlug, projectId)}/`, data)
       .then((response) => response?.data)
@@ -230,6 +247,37 @@ export class ZilScriptsService extends APIService {
     scriptIds: string[]
   ): Promise<TZilScriptBatch> {
     return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/send/`, { scripts: scriptIds })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** The instructions to give Claude: the template it fills, with this brand's options. */
+  async importTemplate(workspaceSlug: string, projectId: string): Promise<{ text: string; filename: string }> {
+    return this.get(`${this.base(workspaceSlug, projectId)}/import/template/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Read a pasted document or an uploaded file (.docx, .pdf, .txt, .md) into scripts. */
+  async startImport(workspaceSlug: string, projectId: string, input: { text: string } | { file: File }) {
+    let body: FormData | { text: string };
+    if ("file" in input) {
+      body = new FormData();
+      body.append("file", input.file);
+    } else body = input;
+    return this.post(`${this.base(workspaceSlug, projectId)}/import/`, body)
+      .then((response) => response?.data as TZilScriptImport)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async importStatus(workspaceSlug: string, projectId: string, importId: string): Promise<TZilScriptImport> {
+    return this.get(`${this.base(workspaceSlug, projectId)}/import/${importId}/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

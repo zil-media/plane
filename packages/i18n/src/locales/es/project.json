@@ -1041,6 +1041,35 @@
     "approved_hint": "El cliente lo aprobó: la publicación pasó a Producción.",
     "unsent_hint": "Cambiaste el guion desde la v{version} que tiene el cliente. «Enviar» le manda la v{next}.",
     "unsent": "Sin enviar",
-    "conflict": "Otra persona cambió este guion mientras escribías. Cargamos su versión: revisala y seguí desde ahí."
+    "conflict": "Otra persona cambió este guion mientras escribías. Cargamos su versión: revisala y seguí desde ahí.",
+    "import": {
+      "open": "Importar guiones",
+      "title": "Importar guiones",
+      "text": "Pegá el documento entero o subí el archivo. Ops separa cada guion y ubica el Hook, el cuerpo y el cierre, la ficha, la fecha y las preguntas para el cliente. Antes de crear nada, ves cómo quedó.",
+      "preview_text": "Así quedaron. Sacá los que no van y creá la pestaña; después cada guion se edita como siempre.",
+      "paste_label": "Documento de guiones",
+      "paste_placeholder": "Pegá acá los guiones: un documento de Drive, lo que te devolvió Claude o varios guiones seguidos.",
+      "upload": "Subir archivo",
+      "upload_hint": "Word (.docx), PDF o texto",
+      "claude_title": "¿Los arma Claude?",
+      "claude_text": "Copiá las instrucciones y pegáselas a Claude con el brief del mes. Te devuelve los guiones en la plantilla de Ops, con fecha, red, formato y preguntas. Pegá acá su respuesta y se cargan al instante, tal cual.",
+      "copy_instructions": "Copiar instrucciones para Claude",
+      "download_template": "Descargar plantilla",
+      "instructions_copied": "Instrucciones copiadas: pegáselas a Claude",
+      "instructions_error": "No se pudieron traer las instrucciones",
+      "sort": "Ordenar guiones",
+      "working": "Claude está ordenando los guiones…",
+      "back": "Volver",
+      "create": "Crear pestaña con {count, plural, one{# guion} other{# guiones}}",
+      "create_error": "No se pudo crear la pestaña",
+      "no_date": "Sin fecha",
+      "questions": "{count, plural, one{# pregunta} other{# preguntas}}",
+      "remove": "Sacar este guion",
+      "error_too_long": "El documento es demasiado largo: dividilo en partes de hasta 60 guiones.",
+      "error_unreadable": "No se pudo leer el archivo. Probá con .docx, .pdf o pegando el texto.",
+      "error_no_scripts": "No se encontraron guiones en el documento.",
+      "error_claude": "Claude no pudo ordenar el documento. Probá de nuevo en un rato.",
+      "error_empty": "Pegá el documento o subí un archivo."
+    }
   }
 }

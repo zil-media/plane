@@ -4,6 +4,8 @@
 
 """The "Guiones" tab of a brand's project: batches of scripts written straight in Ops."""
 
+import re
+
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -14,6 +16,7 @@ from plane.utils.zil_scripts import (
     ScriptError,
     add_script,
     create_batch,
+    create_batch_from,
     delete_script,
     history,
     rename_batch,
@@ -25,6 +28,8 @@ from plane.utils.zil_scripts import (
 )
 
 from plane.utils.zil_shoots import ShootError, shoot_from_batch
+
+from plane.utils.zil_script_import import ImportError_, load_job, public, start_import, template_text
 
 from ..base import BaseAPIView
 from .zil_brand import brand_mapping
@@ -44,7 +49,8 @@ def _batch(project_id, batch_id):
 
 class ZilScriptBatchesEndpoint(BaseAPIView):
     """GET → the brand's batches with their scripts, newest first.
-    POST {title, count} → a new batch: one post per script, in the "Guion" state."""
+    POST {title, count} → a new batch: one post per script, in the "Guion" state.
+    POST {title, scripts} → a new batch with the scripts of an import, filled."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
@@ -59,12 +65,18 @@ class ZilScriptBatchesEndpoint(BaseAPIView):
         if mapping is None:
             return _not_brand()
         try:
-            batch = create_batch(
-                mapping.project,
-                request.data.get("title"),
-                request.data.get("count"),
-                request.user,
-            )
+            if "scripts" in request.data:
+                # "Importar guiones": the scripts the team checked in the preview
+                batch = create_batch_from(
+                    mapping.project, request.data.get("title"), request.data.get("scripts"), request.user
+                )
+            else:
+                batch = create_batch(
+                    mapping.project,
+                    request.data.get("title"),
+                    request.data.get("count"),
+                    request.user,
+                )
         except ScriptError as exc:
             return _bad(exc)
         return Response(team_batch(batch), status=status.HTTP_201_CREATED)
@@ -236,3 +248,48 @@ class ZilScriptVersionsEndpoint(BaseAPIView):
         except ScriptError as exc:
             return _bad(exc)
         return Response(team_script(script))
+
+
+class ZilScriptImportTemplateEndpoint(BaseAPIView):
+    """GET → the instructions the team gives Claude: Ops' template, with this brand's options."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return _not_brand()
+        name = re.sub(r"[^A-Za-z0-9]+", "-", mapping.project.name).strip("-").lower() or "marca"
+        return Response({"text": template_text(mapping.project), "filename": f"guiones-{name}.md"})
+
+
+class ZilScriptImportEndpoint(BaseAPIView):
+    """POST {text} or a multipart `file` (.docx, .pdf, .txt, .md) → the import: done at once for Ops'
+    template, else "working" while Claude sorts it (GET it by id until it's done)."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id):
+        mapping = brand_mapping(slug, project_id)
+        if mapping is None:
+            return _not_brand()
+        upload = request.FILES.get("file")
+        text = request.data.get("text") if upload is None else None
+        if upload is None and not isinstance(text, str):
+            return Response({"error": "Paste the document or upload a file", "code": "empty"}, status=400)
+        try:
+            job = start_import(mapping.project, request.user, text=text, upload=upload)
+        except ImportError_ as exc:
+            return Response({"error": "Can't import this document", "code": exc.code}, status=400)
+        return Response(public(job), status=status.HTTP_201_CREATED)
+
+
+class ZilScriptImportDetailEndpoint(BaseAPIView):
+    """GET → where the import stands (only the person who started it, in this project)."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, import_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        job = load_job(import_id)
+        if job is None or job["project_id"] != str(project_id) or job["user_id"] != str(request.user.id):
+            return Response({"error": "Import not found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(public(job))
