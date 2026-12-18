@@ -81,12 +81,12 @@ type PartProps = {
 };
 
 /** One timed part, written the way the client reads it in the portal: name and time on the rail, what
- * is said big, then the on-screen text and the shot as "En pantalla:" and "Imagen:" lines. */
+ * is said big, then the on-screen text and the shot, each under its own label. */
 function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps) {
   const { t } = useTranslation();
   const set = (field: keyof TZilScriptPart) => (value: string) => onChange({ ...part, [field]: value });
   return (
-    <div className="group border-l-2 border-subtle py-0.5 pl-4 focus-within:border-accent-strong">
+    <div className="group border-l-2 border-subtle py-1 pl-4 focus-within:border-accent-strong">
       <div className="flex items-center gap-2">
         <input
           value={part.label}
@@ -132,7 +132,7 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
           </button>
         </div>
       </div>
-      <div className="mt-1 space-y-1.5 pl-1">
+      <div className="mt-2 space-y-3 pl-1">
         <div className="flex w-full">
           <TextArea
             value={part.voice}
@@ -151,8 +151,8 @@ function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps
             ["visual", "zil_portal.scripts.part_visual", "zil_scripts.visual_placeholder"],
           ] as const
         ).map(([field, label, placeholder]) => (
-          <div key={field} className="flex w-full items-start gap-1">
-            <span className="flex-shrink-0 text-caption-md-regular leading-tight text-tertiary">{t(label)}:</span>
+          <div key={field} className="flex w-full flex-col gap-0.5">
+            <span className="text-caption-md-regular text-tertiary">{t(label)}</span>
             <TextArea
               value={part[field]}
               onChange={(event) => set(field)(event.target.value)}
@@ -264,14 +264,14 @@ export function ZilScriptEditor({ script, onChange }: Props) {
   };
 
   return (
-    <article ref={root} className="mx-auto w-full max-w-3xl space-y-8 px-8 py-8">
+    <article ref={root} className="w-full space-y-8 px-8 py-6">
       {/* number and title */}
-      <header className="flex items-start gap-3">
+      <header className="space-y-1">
         <input
           value={script.code}
           onChange={(event) => onChange({ ...script, code: event.target.value })}
           aria-label={t("zil_scripts.code")}
-          className="mt-1.5 w-14 rounded-sm bg-transparent px-1 py-0.5 text-13 text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
+          className="w-14 rounded-sm bg-transparent px-1 py-0.5 text-12 text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
         />
         <div className="flex w-full">
           <TextArea
@@ -289,7 +289,7 @@ export function ZilScriptEditor({ script, onChange }: Props) {
 
       {/* the script */}
       <Section title={t("zil_scripts.script")}>
-        <div className="space-y-5">
+        <div className="space-y-8">
           {script.parts.map((part, index) => (
             <PartEditor
               key={part.id}
