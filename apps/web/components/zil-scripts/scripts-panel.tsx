@@ -350,12 +350,13 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     }
   };
 
+  // the portal answers "not found" while it is off, so there is nothing to preview until it is on
   const previewUrl = useMemo(() => {
-    if (!portal?.url || !batch) return null;
+    if (!portal?.enabled || !portal.url || !batch) return null;
     const url = new URL(portal.url);
     url.searchParams.set("scripts", batch.id);
     return url.toString();
-  }, [portal?.url, batch]);
+  }, [portal?.enabled, portal?.url, batch]);
 
   const newBatch = (
     <ZilNewBatchModal
