@@ -13,6 +13,7 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  FileUp,
   History,
   MessageSquare,
   Pencil,
@@ -40,6 +41,7 @@ import { ZilScriptsService } from "@/services/zil-scripts.service";
 import type { TZilScript, TZilScriptBatch, TZilScriptReviewStatus } from "@/services/zil-scripts.service";
 // local imports
 import { ZilClientFeedback } from "./client-feedback";
+import { ZilImportScriptsModal } from "./import-modal";
 import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
 import { ZilScriptHistory } from "./script-history";
@@ -150,6 +152,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const scriptId = searchParams.get("script");
   const [batchId, setBatchId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -371,6 +374,21 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       }}
     />
   );
+  const importModal = (
+    <ZilImportScriptsModal
+      workspaceSlug={workspaceSlug}
+      projectId={projectId}
+      suggestedTitle={nextMonthTitle(batches[0]?.title)}
+      isOpen={importing}
+      onClose={() => setImporting(false)}
+      onCreate={async (input) => {
+        const created = await service.createBatch(workspaceSlug, projectId, input);
+        await mutate((now) => ({ batches: [created, ...(now?.batches ?? [])] }), { revalidate: false });
+        setBatchId(created.id);
+        setScriptId(created.scripts[0]?.id ?? null);
+      }}
+    />
+  );
 
   if (error) return <p className="p-6 text-13 text-tertiary">{t("zil_scripts.load_error")}</p>;
   if (!data)
@@ -388,16 +406,27 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           <FileText className="size-8 text-tertiary" aria-hidden="true" />
           <h2 className="text-18 font-medium text-primary">{t("zil_scripts.empty_title")}</h2>
           <p className="text-13 text-secondary">{t("zil_scripts.empty_text")}</p>
-          <Button
-            variant="primary"
-            size="lg"
-            stretch="auto"
-            icon={<Plus className="size-3.5" />}
-            label={t("zil_scripts.new_batch")}
-            onClick={() => setCreating(true)}
-          />
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              variant="primary"
+              size="lg"
+              stretch="auto"
+              icon={<Plus className="size-3.5" />}
+              label={t("zil_scripts.new_batch")}
+              onClick={() => setCreating(true)}
+            />
+            <Button
+              variant="secondary"
+              size="lg"
+              stretch="auto"
+              icon={<FileUp className="size-3.5" />}
+              label={t("zil_scripts.import.open")}
+              onClick={() => setImporting(true)}
+            />
+          </div>
         </div>
         {newBatch}
+        {importModal}
       </div>
     );
 
@@ -441,6 +470,14 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         >
           <Plus className="size-3.5" />
           {t("zil_scripts.new_batch")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setImporting(true)}
+          className="mb-1 flex items-center gap-1 rounded-sm px-2 py-1 text-13 whitespace-nowrap text-secondary hover:bg-layer-1"
+        >
+          <FileUp className="size-3.5" />
+          {t("zil_scripts.import.open")}
         </button>
       </nav>
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -693,6 +730,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       </div>
 
       {newBatch}
+      {importModal}
       <ZilRenameBatchModal
         isOpen={renaming}
         onClose={() => setRenaming(false)}

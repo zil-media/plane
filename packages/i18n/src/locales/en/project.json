@@ -1041,6 +1041,35 @@
     "approved_hint": "The client approved it: the post moved to Production.",
     "unsent_hint": "You changed the script since the v{version} the client has. \"Send\" sends them v{next}.",
     "unsent": "Not sent",
-    "conflict": "Someone else changed this script while you were writing. Their version is loaded: check it and continue from there."
+    "conflict": "Someone else changed this script while you were writing. Their version is loaded: check it and continue from there.",
+    "import": {
+      "open": "Import scripts",
+      "title": "Import scripts",
+      "text": "Paste the whole document or upload the file. Ops splits each script and places the hook, body and close, the details, the date and the questions for the client. You see the result before anything is created.",
+      "preview_text": "Here's how they came out. Remove the ones that don't belong and create the tab; then each script is edited as usual.",
+      "paste_label": "Scripts document",
+      "paste_placeholder": "Paste the scripts here: a Drive document, what Claude returned, or several scripts in a row.",
+      "upload": "Upload file",
+      "upload_hint": "Word (.docx), PDF or text",
+      "claude_title": "Does Claude write them?",
+      "claude_text": "Copy the instructions and give them to Claude with the month's brief. It returns the scripts in Ops' template, with date, network, format and questions. Paste its answer here and they load instantly, word for word.",
+      "copy_instructions": "Copy instructions for Claude",
+      "download_template": "Download template",
+      "instructions_copied": "Instructions copied: paste them into Claude",
+      "instructions_error": "Couldn't get the instructions",
+      "sort": "Sort scripts",
+      "working": "Claude is sorting the scripts…",
+      "back": "Back",
+      "create": "Create tab with {count, plural, one{# script} other{# scripts}}",
+      "create_error": "Couldn't create the tab",
+      "no_date": "No date",
+      "questions": "{count, plural, one{# question} other{# questions}}",
+      "remove": "Remove this script",
+      "error_too_long": "The document is too long: split it into parts of up to 60 scripts.",
+      "error_unreadable": "Couldn't read the file. Try .docx, .pdf or paste the text.",
+      "error_no_scripts": "No scripts were found in the document.",
+      "error_claude": "Claude couldn't sort the document. Try again in a while.",
+      "error_empty": "Paste the document or upload a file."
+    }
   }
 }

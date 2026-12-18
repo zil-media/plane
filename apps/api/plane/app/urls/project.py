@@ -38,6 +38,9 @@ from plane.app.views.project.zil_scripts import (
     ZilScriptBatchDetailEndpoint,
     ZilScriptBatchesEndpoint,
     ZilScriptByIssueEndpoint,
+    ZilScriptImportDetailEndpoint,
+    ZilScriptImportEndpoint,
+    ZilScriptImportTemplateEndpoint,
     ZilScriptBatchScriptsEndpoint,
     ZilScriptBatchSendEndpoint,
     ZilScriptBatchShootEndpoint,
@@ -58,6 +61,22 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/",
         ZilScriptBatchesEndpoint.as_view(),
         name="zil-script-batches",
+    ),
+    # "Importar guiones": a pasted or uploaded document becomes a tab of scripts
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/import/",
+        ZilScriptImportEndpoint.as_view(),
+        name="zil-script-import",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/import/template/",
+        ZilScriptImportTemplateEndpoint.as_view(),
+        name="zil-script-import-template",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/import/<str:import_id>/",
+        ZilScriptImportDetailEndpoint.as_view(),
+        name="zil-script-import-detail",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/",
