@@ -46,6 +46,7 @@ from plane.app.views.project.zil_scripts import (
     ZilScriptBatchShootEndpoint,
     ZilScriptDetailEndpoint,
     ZilScriptVersionsEndpoint,
+    VideoCoverEndpoint,
 )
 
 
@@ -68,6 +69,7 @@ urlpatterns = [
         ZilScriptImportEndpoint.as_view(),
         name="zil-script-import",
     ),
+    path("video-cover/", VideoCoverEndpoint.as_view(), name="video-cover"),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/import/template/",
         ZilScriptImportTemplateEndpoint.as_view(),

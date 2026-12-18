@@ -50,7 +50,7 @@ const EMOJI = Object.fromEntries(VIDEO_REACTIONS.map((item) => [item.key, item.e
 
 const isLink = (line: string) => /^https?:\/\/\S+$/.test(line);
 
-/** The cover of a video: the one the network serves directly, or its oEmbed thumbnail. */
+/** The cover of a video: the one the network serves directly, or its oEmbed thumbnail (TikTok's from Ops' API). */
 function usePoster(video: TVideoEmbed) {
   const [poster, setPoster] = useState(video.poster);
   useEffect(() => {
@@ -60,7 +60,12 @@ function usePoster(video: TVideoEmbed) {
     const oembed = video.oembed;
     const load = async () => {
       try {
-        const response = await fetch(oembed, { signal: controller.signal });
+        // Ops' own cover endpoint needs the session; the networks' oEmbed must not get it
+        const own = oembed.includes("/api/video-cover/");
+        const response = await fetch(oembed, {
+          signal: controller.signal,
+          credentials: own ? "include" : "omit",
+        });
         if (!response.ok) return;
         const data = (await response.json()) as { thumbnail_url?: string };
         if (data.thumbnail_url) setPoster(data.thumbnail_url);

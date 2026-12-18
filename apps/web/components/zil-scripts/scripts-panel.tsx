@@ -268,9 +268,20 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // a slow save must not turn repeat clicks into repeat scripts
+  const [adding, setAdding] = useState(false);
   const addScript = async () => {
-    if (!batch) return;
-    const added = await service.addScript(workspaceSlug, projectId, batch.id);
+    if (!batch || adding) return;
+    setAdding(true);
+    let added: TZilScript;
+    try {
+      added = await service.addScript(workspaceSlug, projectId, batch.id);
+    } catch {
+      setToast({ type: "error", title: t("zil_scripts.add_error") });
+      return;
+    } finally {
+      setAdding(false);
+    }
     await mutate(
       (now) =>
         now && {
@@ -535,7 +546,8 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             <button
               type="button"
               onClick={() => void addScript()}
-              className="mt-1 flex w-full items-center gap-1 px-4 py-1.5 text-13 text-secondary hover:bg-layer-1"
+              disabled={adding}
+              className="mt-1 flex w-full items-center gap-1 px-4 py-1.5 text-13 text-secondary hover:bg-layer-1 disabled:opacity-40"
             >
               <Plus className="size-3.5" />
               {t("zil_scripts.add_script")}

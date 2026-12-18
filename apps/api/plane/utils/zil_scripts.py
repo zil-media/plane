@@ -489,6 +489,8 @@ def create_batch_from(project, title, drafts, user):
 
 def add_script(batch, user):
     with transaction.atomic():
+        # one add at a time per tab: two at once would both read the same last position and code
+        ZilScriptBatch.objects.select_for_update().filter(pk=batch.pk).first()
         last = ZilScript.objects.filter(batch=batch).aggregate(top=Max("position"))["top"]
         return _new_script(batch, 0 if last is None else last + 1, user)
 

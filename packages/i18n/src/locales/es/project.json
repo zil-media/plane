@@ -928,6 +928,7 @@
     "empty_text": "Cada guion queda como una publicación del calendario: el cliente lo revisa de a uno en su portal, y cuando lo aprueba sigue a producción con el video.",
     "ready_count": "{ready} de {total} listos",
     "add_script": "Agregar guion",
+    "add_error": "No se pudo agregar el guion. Probá de nuevo.",
     "untitled": "Guion sin título",
     "code": "N.º",
     "title_placeholder": "Título del guion",

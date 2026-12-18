@@ -11,6 +11,7 @@ import { ChevronDown, CircleHelp, MessageSquare, Trash2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { VideoReferences } from "@plane/blocks/video-references";
+import type { TVideoReaction } from "@plane/blocks/video-references";
 import type {
   TZilPortalScript,
   TZilPortalScriptComment,
@@ -221,8 +222,8 @@ type Props = {
 
 /**
  * A script as the client reads it, top to bottom: its number and title, the details box as chips
- * and the goal; the script part by part; what the team needs confirmed; and folded under it the
- * copy, the references and, last, how it will be shot.
+ * and the goal; the script part by part; what the team needs confirmed; the references, open; and
+ * folded under them the copy and, last, how it will be shot.
  */
 export function PortalScriptSheet({ script, verdict, editable, commentable = true, onChange }: Props) {
   const { t } = useTranslation();
@@ -230,9 +231,19 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
     onChange({ ...verdict, comments: [...verdict.comments, { ...value, id: crypto.randomUUID() }] });
   const removeComment = (id: string) =>
     onChange({ ...verdict, comments: verdict.comments.filter((item) => item.id !== id) });
-  const sections = (["copy", "references", "production"] as const)
+  // the references stay open (the client has to see them); the copy and how it will be shot fold
+  const references = script.sections.find((section) => section.kind === "references");
+  const sections = (["copy", "production"] as const)
     .map((kind) => script.sections.find((section) => section.kind === kind))
     .filter((section) => !!section);
+  const react = editable
+    ? (link: string, reaction: TVideoReaction | null) => {
+        const reactions = { ...verdict.reactions };
+        if (reaction) reactions[link] = reaction;
+        else delete reactions[link];
+        onChange({ ...verdict, reactions });
+      }
+    : undefined;
 
   return (
     <article className="space-y-6">
@@ -338,7 +349,29 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
         </section>
       )}
 
-      {/* folded: copy, references, how it will be shot */}
+      {/* the references, open */}
+      {references && (
+        <section className="space-y-3">
+          <h5 className="text-14 text-primary">{t("zil_portal.scripts.section.references")}</h5>
+          {references.lines ? (
+            <div className="text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary">
+              <VideoReferences
+                lines={references.lines}
+                withOthers
+                reactions={verdict.reactions ?? {}}
+                onReact={react}
+              />
+            </div>
+          ) : (
+            <div
+              className="text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
+              dangerouslySetInnerHTML={{ __html: references.html }}
+            />
+          )}
+        </section>
+      )}
+
+      {/* folded: copy, how it will be shot */}
       {sections.length > 0 && (
         <div className="divide-y divide-subtle border-y border-subtle">
           {sections.map((section) => (
@@ -352,30 +385,10 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
                   aria-hidden="true"
                 />
               </summary>
-              {section.kind === "references" && section.lines ? (
-                <div className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary">
-                  <VideoReferences
-                    lines={section.lines}
-                    withOthers
-                    reactions={verdict.reactions ?? {}}
-                    onReact={
-                      editable
-                        ? (link, reaction) => {
-                            const reactions = { ...verdict.reactions };
-                            if (reaction) reactions[link] = reaction;
-                            else delete reactions[link];
-                            onChange({ ...verdict, reactions });
-                          }
-                        : undefined
-                    }
-                  />
-                </div>
-              ) : (
-                <div
-                  className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
-                  dangerouslySetInnerHTML={{ __html: section.html }}
-                />
-              )}
+              <div
+                className="pb-4 text-13 leading-relaxed [overflow-wrap:anywhere] text-secondary [&_a]:text-accent-primary [&_a]:underline [&_li]:ml-4 [&_li]:list-disc [&_p]:mb-2"
+                dangerouslySetInnerHTML={{ __html: section.html }}
+              />
             </details>
           ))}
         </div>

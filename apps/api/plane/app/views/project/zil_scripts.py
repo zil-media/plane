@@ -29,6 +29,7 @@ from plane.utils.zil_scripts import (
 
 from plane.utils.zil_shoots import ShootError, shoot_from_batch
 
+from plane.utils.video_cover import video_cover
 from plane.utils.zil_script_import import ImportError_, load_job, public, start_import, template_text
 
 from ..base import BaseAPIView
@@ -293,3 +294,11 @@ class ZilScriptImportDetailEndpoint(BaseAPIView):
         if job is None or job["project_id"] != str(project_id) or job["user_id"] != str(request.user.id):
             return Response({"error": "Import not found"}, status=status.HTTP_404_NOT_FOUND)
         return Response(public(job))
+
+
+class VideoCoverEndpoint(BaseAPIView):
+    """GET ?url=<TikTok video> → {thumbnail_url}: the cover a reference card shows (any signed-in
+    person, team or client; TikTok's own oEmbed no longer sends it)."""
+
+    def get(self, request):
+        return Response({"thumbnail_url": video_cover(request.query_params.get("url"))})

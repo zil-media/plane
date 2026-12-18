@@ -928,6 +928,7 @@
     "empty_text": "Each script becomes a post in the calendar: the client reviews it one at a time in their portal, and once approved it moves on to production with the video.",
     "ready_count": "{ready} of {total} ready",
     "add_script": "Add script",
+    "add_error": "Couldn't add the script. Try again.",
     "untitled": "Untitled script",
     "code": "No.",
     "title_placeholder": "Script title",
