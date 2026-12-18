@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
+import { API_BASE_URL } from "@plane/constants";
+
 export type TVideoEmbed = {
   provider: "instagram" | "tiktok" | "youtube" | "vimeo" | "drive" | "facebook";
   /** the player to load in an iframe */
@@ -62,7 +64,8 @@ export function videoEmbedOf(value: string): TVideoEmbed | null {
       src: `https://www.tiktok.com/player/v1/${id}?rel=0&description=1&music_info=0`,
       url: written,
       vertical: true,
-      oembed: `https://www.tiktok.com/oembed?url=${encodeURIComponent(`https://www.tiktok.com${url.pathname}`)}`,
+      // TikTok's oEmbed no longer sends the cover: Ops' API reads it from the video page
+      oembed: `${API_BASE_URL}/api/video-cover/?url=${encodeURIComponent(`https://www.tiktok.com${url.pathname}`)}`,
     };
   }
   if (host === "youtube.com" || host === "youtu.be") {
