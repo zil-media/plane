@@ -179,4 +179,7 @@ class FileAsset(BaseModel):
         if self.comment_id:
             return owner.get("comment__issue__created_by_id") == user.id
         # No issue bound: only the project cover is project-level, pages and the rest are not for restricted guests.
+        # Zil Ops: the uploader keeps their own unbound upload, so a guest can confirm it (upload-then-PATCH flow).
+        if self.created_by_id is not None and self.created_by_id == user.id:
+            return True
         return self.entity_type == self.EntityTypeContext.PROJECT_COVER

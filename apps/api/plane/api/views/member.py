@@ -21,7 +21,7 @@ from plane.api.serializers import (
 )
 from plane.api.serializers.user import is_workspace_guest
 from plane.db.models import User, Workspace, WorkspaceMember, Project, ProjectMember
-from plane.utils.permissions import ProjectMemberPermission, WorkSpaceAdminPermission, ProjectAdminPermission, ROLE
+from plane.utils.permissions import ProjectMemberPermission, WorkSpaceAdminPermission, ProjectAdminPermission
 from plane.utils.zil_managed import membership_conflict
 from plane.utils.openapi import (
     WORKSPACE_SLUG_PARAMETER,
@@ -114,7 +114,11 @@ class WorkspaceMemberAPIEndpoint(BaseAPIView):
         # Get all the users with their roles
         users_with_roles = []
         for workspace_member in workspace_members:
-            users_with_roles.append(with_membership(UserLiteSerializer(workspace_member.member, context={"request": request}).data, workspace_member))
+            users_with_roles.append(
+                with_membership(
+                    UserLiteSerializer(workspace_member.member, context={"request": request}).data, workspace_member
+                )
+            )
 
         return Response(users_with_roles, status=status.HTTP_200_OK)
 
@@ -164,7 +168,10 @@ class ProjectMemberListCreateAPIEndpoint(BaseAPIView):
             "member"
         )
         fields = member_fields(request, slug, UserLiteSerializer)
-        users = [with_membership(UserLiteSerializer(pm.member, fields=fields, context={"request": request}).data, pm) for pm in project_members]
+        users = [
+            with_membership(UserLiteSerializer(pm.member, fields=fields, context={"request": request}).data, pm)
+            for pm in project_members
+        ]
         return Response(users, status=status.HTTP_200_OK)
 
     @extend_schema(
