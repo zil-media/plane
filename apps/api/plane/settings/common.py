@@ -157,10 +157,13 @@ REST_FRAMEWORK = {
 AGENT_CAPTURE_SERVER_ERRORS = os.environ.get("AGENT_CAPTURE_SERVER_ERRORS", "1") == "1"
 
 # Number of reverse proxies in front of the API. DRF throttles use it to pick the
-# client IP from X-Forwarded-For. It defaults to 1 (the bundled proxy): DRF's own
-# default (None) keys on the whole header, which the client controls.
+# client IP from X-Forwarded-For. DRF's own default (None) keys on the whole header,
+# which the client controls. Zil Ops: it defaults to 2, the hops in front of ops.zil.global
+# (Cloudflare, then the bundled proxy). With upstream's 1 the API would key every client on
+# the IP of the hop in front of the bundled proxy, so all users would share one throttle
+# bucket (sign-in included). A deploy with a different chain sets NUM_PROXIES.
 _num_proxies_raw = os.environ.get("NUM_PROXIES", "").strip()
-REST_FRAMEWORK["NUM_PROXIES"] = 1
+REST_FRAMEWORK["NUM_PROXIES"] = 2
 if _num_proxies_raw.isdecimal() and len(_num_proxies_raw) <= 3:
     REST_FRAMEWORK["NUM_PROXIES"] = int(_num_proxies_raw)
 elif _num_proxies_raw:

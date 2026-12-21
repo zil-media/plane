@@ -30,9 +30,10 @@ def load_rest_framework(monkeypatch):
 @pytest.mark.unit
 class TestNumProxiesSetting:
     @pytest.mark.parametrize("value", [None, "", "abc", "-1", "9" * 5000])
-    def test_unset_or_invalid_defaults_to_one_proxy(self, load_rest_framework, value):
-        assert load_rest_framework(value)["NUM_PROXIES"] == 1
+    def test_unset_or_invalid_defaults_to_zil_proxy_chain(self, load_rest_framework, value):
+        # Cloudflare + the bundled proxy in front of ops.zil.global.
+        assert load_rest_framework(value)["NUM_PROXIES"] == 2
 
-    @pytest.mark.parametrize("value, expected", [("2", 2), ("0", 0)])
+    @pytest.mark.parametrize("value, expected", [("1", 1), ("3", 3), ("0", 0)])
     def test_non_negative_integer_is_applied(self, load_rest_framework, value, expected):
         assert load_rest_framework(value)["NUM_PROXIES"] == expected
