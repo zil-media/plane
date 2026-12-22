@@ -97,6 +97,7 @@ from .mcp_oauth import McpOAuthClient, McpOAuthCode, McpOAuthGrant, McpOAuthRequ
 from .usage import UsageDay
 from .zil_brand import (
     ZilBrandClient,
+    ZilBrandCover,
     ZilBrandMember,
     ZilBrandOps,
     ZilBrandProject,
@@ -105,7 +106,11 @@ from .zil_brand import (
     ZilClientPortal,
     ZilPageComment,
     ZilCommentMoment,
+    ZilJobBeat,
+    ZilMetricoolAccount,
+    ZilMetricoolPost,
     ZilPostReview,
+    ZilPublicationAlert,
     ZilShoot,
     ZilChangeDraft,
     ZilClientStatesTemplate,

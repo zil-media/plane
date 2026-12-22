@@ -33,6 +33,12 @@ from plane.app.views.project.zil_brand import (
     ZilPageClientCommentsEndpoint,
     ZilPageClientCommentDetailEndpoint,
 )
+from plane.app.views.project.zil_publications import (
+    ZilCmBoardEndpoint,
+    ZilProjectMetricoolEndpoint,
+    ZilProjectPublicationsEndpoint,
+    ZilPublicationAlertEndpoint,
+)
 from plane.app.views.project.zil_shoot import ZilIssueShootEndpoint
 from plane.app.views.project.zil_scripts import (
     ZilScriptBatchDetailEndpoint,
@@ -117,6 +123,22 @@ urlpatterns = [
     ),
     # Zil brands: the person's brand projects ("Mis marcas") and a brand's live sheet ("Marca" tab)
     path("workspaces/<str:slug>/zil-brands/", ZilMyBrandsEndpoint.as_view(), name="zil-my-brands"),
+    path("workspaces/<str:slug>/zil-brands/board/", ZilCmBoardEndpoint.as_view(), name="zil-cm-board"),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-metricool/",
+        ZilProjectMetricoolEndpoint.as_view(),
+        name="zil-project-metricool",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-publications/",
+        ZilProjectPublicationsEndpoint.as_view(),
+        name="zil-project-publications",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-publications/alerts/<uuid:alert_id>/",
+        ZilPublicationAlertEndpoint.as_view(),
+        name="zil-publication-alert",
+    ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/",
         ZilProjectBrandEndpoint.as_view(),

@@ -648,3 +648,183 @@ class ZilShoot(BaseModel):
 
     def __str__(self):
         return f"shoot {self.issue_id} on {self.shoot_date}"
+
+
+class ZilBrandCover(BaseModel):
+    """ "Cubre": someone who gets a brand's notices instead of a CM or Responsable who is away, from
+    one day to another (both included). Loaded from the "Marca" tab, like `ZilBrandOps`."""
+
+    zil_brand_id = models.CharField(max_length=24)
+    member = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zil_brand_absences")
+    cover = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zil_brand_covers")
+    starts_on = models.DateField()
+    ends_on = models.DateField()
+
+    class Meta:
+        verbose_name = "Zil Brand Cover"
+        verbose_name_plural = "Zil Brand Covers"
+        db_table = "zil_brand_covers"
+        ordering = ("starts_on", "created_at")
+        indexes = [models.Index(fields=["zil_brand_id", "ends_on"], name="zil_brand_cover_ends_idx")]
+
+    def __str__(self):
+        return f"{self.cover_id} covers {self.member_id} on {self.zil_brand_id}"
+
+
+class ZilMetricoolAccount(BaseModel):
+    """The Metricool account of a brand: one per brand, shared by every workspace that works it.
+
+    One key opens every client's account, so only a workspace admin links them and no account goes
+    to two brands. `handles` is what each network's user was when a person confirmed the link:
+    another one there later means someone connected a different account.
+    """
+
+    zil_brand_id = models.CharField(max_length=24)
+    blog_id = models.CharField(max_length=24)
+    name = models.CharField(max_length=255, blank=True, default="")
+    # {"instagram": "zil.latam", "tiktok": …}
+    handles = models.JSONField(default=dict)
+    linked_at = models.DateTimeField()
+    # the last time everything ahead was read; None until the first time
+    checked_at = models.DateTimeField(null=True, blank=True)
+    # the last day the past weeks were read again (links that arrive late)
+    refreshed_on = models.DateField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Zil Metricool Account"
+        verbose_name_plural = "Zil Metricool Accounts"
+        db_table = "zil_metricool_accounts"
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["zil_brand_id"], condition=models.Q(deleted_at__isnull=True), name="zil_metricool_unique_brand"
+            ),
+            models.UniqueConstraint(
+                fields=["blog_id"], condition=models.Q(deleted_at__isnull=True), name="zil_metricool_unique_blog"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.zil_brand_id} -> {self.blog_id}"
+
+
+class ZilMetricoolPost(BaseModel):
+    """A post as Metricool last had it (plane.utils.zil_publications reads it, nothing writes there).
+
+    Followed by `post_uuid`: Metricool gives a post a new id every time it is edited, and only the
+    uuid stays. A post is `removed_at` only once Metricool's list of deleted posts has it; one that
+    is simply not in the answer is `missing_since`, because it may still go out.
+    """
+
+    account = models.ForeignKey(ZilMetricoolAccount, on_delete=models.CASCADE, related_name="posts")
+    post_uuid = models.CharField(max_length=32)
+    post_id = models.CharField(max_length=32)
+    publish_at = models.DateTimeField()
+    text = models.TextField(blank=True, default="")
+    # Metricool's type ("POST", "REEL", "STORY", "TRIAL_REEL"), "" for a network without one
+    kind = models.CharField(max_length=16, blank=True, default="")
+    draft = models.BooleanField(default=False)
+    # Metricool only reminds someone on their phone: a person publishes it
+    manual = models.BooleanField(default=False)
+    # [{"network", "status", "detail", "url", "id"}]
+    networks = models.JSONField(default=list)
+    thumbnail = models.TextField(blank=True, default="")
+    files = models.PositiveSmallIntegerField(default=0)
+    missing_since = models.DateTimeField(null=True, blank=True)
+    removed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Zil Metricool Post"
+        verbose_name_plural = "Zil Metricool Posts"
+        db_table = "zil_metricool_posts"
+        ordering = ("publish_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "post_uuid"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="zil_metricool_post_unique_uuid",
+            )
+        ]
+        indexes = [models.Index(fields=["account", "publish_at"], name="zil_metricool_post_date_idx")]
+
+    def __str__(self):
+        return f"{self.post_uuid} @ {self.publish_at:%Y-%m-%d %H:%M}"
+
+
+class ZilPublicationAlert(BaseModel):
+    """Something about a brand's posts a person has to look at. One open alert per problem (`key`):
+    it closes by itself when Metricool shows it is over, or when a person says so.
+
+    `evidence` is what the alert was opened for (the date of the post, the post that failed): once a
+    person closed it, the same evidence doesn't open it again. Without an account it is about
+    Metricool itself (the key stopped working, it doesn't answer).
+    """
+
+    CONNECTION = "connection"
+    ACCOUNT_CHANGED = "account_changed"
+    FAILED = "failed"
+    LATE = "late"
+    NOT_PUBLISHED = "not_published"
+    DRAFT = "draft"
+    MANUAL = "manual"
+    UNCONFIRMED = "unconfirmed"
+    SERVICE = "service"
+
+    account = models.ForeignKey(
+        ZilMetricoolAccount, on_delete=models.CASCADE, null=True, blank=True, related_name="alerts"
+    )
+    post = models.ForeignKey(ZilMetricoolPost, on_delete=models.CASCADE, null=True, blank=True, related_name="alerts")
+    kind = models.CharField(max_length=24)
+    network = models.CharField(max_length=24, blank=True, default="")
+    key = models.CharField(max_length=128)
+    evidence = models.CharField(max_length=128, blank=True, default="")
+    # why, when it is known: "connection", "privacy", "file" or "unknown", and Metricool's own words
+    cause = models.CharField(max_length=16, blank=True, default="")
+    detail = models.TextField(blank=True, default="")
+    # the posts still to go out that depend on it
+    at_risk = models.PositiveIntegerField(default=0)
+    opened_at = models.DateTimeField()
+    # when the brand's people were told; empty until the email is really on its way
+    told_at = models.DateTimeField(null=True, blank=True)
+    taken_at = models.DateTimeField(null=True, blank=True)
+    taken_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    escalated_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    # None when it closed by itself
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "Zil Publication Alert"
+        verbose_name_plural = "Zil Publication Alerts"
+        db_table = "zil_publication_alerts"
+        ordering = ("opened_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "key"],
+                condition=models.Q(deleted_at__isnull=True, resolved_at__isnull=True),
+                name="zil_publication_alert_unique_open",
+            )
+        ]
+        indexes = [models.Index(fields=["account", "resolved_at"], name="zil_publication_alert_open_idx")]
+
+    def __str__(self):
+        return f"{self.key} ({'closed' if self.resolved_at else 'open'})"
+
+
+class ZilJobBeat(BaseModel):
+    """When a scheduled job last finished well, so whoever reads its work sees when it stopped."""
+
+    name = models.CharField(max_length=64, unique=True)
+    finished_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "Zil Job Beat"
+        verbose_name_plural = "Zil Job Beats"
+        db_table = "zil_job_beats"
+
+    def __str__(self):
+        return f"{self.name} at {self.finished_at:%Y-%m-%d %H:%M}"

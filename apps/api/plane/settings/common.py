@@ -424,6 +424,7 @@ CELERY_IMPORTS = (
     "plane.bgtasks.zil_client_link_refresh_task",
     "plane.bgtasks.zil_agent_events_task",
     "plane.bgtasks.zil_drive_task",
+    "plane.bgtasks.zil_publication_task",
     "plane.bgtasks.zil_shoot_task",
     "plane.bgtasks.zil_script_import_task",
     # bug-fix / feature agent pipeline

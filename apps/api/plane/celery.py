@@ -117,6 +117,16 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.zil_shoot_task.remind_shoot_filmmakers",
         "schedule": crontab(hour=13, minute=0),
     },
+    # Metricool: what is about to go out or just did every time, everything ahead once an hour
+    "zil-watch-publications": {
+        "task": "plane.bgtasks.zil_publication_task.watch_publications",
+        "schedule": crontab(minute="*/5"),
+    },
+    # each person's posts of the day and what needs them (UTC 12:00 = 9:00 in Argentina)
+    "zil-publications-summary": {
+        "task": "plane.bgtasks.zil_publication_task.send_publications_summary",
+        "schedule": crontab(hour=12, minute=0),
+    },
 }
 
 

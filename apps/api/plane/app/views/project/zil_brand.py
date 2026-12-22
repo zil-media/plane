@@ -4,12 +4,16 @@
 
 """The brands (Marcas) a person works on, and a brand's live sheet from Zil Workspace."""
 
-# Django imports
+# Python imports
 import uuid
+from zoneinfo import ZoneInfo
 
+# Django imports
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
+from django.utils import timezone
+from django.utils.dateparse import parse_date
 
 # Third party imports
 from rest_framework import status
@@ -17,7 +21,14 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
-from plane.db.models import ProjectMember, ZilBrandClient, ZilBrandOps, ZilBrandProject, ZilBrandResponsible
+from plane.db.models import (
+    ProjectMember,
+    ZilBrandClient,
+    ZilBrandCover,
+    ZilBrandOps,
+    ZilBrandProject,
+    ZilBrandResponsible,
+)
 from plane.utils.zil_client import (
     OBJECT_ID_RE,
     ZilUnavailable,
@@ -84,6 +95,8 @@ OPS_PEOPLE = ("community_managers",)
 OPS_LINKS = ("materials_links", "finals_links")
 MAX_LINKS = 30
 MAX_LINK_NAME = 120
+MAX_COVERS = 30
+BRANDS_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 validate_link = URLValidator(schemes=["http", "https"])
 
 
@@ -179,6 +192,18 @@ def serialize_brand_ops(mapping, ops=None):
         "responsibles": responsibles,
         "materials_links": ops.materials_links,
         "finals_links": ops.finals_links,
+        "covers": [
+            {
+                "member_id": str(row.member_id),
+                "cover_id": str(row.cover_id),
+                "starts_on": row.starts_on.isoformat(),
+                "ends_on": row.ends_on.isoformat(),
+            }
+            for row in ZilBrandCover.objects.filter(
+                zil_brand_id=mapping.zil_brand_id, ends_on__gte=timezone.localdate(timezone=BRANDS_TZ)
+            )
+            if str(row.member_id) in team and str(row.cover_id) in team
+        ],
         "team": sorted(team.values(), key=lambda person: person["display_name"].lower()),
     }
 
@@ -218,6 +243,29 @@ def clean_responsibles(zil_brand_id, items):
             if not on_unit:
                 return None
         cleaned[unit_id] = member_id
+    return cleaned
+
+
+def clean_covers(zil_brand_id, items):
+    """[{member_id, cover_id, starts_on, ends_on}] of two different people of the brand's team and a
+    period that isn't over; None when anything is off."""
+    if not isinstance(items, list) or len(items) > MAX_COVERS:
+        return None
+    today = timezone.localdate(timezone=BRANDS_TZ)
+    cleaned = []
+    for item in items:
+        if not isinstance(item, dict):
+            return None
+        member_id, cover_id = item.get("member_id"), item.get("cover_id")
+        try:
+            starts_on, ends_on = (parse_date(str(item.get(key) or "")) for key in ("starts_on", "ends_on"))
+        except ValueError:
+            return None
+        if not starts_on or not ends_on or ends_on < starts_on or ends_on < today or member_id == cover_id:
+            return None
+        if team_member_ids(zil_brand_id, [member_id, cover_id]) is None:
+            return None
+        cleaned.append({"member_id": member_id, "cover_id": cover_id, "starts_on": starts_on, "ends_on": ends_on})
     return cleaned
 
 
@@ -271,7 +319,8 @@ class ZilProjectBrandEndpoint(BaseAPIView):
     """GET → the project's brand, what Ops keeps on it and its live sheet from Zil Workspace (the "Marca" tab).
     PATCH → change what Ops keeps on it: the CMs a cargo (on the brand's team, in any workspace),
     the Responsable of each unit (`responsibles: [{workspace_id, member_id | null}]`, someone who
-    works the brand in that unit; units left out keep theirs) and the Drive links of materiales and
+    works the brand in that unit; units left out keep theirs), who covers whom while away
+    (`covers: [{member_id, cover_id, starts_on, ends_on}]`) and the Drive links of materiales and
     finales. Each other field sent replaces the whole list. It is the brand's, so every workspace
     that works the brand sees the change.
 
@@ -323,6 +372,11 @@ class ZilProjectBrandEndpoint(BaseAPIView):
             responsibles = clean_responsibles(mapping.zil_brand_id, request.data.get("responsibles") or [])
             if responsibles is None:
                 errors["responsibles"] = "Each must be a unit of the brand and someone who works it there"
+        covers = None
+        if "covers" in request.data:
+            covers = clean_covers(mapping.zil_brand_id, request.data.get("covers") or [])
+            if covers is None:
+                errors["covers"] = "Each must be two people of the brand's team and a period that isn't over"
         links = {}
         for field in OPS_LINKS:
             if field not in request.data:
@@ -350,6 +404,10 @@ class ZilProjectBrandEndpoint(BaseAPIView):
                     ZilBrandResponsible.objects.update_or_create(
                         zil_brand_id=mapping.zil_brand_id, workspace_id=unit_id, defaults={"member_id": member_id}
                     )
+            if covers is not None:
+                ZilBrandCover.objects.filter(zil_brand_id=mapping.zil_brand_id).delete(soft=False)
+                for cover in covers:
+                    ZilBrandCover.objects.create(zil_brand_id=mapping.zil_brand_id, **cover)
         return Response({"ops": serialize_brand_ops(mapping, ops)}, status=status.HTTP_200_OK)
 
 
