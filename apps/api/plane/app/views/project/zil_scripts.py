@@ -6,6 +6,7 @@
 
 import re
 
+from django.db import IntegrityError
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -19,6 +20,7 @@ from plane.utils.zil_scripts import (
     create_batch_from,
     delete_script,
     history,
+    imported_batch,
     rename_batch,
     restore_version,
     send_scripts,
@@ -51,7 +53,9 @@ def _batch(project_id, batch_id):
 class ZilScriptBatchesEndpoint(BaseAPIView):
     """GET → the brand's batches with their scripts, newest first.
     POST {title, count} → a new batch: one post per script, in the "Guion" state.
-    POST {title, scripts} → a new batch with the scripts of an import, filled."""
+    POST {title, scripts, import_id} → a new batch with the scripts of an import, filled. An import is
+    saved once: asked again (a retry after a timeout that did save), it answers 200 with that batch and
+    `already_saved`."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
@@ -68,9 +72,24 @@ class ZilScriptBatchesEndpoint(BaseAPIView):
         try:
             if "scripts" in request.data:
                 # "Importar guiones": the scripts the team checked in the preview
-                batch = create_batch_from(
-                    mapping.project, request.data.get("title"), request.data.get("scripts"), request.user
-                )
+                import_id = str(request.data.get("import_id") or "")[:64]
+                saved = imported_batch(mapping.project, import_id) if import_id else None
+                if saved is None:
+                    try:
+                        batch = create_batch_from(
+                            mapping.project,
+                            request.data.get("title"),
+                            request.data.get("scripts"),
+                            request.user,
+                            import_id=import_id,
+                        )
+                    except IntegrityError:
+                        # the same import was being saved at the same time, and that one got in
+                        saved = imported_batch(mapping.project, import_id) if import_id else None
+                        if saved is None:
+                            raise
+                if saved is not None:
+                    return Response({**team_batch(saved), "already_saved": True})
             else:
                 batch = create_batch(
                     mapping.project,
@@ -265,7 +284,9 @@ class ZilScriptImportTemplateEndpoint(BaseAPIView):
 
 class ZilScriptImportEndpoint(BaseAPIView):
     """POST {text} or a multipart `file` (.docx, .pdf, .txt, .md) → the import: done at once for Ops'
-    template, else "working" while Claude sorts it (GET it by id until it's done)."""
+    template, else "working" while Claude sorts it (GET it by id until it's done). A file with text
+    answers it as `text`, so the person keeps it whatever happens next.
+    POST {text, plain: true} → done at once without Claude: each script with its text as it is."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id):
@@ -277,10 +298,13 @@ class ZilScriptImportEndpoint(BaseAPIView):
         if upload is None and not isinstance(text, str):
             return Response({"error": "Paste the document or upload a file", "code": "empty"}, status=400)
         try:
-            job = start_import(mapping.project, request.user, text=text, upload=upload)
+            job = start_import(
+                mapping.project, request.user, text=text, upload=upload, plain=request.data.get("plain") is True
+            )
         except ImportError_ as exc:
             return Response({"error": "Can't import this document", "code": exc.code}, status=400)
-        return Response(public(job), status=status.HTTP_201_CREATED)
+        read = {"text": job["read"]} if job.get("read") else {}
+        return Response({**public(job), **read}, status=status.HTTP_201_CREATED)
 
 
 class ZilScriptImportDetailEndpoint(BaseAPIView):

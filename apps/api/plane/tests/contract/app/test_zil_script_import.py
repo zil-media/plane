@@ -6,14 +6,22 @@
 
 import io
 import json
+import threading
+import time
+import uuid
 import zipfile
+from datetime import timedelta
 from unittest import mock
 
 import pytest
+from celery.exceptions import SoftTimeLimitExceeded
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.utils import timezone
 from rest_framework import status
 
-from plane.db.models import IssueLabel, User, ZilScript, ZilScriptVersion
+from plane.app.views.project import zil_scripts as zil_script_views
+from plane.db.models import Issue, IssueLabel, User, ZilScript, ZilScriptBatch, ZilScriptVersion
 from plane.tests.contract.app import test_zil_scripts as zil_scripts
 from plane.tests.contract.app.test_zil_scripts import as_user, team_url
 from plane.utils import zil_script_import
@@ -91,9 +99,11 @@ Se dice: ¿Madera en la galería que no se hincha con la lluvia? Existe.
 class FakeRedis:
     def __init__(self):
         self.data = {}
+        self.expires = {}
 
     def set(self, key, value, ex=None):
         self.data[key] = value
+        self.expires[key] = ex
         return True
 
     def get(self, key):
@@ -443,3 +453,331 @@ class TestAccess:
         response = cliente.post(team_url(workspace, kfc.project, "import/"), {"text": TEMPLATE}, format="json")
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def imported(cm, workspace, project, text=TEMPLATE, **extra):
+    return cm.post(team_url(workspace, project, "import/"), {"text": text, **extra}, format="json")
+
+
+@pytest.mark.contract
+class TestSavedOnce:
+    """An import becomes one tab, however many times it's asked to be saved."""
+
+    @pytest.mark.django_db
+    def test_a_retry_after_a_save_that_got_in_answers_the_same_tab(self, workspace, kfc, cm):
+        job = imported(cm, workspace, kfc.project).data
+        body = {"title": "Enero", "scripts": job["scripts"], "import_id": job["id"]}
+
+        first = cm.post(team_url(workspace, kfc.project), body, format="json")
+        again = cm.post(team_url(workspace, kfc.project), body, format="json")
+
+        assert first.status_code == 201 and "already_saved" not in first.data
+        assert again.status_code == 200 and again.data["already_saved"] is True
+        assert again.data["id"] == first.data["id"] and len(again.data["scripts"]) == 2
+        assert ZilScriptBatch.objects.count() == 1 and ZilScript.objects.count() == 2
+
+    @pytest.mark.django_db
+    def test_another_import_with_the_same_name_is_another_tab(self, workspace, kfc, cm):
+        for _ in range(2):
+            job = imported(cm, workspace, kfc.project).data
+            body = {"title": "Enero", "scripts": job["scripts"], "import_id": job["id"]}
+            assert cm.post(team_url(workspace, kfc.project), body, format="json").status_code == 201
+
+        assert list(ZilScriptBatch.objects.values_list("title", flat=True)) == ["Enero", "Enero"]
+
+    @pytest.mark.django_db
+    def test_a_save_that_breaks_halfway_leaves_nothing_and_can_be_retried(self, workspace, kfc, cm):
+        job = imported(cm, workspace, kfc.project).data
+        body = {"title": "Enero", "scripts": job["scripts"], "import_id": job["id"]}
+        posts = Issue.objects.count()
+        cm.raise_request_exception = False
+        with mock.patch("plane.utils.zil_scripts._sync_labels", side_effect=[None, RuntimeError("boom")]):
+            broken = cm.post(team_url(workspace, kfc.project), body, format="json")
+
+        assert broken.status_code == 500
+        assert not ZilScriptBatch.objects.exists() and Issue.objects.count() == posts
+        assert cm.post(team_url(workspace, kfc.project), body, format="json").status_code == 201
+
+    @pytest.mark.django_db(transaction=True)
+    def test_two_saves_at_the_same_moment_make_one_tab(self, workspace, kfc):
+        user = User.objects.get(email="cm@zil.test")
+        job = imported(as_user(user), workspace, kfc.project).data
+        body = {"title": "Enero", "scripts": job["scripts"], "import_id": job["id"]}
+        ready = threading.Barrier(2)
+        answers = []
+        look = zil_script_views.imported_batch
+        asked = threading.local()
+
+        def look_together(project, import_id):
+            found = look(project, import_id)
+            # both see that it isn't saved yet, and only then go on to save it
+            if not getattr(asked, "once", False):
+                asked.once = True
+                ready.wait(timeout=20)
+            return found
+
+        def save():
+            try:
+                answers.append(as_user(user).post(team_url(workspace, kfc.project), body, format="json"))
+            finally:
+                connection.close()
+
+        with mock.patch.object(zil_script_views, "imported_batch", look_together):
+            threads = [threading.Thread(target=save) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        assert sorted(answer.status_code for answer in answers) == [200, 201]
+        assert answers[0].data["id"] == answers[1].data["id"]
+        assert ZilScriptBatch.objects.count() == 1 and ZilScript.objects.count() == 2
+
+
+@pytest.mark.contract
+class TestNothingIsCut:
+    """What doesn't fit a box is placed somewhere else, never dropped."""
+
+    @pytest.mark.django_db
+    def test_long_texts_go_on_in_the_next_part_question_or_script(self, workspace, kfc, cm, queued, key):
+        words = " ".join(f"palabra{at}" for at in range(1500))
+        item = {
+            **SORTED["scripts"][0],
+            "title": "T" * 300,
+            "parts": [{"label": f"P{at}", "time": "", "voice": words, "screen": "", "visual": ""} for at in range(12)],
+            "questions": [f"¿Dato {at}?" for at in range(35)],
+            "copy": words,
+        }
+        started = imported(cm, workspace, kfc.project, "Guion 1: algo")
+        run_queued(queued, FakeClaude(answer={"batch_title": "Enero", "scripts": [item]}))
+        done = cm.get(team_url(workspace, kfc.project, f"import/{started.data['id']}/")).data
+
+        assert done["status"] == "done", done["error"]
+        voices = " ".join(part["voice"] for script in done["scripts"] for part in script["parts"])
+        assert voices.split() == " ".join([words] * 12).split()
+        copies = " ".join(script["boxes"]["copy"]["text"] for script in done["scripts"])
+        assert copies.split() == words.split()
+        assert [q["text"] for s in done["scripts"] for q in s["questions"]] == item["questions"]
+        assert "T" * 300 in done["scripts"][0]["boxes"]["production"]["text"]
+        # and all of it is saved as it was shown
+        body = {"title": "Enero", "scripts": done["scripts"], "import_id": done["id"]}
+        saved = cm.post(team_url(workspace, kfc.project), body, format="json")
+        assert saved.status_code == 201
+        assert [s["parts"] for s in saved.data["scripts"]] == [s["parts"] for s in done["scripts"]]
+
+    @pytest.mark.django_db
+    def test_characters_the_database_refuses_dont_stop_the_save(self, workspace, kfc, cm):
+        text = TEMPLATE.replace("Pestaña: Enero", "Pestaña: Ene\x00ro").replace("El margen", "El \x00margen")
+        job = imported(cm, workspace, kfc.project, text).data
+        job["scripts"][0]["title"] += "\ud83d"
+
+        saved = cm.post(
+            team_url(workspace, kfc.project),
+            json.dumps({"title": "Ene\x00ro", "scripts": job["scripts"], "import_id": job["id"]}),
+            content_type="application/json",
+        )
+
+        assert saved.status_code == 201, saved.data
+        assert saved.data["title"] == "Enero"
+        assert saved.data["scripts"][0]["title"] == "El margen que se te escapa en cada obra"
+
+
+@pytest.mark.contract
+class TestWithoutClaude:
+    @pytest.mark.django_db
+    def test_each_numbered_script_keeps_its_text_as_it_is(self, workspace, kfc, cm, queued, monkeypatch):
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        doc = f"Guiones de enero\nGuion 1: La obra\nHOOK: {HOOK}\n\nVIDEO 02 · El patio\n{BODY}\nvideo sin número"
+
+        job = imported(cm, workspace, kfc.project, doc, plain=True).data
+
+        assert job["status"] == "done" and job["plain"] is True
+        first, second = job["scripts"]
+        assert first["title"] == "Guion 1: La obra"
+        assert first["parts"][0]["voice"] == f"Guiones de enero\nHOOK: {HOOK}"
+        assert second["title"] == "VIDEO 02 · El patio"
+        assert second["parts"][0]["voice"] == f"{BODY}\nvideo sin número"
+        queued.assert_not_called()
+
+    @pytest.mark.django_db
+    def test_a_document_without_numbers_is_one_script_with_everything(self, workspace, kfc, cm):
+        doc = "\n".join(f"Línea {at} del documento" for at in range(2000))
+
+        job = imported(cm, workspace, kfc.project, doc, plain=True).data
+
+        assert job["status"] == "done" and len(job["scripts"]) == 1
+        assert "\n".join(part["voice"] for part in job["scripts"][0]["parts"]) == doc
+
+
+@pytest.mark.contract
+class TestTheWait:
+    """The wait always ends, and a result isn't lost by looking late."""
+
+    @pytest.mark.django_db
+    def test_a_document_nobody_finished_sorting_says_so(self, workspace, kfc, cm, queued, key):
+        started = imported(cm, workspace, kfc.project, "Guion 1: algo").data
+        url = team_url(workspace, kfc.project, f"import/{started['id']}/")
+        assert cm.get(url).data["status"] == "working"
+
+        with mock.patch(
+            "plane.utils.zil_script_import.timezone.now", return_value=timezone.now() + timedelta(minutes=16)
+        ):
+            late = cm.get(url).data
+            # a worker that wakes up now doesn't spend on it
+            fake = FakeClaude()
+            run_queued(queued, fake)
+
+        assert late["status"] == "failed" and late["error"] == "slow"
+        assert fake.requests == []
+
+    @pytest.mark.django_db
+    def test_a_worker_restarted_halfway_sorts_it_again(self, workspace, kfc, cm, queued, key):
+        from plane.bgtasks.zil_script_import_task import sort_script_document
+
+        started = imported(cm, workspace, kfc.project, "Guion 1: algo").data
+        # SIGKILL: nothing of our code runs after it, and the broker hands the task out again
+        with pytest.raises(SystemExit):
+            run_queued(queued, FakeClaude(error=SystemExit()))
+        run_queued(queued, FakeClaude())
+
+        done = cm.get(team_url(workspace, kfc.project, f"import/{started['id']}/")).data
+        assert done["status"] == "done" and len(done["scripts"]) == 1
+        assert sort_script_document.acks_late and sort_script_document.reject_on_worker_lost
+
+    @pytest.mark.django_db
+    def test_a_document_that_kills_the_worker_each_time_is_given_up(self, workspace, kfc, cm, queued, key):
+        started = imported(cm, workspace, kfc.project, "Guion 1: algo").data
+        for _ in range(zil_script_import.MAX_TRIES):
+            with pytest.raises(SystemExit):
+                run_queued(queued, FakeClaude(error=SystemExit()))
+        fake = FakeClaude()
+        run_queued(queued, fake)
+
+        assert fake.requests == []
+        assert cm.get(team_url(workspace, kfc.project, f"import/{started['id']}/")).data["status"] == "failed"
+
+    @pytest.mark.django_db
+    def test_claude_taking_too_long_says_it_was_that(self, workspace, kfc, cm, queued, key):
+        started = imported(cm, workspace, kfc.project, "Guion 1: algo").data
+        run_queued(queued, FakeClaude(error=SoftTimeLimitExceeded()))
+
+        failed = cm.get(team_url(workspace, kfc.project, f"import/{started['id']}/")).data
+        assert failed["status"] == "failed" and failed["error"] == "slow"
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("answer, reason", [("not json {", "end_turn"), ("", "refusal")])
+    def test_an_answer_that_cant_be_used_ends_as_failed(self, workspace, kfc, cm, queued, key, answer, reason):
+        started = imported(cm, workspace, kfc.project, "Guion 1: algo").data
+        message = mock.Mock(stop_reason=reason, content=[mock.Mock(type="text", text=answer)])
+        fake = mock.MagicMock()
+        fake.beta.messages.stream.return_value.__enter__.return_value.get_final_message.return_value = message
+        run_queued(queued, fake)
+
+        failed = cm.get(team_url(workspace, kfc.project, f"import/{started['id']}/")).data
+        assert failed["status"] == "failed" and failed["error"] == "claude"
+
+    @pytest.mark.django_db
+    def test_the_sorted_scripts_wait_for_days_and_the_document_doesnt(self, workspace, kfc, cm, queued, key, redis):
+        started = imported(cm, workspace, kfc.project, "Guion 1: algo").data
+        name = f"zil_script_import:{started['id']}"
+        assert redis.expires[name] == 60 * 60
+        run_queued(queued, FakeClaude())
+
+        assert redis.expires[name] == 7 * 24 * 60 * 60 and "source" not in json.loads(redis.data[name])
+
+    @pytest.mark.django_db
+    def test_an_import_that_expired_is_not_found(self, workspace, kfc, cm):
+        assert cm.get(team_url(workspace, kfc.project, f"import/{uuid.uuid4().hex}/")).status_code == 404
+
+
+@pytest.mark.contract
+class TestHardFiles:
+    def send(self, cm, workspace, project, name, data):
+        return cm.post(
+            team_url(workspace, project, "import/"), {"file": SimpleUploadedFile(name, data)}, format="multipart"
+        )
+
+    @pytest.mark.django_db
+    def test_the_text_of_a_file_comes_back_so_it_is_kept(self, workspace, kfc, cm, queued, key):
+        started = self.send(cm, workspace, kfc.project, "g.docx", docx(["Reel 01 · Living", HOOK]))
+
+        assert started.data["status"] == "working" and started.data["text"] == f"Reel 01 · Living\n{HOOK}"
+        assert "text" not in cm.get(team_url(workspace, kfc.project, f"import/{started.data['id']}/")).data
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        "name, data, code",
+        [
+            ("g.docx", b"", "unreadable"),
+            ("g.docx", b"\xd0\xcf\x11\xe0" + "EncryptedPackage".encode("utf-16-le"), "locked"),
+            ("g.pdf", b"%PDF-1.7\ntrailer << /Encrypt 5 0 R >>", "locked"),
+            ("g.pdf", b"<html>not a pdf</html>", "unreadable"),
+            ("g.txt", b"\x00\x01\x02binary", "unreadable"),
+            ("g.txt", b"   ", "unreadable"),
+            ("g.doc", b"\xd0\xcf\x11\xe0", "unreadable"),
+        ],
+    )
+    def test_a_file_that_cant_be_read_says_why(self, workspace, kfc, cm, key, name, data, code):
+        response = self.send(cm, workspace, kfc.project, name, data)
+
+        assert response.status_code == 400 and response.data["code"] == code
+
+    @pytest.mark.django_db
+    def test_a_cut_word_document_is_unreadable(self, workspace, kfc, cm):
+        whole = docx(["Reel 01", HOOK * 50])
+        broken = whole[:60] + bytes(len(whole[60:200])) + whole[200:]
+
+        assert self.send(cm, workspace, kfc.project, "g.docx", broken).data["code"] == "unreadable"
+
+    @pytest.mark.django_db
+    def test_a_word_document_that_unzips_to_too_much_is_refused(self, workspace, kfc, cm):
+        with mock.patch.object(zil_script_import, "MAX_DOCX_XML_BYTES", 1000):
+            response = self.send(cm, workspace, kfc.project, "g.docx", docx(["a" * 5000]))
+
+        assert response.status_code == 400 and response.data["code"] == "too_long"
+
+    @pytest.mark.django_db
+    def test_a_file_over_what_the_server_lets_in_says_its_size_is_the_problem(self, workspace, kfc, cm, settings):
+        settings.FILE_SIZE_LIMIT = 100
+
+        assert self.send(cm, workspace, kfc.project, "g.txt", b"a" * 101).data["code"] == "too_big"
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
+    def test_a_text_file_from_windows_or_mac_reads(self, workspace, kfc, cm, queued, encoding):
+        text = TEMPLATE.replace("🧱", "").replace("👉", "").replace("−", "-")
+
+        response = self.send(cm, workspace, kfc.project, "g.txt", text.encode(encoding))
+
+        assert response.data["status"] == "done"
+        assert response.data["scripts"][0]["details"]["speaker"].startswith("Martín, gerente")
+
+    def test_word_reads_nested_tables_content_controls_and_text_boxes_once(self):
+        w = "xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'"
+        mc = "xmlns:mc='http://schemas.openxmlformats.org/markup-compatibility/2006'"
+
+        def p(text):
+            return f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+
+        inner = f"<w:tbl><w:tr><w:tc>{p('adentro')}</w:tc><w:tc>{p('otra')}</w:tc></w:tr></w:tbl>"
+        body = (
+            f"<w:sdt><w:sdtContent>{p('en un control')}</w:sdtContent></w:sdt>"
+            f"<w:tbl><w:tr><w:tc>{p('Hook')}</w:tc><w:tc>{inner}{p('después')}</w:tc></w:tr></w:tbl>"
+            f"<w:p><w:r><mc:AlternateContent><mc:Choice><w:t>cuadro</w:t></mc:Choice>"
+            f"<mc:Fallback><w:t>cuadro</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>"
+        )
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as archive:
+            archive.writestr("word/document.xml", f"<w:document {w} {mc}><w:body>{body}</w:body></w:document>")
+
+        assert zil_script_import._docx_text(out.getvalue()) == "en un control\nHook | adentro | otra después\ncuadro"
+
+    def test_a_long_rule_of_dashes_doesnt_hang_the_reading(self):
+        started = time.monotonic()
+        text = "=== GUION 01 ===\nTítulo: A\n--- Hook ---\nSe dice: hola\n" + "-" * 50_000 + "x\n" + "-" * 40
+
+        _, (draft,) = zil_script_import.parse_template(text)
+
+        assert time.monotonic() - started < 1
+        assert [part["label"] for part in draft["parts"]] == ["Hook"]
+        assert draft["parts"][0]["voice"].endswith("x\n" + "-" * 40)

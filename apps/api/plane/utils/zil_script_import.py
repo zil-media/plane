@@ -20,9 +20,11 @@ import os
 import re
 import uuid
 import zipfile
-from datetime import date
+import zlib
+from datetime import date, datetime, timedelta
 from xml.etree import ElementTree
 
+from django.conf import settings
 from django.utils import timezone
 
 from plane.settings.redis import redis_instance
@@ -31,10 +33,17 @@ from plane.utils.zil_script_ai import FORMATS, NETWORKS
 logger = logging.getLogger("plane.zil_scripts")
 
 MODEL = "claude-opus-5-5"
-# a job (and its file) lives this long: the preview is read within minutes
-JOB_TTL = 60 * 60
+# while it's being sorted (with its document), and once it's done: someone who closed the tab and comes
+# back days later still finds their scripts
+WORK_TTL = 60 * 60
+JOB_TTL = 7 * 24 * 60 * 60
+# past this, nobody is sorting it any more (longer than the task's own time limit)
+WAIT_LIMIT = timedelta(minutes=15)
+# a worker that dies with the document each time doesn't get it forever
+MAX_TRIES = 3
 MAX_TEXT_CHARS = 200_000
-MAX_FILE_BYTES = 10 * 1024 * 1024
+# a Word document's text once unzipped: far over what MAX_TEXT_CHARS takes, far under a zip bomb
+MAX_DOCX_XML_BYTES = 30 * 1024 * 1024
 MAX_SCRIPTS = 60
 TEXT_FILES = (".txt", ".md", ".markdown")
 
@@ -52,7 +61,6 @@ class ImportError_(Exception):
 # ---------------------------------------------------------------------------
 
 SCRIPT_MARK = re.compile(r"^=+\s*GUI[OÓ]N\b[^=]*=+$", re.IGNORECASE)
-SECTION_MARK = re.compile(r"^-{3,}\s*(.+?)\s*-{3,}$")
 TAB_LINE = re.compile(r"^pesta[ñn]a\s*:\s*(.*)$", re.IGNORECASE)
 FIELD_LINE = re.compile(r"^([A-Za-zÁÉÍÓÚáéíóúÑñ ]{3,24}):\s?(.*)$")
 
@@ -149,6 +157,14 @@ def _plain(line):
     return re.sub(r"^#{1,6}\s+", "", line)
 
 
+def _section(line):
+    """The name in a `--- Name ---` line, else None. Not a regex: one took minutes on a long rule of
+    dashes, and the API with it."""
+    if not (line.startswith("---") and line.endswith("---")):
+        return None
+    return line.strip("-").strip() or None
+
+
 def _date(value):
     """AAAA-MM-DD, or DD/MM/AAAA, or DD/MM (the next such day): None when it isn't a date."""
     value = value.strip()
@@ -199,9 +215,8 @@ def _read_block(lines):
     field = None
     for raw in lines:
         line = _plain(raw)
-        mark = SECTION_MARK.match(line.strip())
-        if mark:
-            name = mark[1].strip()
+        name = _section(line.strip())
+        if name:
             low = name.lower()
             if low in QUESTIONS:
                 section = ("questions", None)
@@ -279,52 +294,105 @@ def parse_template(text):
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
+MC_FALLBACK = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+
+
+def _docx_xml(data):
+    """The body of a Word document. Raises ImportError_."""
+    # a document with a password is this package instead of a zip
+    if "EncryptedPackage".encode("utf-16-le") in data:
+        raise ImportError_("locked")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive, archive.open("word/document.xml") as document:
+            xml = document.read(MAX_DOCX_XML_BYTES + 1)
+        if len(xml) > MAX_DOCX_XML_BYTES:
+            raise ImportError_("too_long")
+        return ElementTree.fromstring(xml).find(f"{W}body")
+    except (zipfile.BadZipFile, zlib.error, EOFError, KeyError, ElementTree.ParseError) as exc:
+        raise ImportError_("unreadable") from exc
+
+
+def _docx_paragraph(node):
+    parts = []
+    pending = [node]
+    while pending:
+        element = pending.pop()
+        # a text box is written twice: this is the copy for old versions of Word
+        if element.tag == MC_FALLBACK:
+            continue
+        if element.tag == f"{W}t" and element.text:
+            parts.append(element.text)
+        elif element.tag == f"{W}tab":
+            parts.append("\t")
+        elif element.tag in (f"{W}br", f"{W}cr"):
+            parts.append("\n")
+        pending.extend(reversed(element))
+    return "".join(parts)
+
+
+def _docx_cells(row):
+    """A row's own cells (not those of a table inside one of them)."""
+    for child in row:
+        if child.tag == f"{W}tc":
+            yield child
+        else:
+            yield from _docx_cells(child)
+
+
+def _docx_lines(node):
+    """The lines under `node`, in order; a table's row is one line, its cells separated by " | "."""
+    for child in node:
+        if child.tag == f"{W}p":
+            yield _docx_paragraph(child)
+        elif child.tag == f"{W}tr":
+            yield " | ".join(" ".join(_docx_lines(cell)).strip() for cell in _docx_cells(child))
+        else:
+            # a table, a content control or tracked text: what matters is inside
+            yield from _docx_lines(child)
+
+
 def _docx_text(data):
     """A Word document's text: paragraphs in order, table cells separated by " | "."""
+    body = _docx_xml(data)
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            root = ElementTree.fromstring(archive.read("word/document.xml"))
-    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as exc:
+        return "\n".join(_docx_lines(body)) if body is not None else ""
+    except RecursionError as exc:
+        # tables inside tables by the hundreds: not something Word writes
         raise ImportError_("unreadable") from exc
-    body = root.find(f"{W}body")
-    lines = []
 
-    def paragraph(node):
-        parts = []
-        for element in node.iter():
-            if element.tag == f"{W}t" and element.text:
-                parts.append(element.text)
-            elif element.tag in (f"{W}tab",):
-                parts.append("\t")
-            elif element.tag in (f"{W}br", f"{W}cr"):
-                parts.append("\n")
-        return "".join(parts)
 
-    for node in body if body is not None else []:
-        if node.tag == f"{W}p":
-            lines.append(paragraph(node))
-        elif node.tag == f"{W}tbl":
-            for row in node.iter(f"{W}tr"):
-                cells = [" ".join(paragraph(p) for p in cell.iter(f"{W}p")).strip() for cell in row.iter(f"{W}tc")]
-                lines.append(" | ".join(cells))
-    return "\n".join(lines)
+def _plain_file_text(data):
+    """A text file, in the encodings Windows and Mac write them in. Raises ImportError_."""
+    encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    try:
+        text = data.decode(encoding)
+    except UnicodeDecodeError:
+        try:
+            text = data.decode("cp1252")
+        except UnicodeDecodeError as exc:
+            raise ImportError_("unreadable") from exc
+    if "\x00" in text:
+        raise ImportError_("unreadable")
+    return text
 
 
 def read_upload(upload):
     """An uploaded file → ("text", str) or ("pdf", bytes). Raises ImportError_."""
     name = (upload.name or "").lower()
-    if upload.size > MAX_FILE_BYTES:
-        raise ImportError_("too_long")
+    # the size the proxy and the API let through
+    if upload.size > settings.FILE_SIZE_LIMIT:
+        raise ImportError_("too_big")
     data = upload.read()
     if name.endswith(".pdf"):
+        if b"%PDF-" not in data[:1024]:
+            raise ImportError_("unreadable")
+        if b"/Encrypt" in data:
+            raise ImportError_("locked")
         return "pdf", data
     if name.endswith(".docx"):
         return "text", _docx_text(data)
     if name.endswith(TEXT_FILES):
-        try:
-            return "text", data.decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            raise ImportError_("unreadable") from exc
+        return "text", _plain_file_text(data)
     raise ImportError_("unreadable")
 
 
@@ -338,21 +406,33 @@ def _key(job_id):
 
 
 def _save(job):
-    redis_instance().set(_key(job["id"]), json.dumps(job, default=str), ex=JOB_TTL)
+    ttl = WORK_TTL if job["status"] == "working" else JOB_TTL
+    redis_instance().set(_key(job["id"]), json.dumps(job, default=str), ex=ttl)
     return job
 
 
 def load_job(job_id):
+    """The import, or None. One nobody can be sorting any more says so instead of "working" forever."""
     raw = redis_instance().get(_key(job_id))
-    return json.loads(raw) if raw else None
+    if not raw:
+        return None
+    job = json.loads(raw)
+    if job["status"] == "working" and timezone.now() - datetime.fromisoformat(job["created_at"]) > WAIT_LIMIT:
+        logger.warning("script import: %s was never finished", job_id)
+        _fail(job, "slow")
+    return job
 
 
-def fail_job(job_id):
+def _fail(job, error):
+    job.pop("source", None)
+    job.update(status="failed", error=error)
+    return _save(job)
+
+
+def fail_job(job_id, error="claude"):
     job = load_job(job_id)
     if job is not None and job["status"] == "working":
-        job.pop("source", None)
-        job.update(status="failed", error="claude")
-        _save(job)
+        _fail(job, error)
 
 
 def public(job):
@@ -363,38 +443,120 @@ def public(job):
         "batch_title": job.get("batch_title", ""),
         "scripts": job.get("scripts", []),
         "error": job.get("error", ""),
+        # read without Claude: each script's text as it came
+        "plain": job.get("plain", False),
     }
 
 
-def _finish(job, title, drafts):
-    if not drafts:
-        job.update(status="failed", error="no_scripts")
-    elif len(drafts) > MAX_SCRIPTS:
-        job.update(status="failed", error="too_long")
-    else:
-        from plane.utils.zil_scripts import ScriptError, clean_content
+def _pieces(text, limit):
+    """`text` in pieces of up to `limit`, cut at a line or a word when there is one."""
+    text = text.strip()
+    pieces = []
+    while len(text) > limit:
+        cut = max(text.rfind("\n", 1, limit), 0) or max(text.rfind(" ", 1, limit), 0) or limit
+        pieces.append(text[:cut])
+        text = text[cut:].strip()
+    return [*pieces, text] if text else pieces
 
-        scripts = []
-        for draft in drafts:
-            try:
-                content = clean_content(draft)
-            except ScriptError:
-                # more parts or questions than a script holds: Claude split it wrong
-                job.update(status="failed", error="claude")
-                return _save(job)
-            publish = draft.get("publish_date")
-            content["publish_date"] = publish.isoformat() if hasattr(publish, "isoformat") else publish
-            scripts.append(content)
-        job.update(status="done", batch_title=title, scripts=scripts)
+
+def _fit(draft):
+    """The draft as one or more scripts that hold all of its text: a box takes so much, and what's over
+    it isn't cut. A long part goes on in the next one, a short field's whole text goes to the
+    production notes, and what a script can't hold goes on in another with the same title."""
+    from plane.utils.zil_scripts import BOXES, LIMITS, MAX_PARTS, MAX_QUESTIONS
+
+    notes = [draft[key] for key in ("title", "objective") if len(draft[key]) > LIMITS[key]]
+    notes += [value for key, value in draft["details"].items() if key in LIMITS and len(value) > LIMITS[key]]
+    parts = []
+    for part in draft["parts"]:
+        notes += [part[key] for key in ("label", "time") if len(part[key]) > LIMITS[key]]
+        columns = {key: _pieces(part[key], LIMITS[key]) for key in ("voice", "screen", "visual")}
+        for at in range(max(1, *(len(column) for column in columns.values()))):
+            texts = {key: column[at] if at < len(column) else "" for key, column in columns.items()}
+            parts.append({"label": part["label"], "time": "" if at else part["time"], **texts})
+    questions = [{"text": piece} for q in draft["questions"] for piece in _pieces(q["text"], LIMITS["question"])]
+    boxes = {box: draft["boxes"][box]["text"] for box in BOXES}
+    boxes["production"] = "\n\n".join([*notes, boxes["production"]]) if notes else boxes["production"]
+    boxes = {box: _pieces(text, LIMITS["box"]) for box, text in boxes.items()}
+    count = max(
+        1,
+        -(-len(parts) // MAX_PARTS),
+        -(-len(questions) // MAX_QUESTIONS),
+        *(len(pieces) for pieces in boxes.values()),
+    )
+    return [
+        {
+            **draft,
+            "title": f"{draft['title'][: LIMITS['title'] - 5]} ({at + 1})".strip() if at else draft["title"],
+            "parts": parts[at * MAX_PARTS : (at + 1) * MAX_PARTS],
+            "questions": questions[at * MAX_QUESTIONS : (at + 1) * MAX_QUESTIONS],
+            "boxes": {
+                box: {**draft["boxes"][box], "text": pieces[at] if at < len(pieces) else ""}
+                for box, pieces in boxes.items()
+            },
+        }
+        for at in range(count)
+    ]
+
+
+def _finish(job, title, drafts):
+    drafts = [fitted for draft in drafts for fitted in _fit(draft)]
+    if not drafts:
+        return _fail(job, "no_scripts")
+    if len(drafts) > MAX_SCRIPTS:
+        return _fail(job, "too_long")
+    from plane.utils.zil_scripts import clean_content
+
+    scripts = []
+    for draft in drafts:
+        content = clean_content(draft)
+        publish = draft.get("publish_date")
+        content["publish_date"] = publish.isoformat() if hasattr(publish, "isoformat") else publish
+        scripts.append(content)
+    job.pop("source", None)
+    job.update(status="done", batch_title=title, scripts=scripts)
     return _save(job)
 
 
-def start_import(project, user, text=None, upload=None):
-    """Read a pasted document or an uploaded file. The template is read now; anything else is queued
-    for Claude. Returns the job; raises ImportError_."""
+# a line that starts a script in a document nobody sorted: "Guion 3", "VIDEO 02 · La obra", "Reel #4:"
+PLAIN_START = re.compile(
+    r"^\W{0,4}(gui[oó]n|video|reel|script|pieza|historia|carrusel|post)\W{0,3}\d{1,3}\b", re.IGNORECASE
+)
+
+
+def plain_drafts(text):
+    """The document without Claude: a script per line that numbers one ("Guion 3 · …"), or a single one,
+    each with its text as it is in one part."""
+    lines = text.split("\n")
+    starts = [at for at, line in enumerate(lines) if len(line) <= 200 and PLAIN_START.match(line)]
+    if len(starts) < 2:
+        blocks = [("", text)]
+    else:
+        # what comes before the first one stays with it
+        opening = "\n".join(lines[: starts[0]]).strip()
+        blocks = [
+            (lines[start].strip(), "\n".join(lines[start + 1 : end]))
+            for start, end in zip(starts, [*starts[1:], len(lines)])
+        ]
+        blocks[0] = (blocks[0][0], f"{opening}\n{blocks[0][1]}" if opening else blocks[0][1])
+    drafts = []
+    for title, body in blocks:
+        draft = _draft()
+        draft["title"] = title
+        draft["parts"] = [{"label": "Texto", "time": "", "voice": body.strip(), "screen": "", "visual": ""}]
+        drafts.append(draft)
+    return drafts
+
+
+def start_import(project, user, text=None, upload=None, plain=False):
+    """Read a pasted document or an uploaded file. The template is read now, and so is any document when
+    the person goes on without Claude (`plain`); anything else is queued for Claude. Returns the job
+    (with the file's text as `read`); raises ImportError_."""
+    from plane.utils.zil_scripts import UNSTORABLE
+
     kind, payload = ("text", text or "") if upload is None else read_upload(upload)
     if kind == "text":
-        payload = payload.strip()
+        payload = UNSTORABLE.sub("", payload.replace("\r\n", "\n")).strip()
         if not payload:
             raise ImportError_("empty" if upload is None else "unreadable")
         if len(payload) > MAX_TEXT_CHARS:
@@ -406,10 +568,15 @@ def start_import(project, user, text=None, upload=None):
         "status": "working",
         "created_at": timezone.now().isoformat(),
     }
+    # the caller's copy only: it isn't kept with the job
+    read = {"read": payload} if kind == "text" and upload is not None else {}
     if kind == "text":
         parsed = parse_template(payload)
         if parsed is not None:
-            return _finish(job, *parsed)
+            return {**_finish(job, *parsed), **read}
+        if plain:
+            job["plain"] = True
+            return {**_finish(job, "", plain_drafts(payload)), **read}
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise ImportError_("claude")
     job["source"] = {"kind": kind, "data": payload if kind == "text" else base64.b64encode(payload).decode()}
@@ -417,7 +584,7 @@ def start_import(project, user, text=None, upload=None):
     from plane.bgtasks.zil_script_import_task import sort_script_document
 
     sort_script_document.delay(job["id"])
-    return job
+    return {**job, **read}
 
 
 # ---------------------------------------------------------------------------
@@ -565,8 +732,8 @@ def _to_draft(item):
 def _client():
     import anthropic
 
-    # a long document takes minutes to sort; the job runs in the worker, not in a request
-    return anthropic.Anthropic(timeout=900.0)
+    # a long document takes minutes to sort, but it streams: two minutes without a word is a lost connection
+    return anthropic.Anthropic(timeout=120.0)
 
 
 def run_job(job_id):
@@ -577,11 +744,13 @@ def run_job(job_id):
     from plane.db.models import Project
 
     project = Project.objects.filter(pk=job["project_id"]).first()
-    source = job.pop("source", None) or {}
-    if project is None or not source:
-        job.update(status="failed", error="claude")
-        _save(job)
+    source = job.get("source") or {}
+    # a restarted worker gets the document again: the count is kept before each try
+    job["tries"] = job.get("tries", 0) + 1
+    if project is None or not source or job["tries"] > MAX_TRIES:
+        _fail(job, "claude")
         return
+    _save(job)
     intro = (
         f"Marca: {project.name}\nHoy es {timezone.localdate().isoformat()} (para fechas sin año: la próxima).\n"
         "Separá el documento en guiones y ubicá cada texto en su caja."
@@ -611,19 +780,16 @@ def run_job(job_id):
             response = stream.get_final_message()
     except anthropic.APIError as exc:
         logger.warning("script import: %s: %s", type(exc).__name__, exc)
-        job.update(status="failed", error="claude")
-        _save(job)
+        _fail(job, "claude")
         return
     if response.stop_reason != "end_turn":
         logger.warning("script import: stopped with %s", response.stop_reason)
-        job.update(status="failed", error="too_long" if response.stop_reason == "max_tokens" else "claude")
-        _save(job)
+        _fail(job, "too_long" if response.stop_reason == "max_tokens" else "claude")
         return
     try:
         answer = json.loads("".join(block.text for block in response.content if block.type == "text"))
     except ValueError:
         logger.warning("script import: no JSON in the answer")
-        job.update(status="failed", error="claude")
-        _save(job)
+        _fail(job, "claude")
         return
     _finish(job, (answer.get("batch_title") or "")[:255], [_to_draft(item) for item in answer.get("scripts") or []])

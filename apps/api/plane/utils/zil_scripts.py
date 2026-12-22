@@ -60,6 +60,24 @@ MAX_BATCH = 60
 MAX_PARTS = 30
 MAX_QUESTIONS = 30
 MAX_COMMENTS = 100
+# how long each text of a script may be (an import places what doesn't fit instead of cutting it)
+LIMITS = {
+    "title": 255,
+    "objective": 2000,
+    "format": 40,
+    "network": 40,
+    "duration": 40,
+    "speaker": 120,
+    "label": 80,
+    "time": 40,
+    "voice": 5000,
+    "screen": 1000,
+    "visual": 2000,
+    "question": 500,
+    "box": 10000,
+}
+# what a pasted or converted document can carry and Postgres refuses to store: NUL, half an emoji
+UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 SCRIPT_STATE = "Guion"
 APPROVED_STATE = "Producción"
 DISCARDED_STATE = "Idea"
@@ -79,7 +97,7 @@ class ScriptError(Exception):
 
 
 def _text(value, limit):
-    return str(value or "").strip()[:limit] if not isinstance(value, (dict, list)) else ""
+    return UNSTORABLE.sub("", str(value or "")).strip()[:limit] if not isinstance(value, (dict, list)) else ""
 
 
 def _id(value):
@@ -122,35 +140,37 @@ def clean_content(raw):
         raise ScriptError("Too many parts or questions")
     boxes = raw.get("boxes") if isinstance(raw.get("boxes"), dict) else {}
     return {
-        "title": _text(raw.get("title"), 255),
+        "title": _text(raw.get("title"), LIMITS["title"]),
         "details": {
-            "format": _text(details.get("format"), 40),
-            "network": _text(details.get("network"), 40),
-            "duration": _text(details.get("duration"), 40),
+            "format": _text(details.get("format"), LIMITS["format"]),
+            "network": _text(details.get("network"), LIMITS["network"]),
+            "duration": _text(details.get("duration"), LIMITS["duration"]),
             "kind": kind,
-            "speaker": _text(details.get("speaker"), 120),
+            "speaker": _text(details.get("speaker"), LIMITS["speaker"]),
         },
-        "objective": _text(raw.get("objective"), 2000),
+        "objective": _text(raw.get("objective"), LIMITS["objective"]),
         "parts": [
             {
                 "id": _id(part.get("id")),
-                "label": _text(part.get("label"), 80),
-                "time": _text(part.get("time"), 40),
-                "voice": _text(part.get("voice"), 5000),
-                "screen": _text(part.get("screen"), 1000),
-                "visual": _text(part.get("visual"), 2000),
+                "label": _text(part.get("label"), LIMITS["label"]),
+                "time": _text(part.get("time"), LIMITS["time"]),
+                "voice": _text(part.get("voice"), LIMITS["voice"]),
+                "screen": _text(part.get("screen"), LIMITS["screen"]),
+                "visual": _text(part.get("visual"), LIMITS["visual"]),
             }
             for part in parts
             if isinstance(part, dict)
         ],
         "questions": [
-            {"id": _id(question.get("id")), "text": _text(question.get("text"), 500)}
+            {"id": _id(question.get("id")), "text": _text(question.get("text"), LIMITS["question"])}
             for question in questions
             if isinstance(question, dict)
         ],
         "boxes": {
             box: {
-                "text": _text((boxes.get(box) or {}).get("text") if isinstance(boxes.get(box), dict) else "", 10000),
+                "text": _text(
+                    (boxes.get(box) or {}).get("text") if isinstance(boxes.get(box), dict) else "", LIMITS["box"]
+                ),
                 "client_visible": bool((boxes.get(box) or {}).get("client_visible", True))
                 if isinstance(boxes.get(box), dict)
                 else True,
@@ -462,10 +482,23 @@ def create_batch(project, title, count, user):
     return batch
 
 
-def create_batch_from(project, title, drafts, user):
+def imported_batch(project, import_id):
+    """The tab an import was already saved as, if it was."""
+    return ZilScriptBatch.objects.filter(project=project, pk=_import_pk(project, import_id)).first()
+
+
+def _import_pk(project, import_id):
+    return uuid.uuid5(project.id, f"zil-script-import:{import_id}")
+
+
+def create_batch_from(project, title, drafts, user, import_id=None):
     """A tab made from an imported document ("Importar guiones"): one post per script, with its text,
-    date and network/format labels already in place. Raises ScriptError."""
-    title = str(title or "").strip()[:255]
+    date and network/format labels already in place. Raises ScriptError.
+
+    An import (`import_id`) is one tab: its id comes from the import's, so of two saves at once (a
+    double click, a retry after a timeout that did save) the database takes one; the other raises
+    IntegrityError and nothing of it stays."""
+    title = _text(title, 255)
     if not title:
         raise ScriptError("The batch needs a name")
     if not isinstance(drafts, list) or not 1 <= len(drafts) <= MAX_BATCH:
@@ -479,8 +512,9 @@ def create_batch_from(project, title, drafts, user):
         except ValueError as exc:
             raise ScriptError("Invalid publish date") from exc
         cleaned.append((content, publish_date))
+    pk = _import_pk(project, import_id) if import_id else uuid.uuid4()
     with transaction.atomic():
-        batch = ZilScriptBatch.objects.create(project=project, title=title, created_by=user, updated_by=user)
+        batch = ZilScriptBatch.objects.create(id=pk, project=project, title=title, created_by=user, updated_by=user)
         for position, (content, publish_date) in enumerate(cleaned):
             script = _new_script(batch, position, user)
             script.content = content
