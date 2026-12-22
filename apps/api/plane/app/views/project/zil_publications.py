@@ -57,12 +57,13 @@ def _person(user):
 
 
 def serialize_post(post, now, ours=None):
-    issue_id, cover = (ours or {}).get(post.post_uuid) or (None, "")
+    issue_id, cover, kind = (ours or {}).get(post.post_uuid) or (None, "", "")
     return {
         "id": str(post.id),
         "publish_at": _iso(post.publish_at),
         "text": post.text,
-        "kind": post.kind,
+        # Metricool names the format only on Instagram and Facebook, and a carousel is a post there
+        "kind": kind or post.kind,
         "files": post.files,
         # Metricool gives none for a video whose cover is one of its frames: the one chosen here
         "thumbnail": post.thumbnail or cover,
@@ -271,10 +272,10 @@ class ZilProjectPublicationsEndpoint(BaseAPIView):
             ).order_by("publish_at")
         )
         ours = {
-            uuid: (str(issue_id), cover)
-            for uuid, issue_id, cover in ZilPublicationTarget.objects.filter(
+            uuid: (str(issue_id), cover, kind)
+            for uuid, issue_id, cover, kind in ZilPublicationTarget.objects.filter(
                 account=account, post_uuid__in=[post.post_uuid for post in posts]
-            ).values_list("post_uuid", "publication__issue_id", "publication__cover_preview")
+            ).values_list("post_uuid", "publication__issue_id", "publication__cover_preview", "publication__kind")
         }
         return Response(
             {

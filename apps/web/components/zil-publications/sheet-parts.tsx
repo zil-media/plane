@@ -17,7 +17,8 @@ import { isDoubtful, isVideo, networkName, problemText } from "./helpers";
 /** The chosen cover, or what kind of file it is: the list never downloads the videos. */
 export function SheetThumb({ sheet, mediaUrl }: { sheet: TZilSheet; mediaUrl: (key: string) => string }) {
   const [file] = sheet.files;
-  const image = sheet.cover_preview || (file?.type.startsWith("image/") && !file.broken && mediaUrl(file.key));
+  const picture = sheet.cover.file ?? file;
+  const image = sheet.cover_preview || (picture?.type.startsWith("image/") && !picture.broken && mediaUrl(picture.key));
   if (image)
     return (
       <img

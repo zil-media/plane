@@ -88,6 +88,61 @@ def test_a_broken_file_never_goes(made, tmp_path, monkeypatch):
         media.prepare({"key": "drive:a", "name": "a.mp4", "type": "video/mp4"}, str(tmp_path))
 
 
+def test_a_photo_named_as_a_video_never_goes_as_one(made, tmp_path):
+    photo = made("foto.jpg", "-f", "lavfi", "-i", "testsrc=size=180x320", "-frames:v", "1")
+    assert media.probe(photo)["type"] == "image/jpeg"
+    with pytest.raises(media.MediaError, match="file_type"):
+        media.prepare({"key": "drive:a", "name": "a.mp4", "type": "video/mp4"}, str(tmp_path))
+
+
+@pytest.mark.parametrize("name", ["a.jpg", "a.mp4", "a.png"])
+def test_what_is_neither_a_picture_nor_a_video_is_told(tmp_path, name):
+    path = tmp_path / name
+    path.write_bytes(b"Esto es un texto cualquiera.\n" * 200)
+    assert media.probe(str(path)) == {"unreadable": True}
+
+
+def test_a_file_that_isnt_there_isnt_a_broken_one(tmp_path):
+    assert media.probe(str(tmp_path / "nada.mp4")) is None
+
+
+def test_a_turned_photo_is_read_as_it_is_seen(made):
+    path = made("a.jpg", "-f", "lavfi", "-i", "testsrc=size=320x180", "-frames:v", "1")
+    with open(path, "rb") as file:
+        plain = file.read()
+    # the EXIF of a phone held upright: orientation 6
+    exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
+    with open(path, "wb") as file:
+        file.write(plain[:2] + b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif + plain[2:])
+    facts = media.probe(path)
+    assert (facts["width"], facts["height"]) == (180, 320)
+
+
+def test_an_odd_size_is_converted_all_the_same(made, tmp_path):
+    made("a.mp4", *VIDEO[:2], "-i", "testsrc=size=179x319:rate=30:duration=1", "-pix_fmt", "yuv444p", "-c:v", "libx264")
+    out, *_ = media.prepare({"key": "drive:a", "name": "a.mp4", "type": "video/mp4"}, str(tmp_path))
+    facts = media.probe(out)
+    assert (facts["width"], facts["height"], facts["pixels"]) == (178, 318, "yuv420p")
+
+
+@pytest.mark.parametrize("network,size", [("instagram", (1920, 3414)), ("youtube", (2160, 3840))])
+def test_only_instagram_gets_a_4k_video_smaller(made, tmp_path, network, size):
+    made(
+        "a.mp4",
+        *VIDEO[:2],
+        "-i",
+        "testsrc=size=2160x3840:rate=30:duration=0.2",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:v",
+        "libx264",
+    )
+    file = {"key": "drive:a", "name": "a.mp4", "type": "video/mp4"}
+    out, *_ = media.prepare(file, str(tmp_path), network=network)
+    facts = media.probe(out)
+    assert (facts["width"], facts["height"]) == size
+
+
 def test_only_metricools_own_addresses_are_fetched():
     assert media.of_metricool("https://static.metricool.com/a.mp4")
     assert not media.of_metricool("http://static.metricool.com/a.mp4")

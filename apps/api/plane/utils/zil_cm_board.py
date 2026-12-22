@@ -20,6 +20,7 @@ from plane.db.models import (
     ZilMetricoolPost,
     ZilPostReview,
     ZilPublicationAlert,
+    ZilPublicationTarget,
     ZilScript,
 )
 from plane.utils.zil_client_portal import (
@@ -71,21 +72,33 @@ def _spoke_last(project_id, clients, since):
 
 
 def _metricool(account, first, last, now):
-    """({scheduled, published, failed} of the month's posts, {day: posts that aren't stories})."""
-    counts, days = Counter(scheduled=0, published=0, failed=0), Counter()
+    """({scheduled, published, failed} of the month's publications, {day: those that aren't stories}).
+    What Ops scheduled is one post per network, and together they are one publication."""
+    counts, days, together = Counter(scheduled=0, published=0, failed=0), Counter(), {}
     posts = ZilMetricoolPost.objects.filter(
         account=account,
         removed_at__isnull=True,
         publish_at__gte=datetime.combine(first, time.min, tzinfo=TZ),
         publish_at__lt=datetime.combine(last, time.min, tzinfo=TZ),
     )
+    ours = {
+        uuid: (publication, state)
+        for uuid, publication, state in ZilPublicationTarget.objects.filter(account=account)
+        .exclude(post_uuid="")
+        .values_list("post_uuid", "publication_id", "state")
+    }
     for post in posts:
-        states = {network_state(post, row, now) for row in post.networks}
+        publication, state = ours.get(post.post_uuid, (post.pk, ""))
+        states, _ = together.setdefault(publication, (set(), post))
+        # what Ops stopped there is a draft in Metricool, and a failure for the team
+        failed = state == ZilPublicationTarget.FAILED
+        states |= {"failed"} if failed else {network_state(post, row, now) for row in post.networks}
+    for states, post in together.values():
         if states & {"failed", "not_published"}:
             counts["failed"] += 1
         elif states <= {"published", "published_no_link"}:
             counts["published"] += 1
-        elif "draft" in states:
+        elif states <= {"draft"}:
             continue
         else:
             counts["scheduled"] += 1

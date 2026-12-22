@@ -218,8 +218,9 @@ def shape(raw):
         out["privacy"] = tiktok.get("privacyOption") or ""
     if "youtube" in networks:
         out["title"] = youtube.get("title") or ""
-        out["youtube_kind"] = youtube.get("type") or ""
-        out["privacy_youtube"] = youtube.get("privacy") or ""
+        # sent in capitals, answered in small letters
+        out["youtube_kind"] = str(youtube.get("type") or "").upper()
+        out["privacy_youtube"] = str(youtube.get("privacy") or "").upper()
     return out
 
 

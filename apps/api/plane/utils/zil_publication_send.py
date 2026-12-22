@@ -97,6 +97,9 @@ INSTAGRAM_TYPES = {"REEL": "REEL", "POST": "POST", "CAROUSEL": "POST", "STORY": 
 def build(sheet, network, moment, addresses, cover_url):
     """The whole post of one network. `addresses` are its files' in Metricool, in order."""
     kind = INSTAGRAM_TYPES[sheet["kind"]]
+    if network == "instagram" and needs_cover(sheet["kind"], sheet["files"]):
+        # Instagram publishes a video on its own only as a reel
+        kind = "REEL"
     body = {
         "publicationDate": {"dateTime": _local(moment), "timezone": zil_metricool.TIMEZONE},
         "text": "" if sheet["kind"] == "STORY" else text_for(sheet, network).strip(),
@@ -181,7 +184,7 @@ def schedule(issues, mapping, user, now=None):
         try:
             # a failed one is tried again as a new send, once what it left in Metricool is gone
             for failed in publication.targets.filter(state=Target.FAILED, network__in=sheet["networks"]):
-                cancel(failed, user)
+                cancel(failed, user, settle=False)
         except (SendError, MetricoolError) as exc:
             out[issue.id] = {"error": exc.code if isinstance(exc, SendError) else f"metricool_{exc.code}"}
             continue
@@ -229,13 +232,23 @@ def _upload(target, sheet, account):
     image = sheet["cover"].get("file") if needs_cover(sheet["kind"], sheet["files"]) else None
     if image and target.network != "tiktok":
         wanted.append(image)
+    issue = Issue.all_objects.filter(pk=target.publication.issue_id).first()
     learnt = {}
     for file in wanted:
         name = file.get("hash") or file["key"]
         if name in target.media:
             continue
+        now = media.look_again(issue, file, fresh=True)
+        if now.get("broken") or (file.get("hash") and now.get("hash") and now["hash"] != file["hash"]):
+            # the item's isn't the one that was reviewed any more; another network of the post may have it
+            there = _uploaded(target, name)
+            if there is None:
+                raise SendError("file_unreadable" if now.get("broken") else "changed_meanwhile", file.get("name") or "")
+            target.media = {**target.media, name: there}
+            target.save(update_fields=["media", "updated_at"])
+            continue
         with tempfile.TemporaryDirectory(prefix="zil-post-") as folder:
-            path, kind, extension, facts = media.prepare(file, folder, lambda: _alive(target))
+            path, kind, extension, facts = media.prepare(file, folder, lambda: _alive(target), target.network)
             real = {**file, **facts, "type": kind}
             if file is not image:
                 wrong = [row for row in check_file(real, sheet["kind"], target.network) if row["level"] == BLOCK]
@@ -252,6 +265,14 @@ def _upload(target, sheet, account):
     addresses = [target.media[file.get("hash") or file["key"]] for file in sheet["files"]]
     cover = target.media.get(image.get("hash") or image["key"]) if image else None
     return addresses, cover
+
+
+def _uploaded(target, name):
+    """The address of a file that another network of the post, already in, went up with."""
+    others = target.publication.targets.filter(
+        account_id=target.account_id, state__in=(Target.SCHEDULED, Target.PAUSED), media__has_key=name
+    )
+    return next((media[name] for media in others.values_list("media", flat=True)), None)
 
 
 def _find_by_file(target, addresses, text, kind):
@@ -415,8 +436,11 @@ def look_for(target, now=None):
     sheet = sheets.as_sheet(target.publication, issue)
     addresses = [target.media.get(file.get("hash") or file["key"]) for file in sheet["files"]]
     if None in addresses:
-        # it never got to have its files up: nothing was created
-        return _fail(target, "not_sent")
+        if target.created_there_at is None:
+            # it never got to have its files up: nothing was created
+            return _fail(target, "not_sent")
+        # it was asked for with other files than the ficha has: it is looked for by the ones that went up
+        addresses = list(target.media.values())
     image = sheet["cover"].get("file") or {}
     body = build(
         sheet, target.network, target.publish_at, addresses, target.media.get(image.get("hash") or image.get("key"))
@@ -426,6 +450,9 @@ def look_for(target, now=None):
     raw = raw or _find_by_file(target, addresses, expected["text"], expected.get("kind"))
     if raw is not None:
         return _settle_created(target, raw, expected)
+    if now - target.touched_at < BETWEEN_LOOKS:
+        # someone looked again right away: Metricool may only be slow, and it doesn't count as a look
+        return target
     Target.objects.filter(pk=target.pk).update(searches=target.searches + 1, touched_at=now, updated_at=now)
     target.refresh_from_db()
     if target.searches == LOOKS:
@@ -450,10 +477,28 @@ def rescue(account, now):
         account=account, state=Target.UNCONFIRMED, searches__lt=LOOKS, touched_at__lt=now - BETWEEN_LOOKS
     ).select_related("publication", "account"):
         look_for(target, now)
+    _late_ones(account, now)
     for publication in ZilPublication.objects.filter(targets__account=account, pending_at__lt=now - QUEUED).distinct():
         # an edit that died halfway: what each network has is what counts, and `different` shows it
         note(publication, "edit_failed", cause="not_sent")
         ZilPublication.objects.filter(pk=publication.pk).update(pending={}, pending_at=None, pending_by=None)
+
+
+def _late_ones(account, now):
+    """A send given up on that shows up in Metricool after all: it is told as one that is there again,
+    and as the second one when it was sent once more."""
+    given_up = Target.objects.filter(
+        account=account, state=Target.CANCELLED, post_uuid="", created_there_at__isnull=False, publish_at__gt=now
+    )
+    for target in given_up:
+        files = set(target.media.values())
+        posts = ZilMetricoolPost.objects.filter(
+            account=account, publish_at__range=(target.publish_at - AROUND, target.publish_at + AROUND)
+        ).exclude(post_uuid__in=Target.objects.exclude(post_uuid="").values("post_uuid"))
+        for post in posts:
+            if files & set(post.shape.get("media") or []) and [r["network"] for r in post.networks] == [target.network]:
+                Target.objects.filter(pk=target.pk).update(post_uuid=post.post_uuid, post_id=post.post_id)
+                break
 
 
 # ---------------------------------------------------------------------------
@@ -504,6 +549,8 @@ def push(target, sheet, moment, over=False):
     current = shape(raw)
     theirs = differences(as_read(target.sent), current)
     if not over and theirs:
+        # so the person sees what it says there before writing over it
+        _keep_copy(account, raw)
         raise SendError("edited_there", data={"changes": theirs})
     addresses, cover = _upload(target, sheet, account)
     body = build(sheet, target.network, moment, addresses, cover)
@@ -514,7 +561,14 @@ def push(target, sheet, moment, over=False):
     if not changed and cover and cover not in (target.sent.get("cover_source"), current["cover_url"]):
         changed = ["cover_url"]
     if changed == ["date"]:
-        zil_metricool.move_post(account.blog_id, raw["id"], moment)
+        try:
+            zil_metricool.move_post(account.blog_id, raw["id"], moment)
+        except MetricoolError as exc:
+            if exc.code == "not_found":
+                raise SendError("edited_there") from None
+            if exc.code != "unknown":
+                raise
+            # no answer: what it has now says whether it was done
     elif changed:
         own = {key: value for key, value in body.items() if key.endswith("Data")}
         merged = {**copy.deepcopy(raw), **body}
@@ -555,6 +609,7 @@ def _pack(sheet):
     """A ficha as plain values, to keep while Metricool answers."""
     return {
         **{name: sheet[name] for name in (*CONTENT, "by_hand")},
+        **({"cover_preview": sheet["cover_preview"]} if "cover_preview" in sheet else {}),
         "date": sheet["date"].isoformat(),
         "time": sheet["time"].strftime("%H:%M"),
     }
@@ -641,6 +696,7 @@ def _save_edit(publication, sheet, user):
     vouched = before in (publication.approved_print, (publication.outside or {}).get("print"))
     for name in CONTENT:
         setattr(publication, name, sheet[name])
+    publication.cover_preview = sheet.get("cover_preview", publication.cover_preview)
     publication.source = {
         **publication.source,
         "own": sorted({*(publication.source.get("own") or []), "text", "files", "networks", "kind"}),
@@ -748,10 +804,11 @@ def resume(target, user=None):
     return target
 
 
-def cancel(target, user=None):
-    """Take it out of Metricool and check it is out. Raises when that can't be said for certain."""
+def cancel(target, user=None, settle=True):
+    """Take it out of Metricool and check it is out. Raises when that can't be said for certain.
+    `settle=False` when it is about to go in again: the item's state waits for that."""
     if target.state == Target.BY_HAND or (not target.post_uuid and target.state in (Target.FAILED, Target.CANCELLED)):
-        return _cancelled(target, user)
+        return _cancelled(target, user, settle)
     if target.state == Target.SENDING:
         # not asked for yet: it is given up, and the send creates nothing
         given_up = Target.objects.filter(pk=target.pk, state=Target.SENDING, created_there_at__isnull=True).update(
@@ -760,15 +817,15 @@ def cancel(target, user=None):
         if not given_up:
             raise SendError("sending")
         target.refresh_from_db()
-        return _cancelled(target, user)
+        return _cancelled(target, user, settle)
     if target.state == Target.UNCONFIRMED:
         target = look_for(target)
         if target.state == Target.UNCONFIRMED:
             if target.searches < LOOKS:
                 raise SendError("still_looking")
-            return _cancelled(target, user)
+            return _cancelled(target, user, settle)
         if target.state == Target.FAILED and not target.post_uuid:
-            return _cancelled(target, user)
+            return _cancelled(target, user, settle)
     raw = _find_uuid(target)
     if raw is not None:
         if _status(raw, target.network) in ("PUBLISHED", "PUBLISHING"):
@@ -786,14 +843,15 @@ def cancel(target, user=None):
     ZilMetricoolPost.objects.filter(account=target.account, post_uuid=target.post_uuid).update(
         removed_at=timezone.now(), missing_since=None
     )
-    return _cancelled(target, user)
+    return _cancelled(target, user, settle)
 
 
-def _cancelled(target, user):
+def _cancelled(target, user, settle=True):
     Target.objects.filter(pk=target.pk).update(state=Target.CANCELLED, updated_at=timezone.now())
     target.refresh_from_db()
     note(target.publication, "cancelled", user, target.network)
-    settle_item(target.publication)
+    if settle:
+        settle_item(target.publication)
     return target
 
 
@@ -1045,7 +1103,8 @@ def move_item(issue, user, **fields):
     names = ["state" if name == "state_id" else name for name in changed]
     if user is not None:
         issue.updated_by = user
-    issue.save(update_fields=[*names, "updated_by", "updated_at"])
+    # in the worker nobody is signed in, and it would be left without a name
+    issue.save(update_fields=[*names, "updated_by", "updated_at"], disable_auto_set_user=True)
     if user is None:
         return
     after = {name: plain(value) for name, value in changed.items()}

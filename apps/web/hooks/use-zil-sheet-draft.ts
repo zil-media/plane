@@ -10,7 +10,7 @@ import { isEqual, omitBy } from "lodash-es";
 import { useTranslation } from "@plane/i18n";
 import { setToast } from "@plane/blocks/toast";
 // components
-import { errorCode, failuresText, isLive, whyText } from "@/components/zil-publications/helpers";
+import { errorCode, failuresText, isLive, problemText, whyText } from "@/components/zil-publications/helpers";
 // hooks
 import { refreshZilPublications, useZilSheet } from "@/hooks/use-zil-publications";
 // services
@@ -94,7 +94,9 @@ export function useZilSheetDraft(workspaceSlug: string, projectId: string, issue
       const code = errorCode(failure);
       const problems = (failure as { problems?: TZilProblem[] } | undefined)?.problems;
       if (code === "blocked" && problems) setRefused(problems);
-      else setToast({ type: "error", title: t("toast.error"), message: whyText(t, code) });
+      // next to what it is about it may be out of sight
+      const message = problems?.length ? problems.map((row) => problemText(t, row)).join(" ") : whyText(t, code);
+      setToast({ type: "error", title: t("toast.error"), message });
       if (code === "changed_meanwhile") latest.current.sheet = await mutate();
       throw failure;
     } finally {
@@ -162,6 +164,9 @@ export function useZilSheetDraft(workspaceSlug: string, projectId: string, issue
     ...uploaded,
   ];
   const find = (key: string | null | undefined) => known.find((file) => file.key === key);
+  // the cover was of another video: the API drops it too when it saves
+  const otherVideo = !!changes.files && !!data?.files.length && changes.files[0] !== data.files[0].key;
+  const cover = otherVideo ? { ms: null, file: null } : data?.cover;
 
   return {
     issueId,
@@ -187,12 +192,15 @@ export function useZilSheetDraft(workspaceSlug: string, projectId: string, issue
     /** the post with what is on screen and not saved yet */
     view: data && {
       ...data,
+      ...(otherVideo && { cover_preview: "" }),
       ...omitBy(changes, (_, key) => key === "files" || key === "cover" || key === "texts"),
       date: changes.date === undefined ? data.issue.date : changes.date,
       time: changes.time === undefined ? data.issue.time : changes.time,
       texts: (changes.texts ?? data.texts) as Record<string, string>,
       files: changes.files ? changes.files.map(find).filter((file) => file !== undefined) : data.files,
-      cover: changes.cover ? { ms: changes.cover.ms ?? null, file: find(changes.cover.file) ?? null } : data.cover,
+      cover: changes.cover
+        ? { ms: changes.cover.ms ?? null, file: find(changes.cover.file) ?? null }
+        : (cover ?? data.cover),
     },
   };
 }

@@ -51,6 +51,17 @@ function Thumbnail({ url }: { url: string }) {
   );
 }
 
+/** What Ops scheduled is a post per network in Metricool, and one publication for whoever reads it. */
+const together = (posts: TZilPublication[]) =>
+  Object.values(groupBy(posts, (post) => (post.issue_id ? `${post.issue_id} ${post.publish_at}` : post.id))).map(
+    ([first, ...others]) => ({
+      ...first,
+      thumbnail: first.thumbnail || (others.find((post) => post.thumbnail)?.thumbnail ?? ""),
+      paused: first.paused || others.some((post) => post.paused),
+      networks: [first, ...others].flatMap((post) => post.networks),
+    })
+  );
+
 type TRowActions = {
   /** opens the post scheduled from Ops */
   onOpen: (issueId: string) => void;
@@ -174,7 +185,7 @@ export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
 
   const [ahead, done] = useMemo(() => {
     const now = Date.now();
-    const posts = data?.posts ?? [];
+    const posts = together(data?.posts ?? []);
     const isAhead = (post: TZilPublication) => new Date(post.publish_at).getTime() > now;
     return [posts.filter(isAhead), orderBy(posts, (post) => post.publish_at, "desc").filter((post) => !isAhead(post))];
   }, [data?.posts]);

@@ -75,13 +75,24 @@ BLOCK, WARN, NOTE = "block", "warn", "note"
 
 # what a person takes out while pasting: labels, links to the material and gaps nobody filled
 LEFTOVERS = (
-    re.compile(r"^\s*(?:copy|copie|caption|texto|link|links|video|drive|hashtags?|guion|gui[oó]n)\s*:", re.I | re.M),
+    re.compile(
+        r"^\s*(?:copy|copie|caption|texto|link|links|video|drive|hashtags?|guion|gui[oó]n|portada)\s*:", re.I | re.M
+    ),
+    re.compile(r"^\s*(?:copy|copie|caption|portada)\s+[-–—]\s", re.I | re.M),
+    # one text per network, written one after the other: each goes in its own
+    re.compile(
+        r"^\s*(?:copy|copie|caption|texto)\s+(?:para\s+|de\s+)?"
+        r"(?:instagram|ig|facebook|fb|tik\s?tok|tt|linkedin|youtube|yt|historias?|stories)\b\s*(?::|[-–—]\s|$)",
+        re.I | re.M,
+    ),
     re.compile(r"https?://(?:drive|docs)\.google\.com/\S*", re.I),
     re.compile(r"@?\[[^\]\n]{1,80}\]"),
     re.compile(r"^\s*(?:hook|gancho|desarrollo|cuerpo|cierre|cta|escena\s*\d*|voz en off|v\.?o\.?)\s*:", re.I | re.M),
     re.compile(r"\b(?:XXX+|lorem ipsum)\b", re.I),
 )
-HASHTAG = re.compile(r"(?<![\w&])#\w+")
+# one, or several without a space between them
+HASHTAG = re.compile(r"(?<![\w&])(?:#\w+)+")
+INVISIBLE = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
 MENTION = re.compile(r"(?<![\w.])@[\w.]+")
 # words a sentence doesn't end in
 LOOSE_ENDS = {
@@ -170,19 +181,28 @@ def _problem(code, level, field, network="", **data):
     return {"code": code, "level": level, "field": field, "network": network, "data": data}
 
 
-def _check_text(network, kind, text):
+def _check_text(network, kind, text, comment):
     out = []
     if len(text) > TEXT_LIMIT[network]:
         out.append(_problem("text_long", BLOCK, "text", network, count=len(text), max=TEXT_LIMIT[network]))
     if network == "instagram" and kind != "STORY":
-        tags, mentions = len(HASHTAG.findall(text)), len(MENTION.findall(text))
-        if tags > INSTAGRAM_HASHTAGS:
-            out.append(_problem("hashtags_max", BLOCK, "text", network, count=tags, max=INSTAGRAM_HASHTAGS))
+        tags, mentions = _hashtags(text), len(MENTION.findall(text))
+        # Instagram counts the first comment's with the text's
+        if tags + _hashtags(comment) > INSTAGRAM_HASHTAGS:
+            out.append(
+                _problem(
+                    "hashtags_max", BLOCK, "text", network, count=tags + _hashtags(comment), max=INSTAGRAM_HASHTAGS
+                )
+            )
         elif tags > MANY_HASHTAGS:
             out.append(_problem("hashtags_many", WARN, "text", network, count=tags, max=MANY_HASHTAGS))
         if mentions > INSTAGRAM_MENTIONS:
             out.append(_problem("mentions_max", BLOCK, "text", network, count=mentions, max=INSTAGRAM_MENTIONS))
     return out
+
+
+def _hashtags(text):
+    return sum(match.count("#") for match in HASHTAG.findall(text or ""))
 
 
 def check_file(file, kind, network):
@@ -243,6 +263,8 @@ def _check_files(sheet):
         wide = (file.get("width") or 0) > (file.get("height") or 0) > 0
         if kind in ("REEL", "STORY") and wide:
             out.append(_problem("horizontal", WARN, "files", name=file.get("name") or ""))
+        if is_video(file) and file.get("hdr"):
+            out.append(_problem("file_hdr", BLOCK, "files", name=file.get("name") or ""))
         if is_video(file) and file.get("seconds") is None:
             out.append(_problem("video_unknown", WARN, "files", name=file.get("name") or ""))
     return out
@@ -309,11 +331,11 @@ def check(sheet, publish_at, now):
         return out
     texts = {text_for(sheet, network) for network in networks} or {sheet["text"]}
     if kind != "STORY":
-        if any(not text.strip() for text in texts):
+        if any(not INVISIBLE.sub("", text).strip() for text in texts):
             out.append(_problem("no_text", BLOCK, "text"))
         for network in networks:
             if network in TEXT_LIMIT:
-                out += _check_text(network, kind, text_for(sheet, network))
+                out += _check_text(network, kind, text_for(sheet, network), sheet["first_comment"])
         endings = {_unfinished(text) for text in texts}
         out += [_problem(f"text_{ending}", WARN, "text") for ending in ("open", "cut") if ending in endings]
     pieces = [piece for text in sorted(texts) for piece in leftovers(text)]
@@ -331,8 +353,16 @@ def check(sheet, publish_at, now):
             out.append(_problem("collaborators_network", BLOCK, "collaborators"))
         if len(sheet["collaborators"]) > INSTAGRAM_COLLABORATORS:
             out.append(_problem("collaborators_max", BLOCK, "collaborators", max=INSTAGRAM_COLLABORATORS))
-    if "youtube" in networks and not sheet["video_title"].strip():
-        out.append(_problem("no_title", BLOCK, "video_title", "youtube"))
+    if "youtube" in networks:
+        title = sheet["video_title"]
+        if not INVISIBLE.sub("", title).strip():
+            out.append(_problem("no_title", BLOCK, "video_title", "youtube"))
+        if leftovers(title):
+            out.append(_problem("leftovers", BLOCK, "video_title", "youtube", pieces=leftovers(title)[:6]))
+        # developers.google.com/youtube/v3/docs/videos: neither the title nor the description take them
+        for field, text in (("video_title", title), ("text", text_for(sheet, "youtube"))):
+            if re.search(r"[<>]", text):
+                out.append(_problem("angle_brackets", BLOCK, field, "youtube"))
     if kind in KINDS:
         out += _check_files(sheet) + _check_cover(sheet)
     return out

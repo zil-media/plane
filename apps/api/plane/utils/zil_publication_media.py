@@ -21,6 +21,9 @@ from urllib.parse import urlparse
 # Third party imports
 import requests
 
+# Django imports
+from django.db import transaction
+
 # Module imports
 from plane.db.models import FileAsset, IssueLink
 from plane.settings.storage import S3Storage
@@ -36,7 +39,7 @@ HDR = ("smpte2084", "arib-std-b67")
 
 
 class MediaError(Exception):
-    """`code`: "file_unreadable", "file_hdr" or "file_convert"."""
+    """`code`: "file_unreadable", "file_type", "file_hdr" or "file_convert"."""
 
     def __init__(self, code, name=""):
         super().__init__(code)
@@ -44,9 +47,25 @@ class MediaError(Exception):
         self.name = name
 
 
+# what a picture is inside, whatever its name says
+PICTURES = {"mjpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif", "bmp": "image/bmp"}
+# what Instagram takes of a video: developers.facebook.com/docs/instagram-platform (IG User Media, reels)
+INSTAGRAM_WIDTH, INSTAGRAM_RATE, INSTAGRAM_SOUND = 1920, 60, 48_000
+
+
+def _number(value):
+    """A rate of ffprobe ("30000/1001") as a number, or 0."""
+    top, _, bottom = str(value or "").partition("/")
+    try:
+        return float(top) / float(bottom or 1)
+    except (ValueError, ZeroDivisionError):
+        return 0
+
+
 def probe(source):
-    """{width, height, seconds, codec, pixels, audio, hdr} of a video or picture, by path or address,
-    or None when ffprobe can't tell."""
+    """{type, width, height, seconds, codec, pixels, audio, hdr, rate, sound, channels} of a video or
+    picture, by path or address. {"unreadable": True} when what is there is neither, and None when
+    ffprobe couldn't tell."""
     try:
         done = subprocess.run(
             ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", source],
@@ -55,17 +74,27 @@ def probe(source):
             check=True,
         )
         info = json.loads(done.stdout)
+    except subprocess.CalledProcessError as exc:
+        # never the command: the address in it opens the file
+        logger.warning("ffprobe could not read a file")
+        return {"unreadable": True} if b"Invalid data found" in (exc.stderr or b"") else None
     except (subprocess.SubprocessError, OSError, ValueError):
         # never the command: the address in it opens the file
         logger.warning("ffprobe could not read a file")
         return None
     streams = info.get("streams") or []
     video = next((row for row in streams if row.get("codec_type") == "video"), None)
-    if video is None:
-        return None
+    form = str((info.get("format") or {}).get("format_name") or "")
+    brand = str(((info.get("format") or {}).get("tags") or {}).get("major_brand") or "").strip()
+    if video is None or video.get("codec_name") == "ansi" or not (video.get("width") and video.get("height")):
+        # only sound, or something else named as a picture
+        return {"unreadable": True}
+    still = form == "image2" or form.endswith("_pipe") or form == "gif" or brand in ("heic", "heix", "mif1", "avif")
     audio = next((row for row in streams if row.get("codec_type") == "audio"), None)
     width, height = video.get("width"), video.get("height")
     turned = next((row.get("rotation") for row in video.get("side_data_list") or [] if "rotation" in row), 0)
+    if still and video.get("codec_name") == "mjpeg":
+        turned = _exif_turn(source)
     if int(float(turned or 0)) % 180:
         width, height = height, width
     seconds = (info.get("format") or {}).get("duration") or video.get("duration")
@@ -77,7 +106,27 @@ def probe(source):
         "pixels": video.get("pix_fmt") or "",
         "audio": (audio or {}).get("codec_name") or "",
         "hdr": video.get("color_transfer") in HDR,
+        "type": PICTURES.get(video.get("codec_name"), "image/other") if still else "video/",
+        "rate": _number(video.get("avg_frame_rate")),
+        "sound": int(_number((audio or {}).get("sample_rate"))),
+        "channels": int((audio or {}).get("channels") or 0),
     }
+
+
+def _exif_turn(source):
+    """How much a phone's photo is turned when it is shown: it is in the picture, not in its header."""
+    try:
+        done = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "frame_side_data=rotation", "-of", "json", source],
+            capture_output=True,
+            timeout=PROBE_SECONDS,
+            check=True,
+        )
+        frames = json.loads(done.stdout).get("frames") or []
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return 0
+    rows = [row for frame in frames for row in frame.get("side_data_list") or []]
+    return next((row["rotation"] for row in rows if "rotation" in row), 0)
 
 
 # ---------------------------------------------------------------------------
@@ -89,12 +138,21 @@ def _asset_file(asset, storage):
     attributes, stored = asset.attributes or {}, asset.storage_metadata or {}
     kind = str(attributes.get("type") or "").lower()
     known = stored.get("zil_probe")
+    if known is not None and "unreadable" not in known and "type" not in known:
+        # read before the content was looked at
+        known = None
     if known is None and kind.startswith(MEDIA_TYPES):
         known = probe(storage.generate_presigned_url(object_name=asset.asset.name, expiration=600))
         if known is not None:
-            stored = {**stored, "zil_probe": known}
-            FileAsset.objects.filter(pk=asset.pk).update(storage_metadata=stored)
+            with transaction.atomic():
+                # what storage says of a file just uploaded may be arriving right now
+                row = FileAsset.objects.select_for_update().filter(pk=asset.pk)
+                stored = {**(row.values_list("storage_metadata", flat=True).first() or {}), "zil_probe": known}
+                row.update(storage_metadata=stored)
     known = known or {}
+    if known.get("type") and not kind.startswith(known["type"].partition("/")[0]):
+        # named as something else: what it is counts
+        kind = "video/mp4" if known["type"] == "video/" else known["type"]
     video = kind.startswith("video/")
     return {
         "key": f"asset:{asset.id}",
@@ -107,6 +165,7 @@ def _asset_file(asset, storage):
         "seconds": known.get("seconds") if video else None,
         "codec": known.get("codec") or "",
         "hdr": bool(known.get("hdr")),
+        **({"broken": True} if known.get("unreadable") else {}),
     }
 
 
@@ -278,14 +337,17 @@ def _convert(arguments, path, name, alive):
     return path
 
 
-def prepare(file, folder, alive=lambda: None):
+def prepare(file, folder, alive=lambda: None, network=""):
     """(path, type, extension, facts) of the copy to upload. A picture that isn't a JPG becomes one; a
-    video the networks don't take (HEVC, 4:2:2…) becomes H.264 at the same size. An HDR video would
-    change its colours, so a person exports it again."""
+    video the networks don't take (HEVC, 4:2:2…) becomes H.264 at the same size, or at the largest one
+    Instagram takes. An HDR video would change its colours, so a person exports it again."""
     path, name = download(file, folder, alive), file.get("name") or ""
     facts = probe(path)
-    if facts is None:
+    if facts is None or facts.get("unreadable"):
         raise MediaError("file_unreadable", name)
+    if not file["type"].startswith(facts["type"].partition("/")[0]):
+        # a photo called .mp4 would go out as a video of an instant
+        raise MediaError("file_type", name)
     base = os.path.splitext(path)[0]
     if not file["type"].startswith("video/"):
         if facts["codec"] != "mjpeg":
@@ -298,9 +360,19 @@ def prepare(file, folder, alive=lambda: None):
         raise MediaError("file_hdr", name)
     container = os.path.splitext(path)[1].lower()
     fits = facts["codec"] == "h264" and facts["pixels"] in ("yuv420p", "yuvj420p") and facts["audio"] in ("aac", "")
+    limits, sound = ["scale=trunc(iw/2)*2:trunc(ih/2)*2"], ["-c:a", "aac", "-b:a", "192k"]
+    if network == "instagram":
+        wide, fast = facts["width"] > INSTAGRAM_WIDTH, facts["rate"] > INSTAGRAM_RATE + 0.5
+        loud = facts["sound"] > INSTAGRAM_SOUND or facts["channels"] > 2
+        fits = fits and not (wide or fast or loud)
+        if wide:
+            limits = [f"scale={INSTAGRAM_WIDTH}:-2"]
+        if fast:
+            limits.append(f"fps={INSTAGRAM_RATE}")
+        if loud:
+            sound += ["-ar", str(INSTAGRAM_SOUND), "-ac", "2"]
     if not fits:
-        video = ["-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p"]
-        sound = ["-c:a", "aac", "-b:a", "192k"]
+        video = ["-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-vf", ",".join(limits)]
         path = _convert(["-i", path, *video, *sound, "-movflags", "+faststart"], f"{base}.out.mp4", name, alive)
         container = ".mp4"
     kind = "video/quicktime" if container == ".mov" else "video/mp4"

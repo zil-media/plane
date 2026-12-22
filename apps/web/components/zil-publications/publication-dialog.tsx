@@ -11,6 +11,7 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { Dialog, DialogContent } from "@makeplane/propel/components/dialog";
 import { CloseOutline } from "@makeplane/propel/icons";
+import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
 import { setToast } from "@plane/blocks/toast";
 // hooks
@@ -65,11 +66,14 @@ type Props = { workspaceSlug: string; projectId: string; issueId: string; itemUr
 export function PublicationDialog({ workspaceSlug, projectId, issueId, itemUrl, onClose: onClosed }: Props) {
   const { t } = useTranslation();
   const refreshItems = useZilItemsRefresh(workspaceSlug, projectId);
-  const onClose = () => {
+  const draft = useZilSheetDraft(workspaceSlug, projectId, issueId);
+  const [leaving, setLeaving] = useState(false);
+  const leave = () => {
     refreshItems(issueId);
     onClosed();
   };
-  const draft = useZilSheetDraft(workspaceSlug, projectId, issueId);
+  // what isn't scheduled saves by itself; what is would be lost without a word
+  const onClose = () => (draft.live && draft.dirty ? setLeaving(true) : leave());
   const [looked, setLooked] = useState(false);
   const [sending, setSending] = useState(false);
   const { sheet, view, live, dirty } = draft;
@@ -195,6 +199,16 @@ export function PublicationDialog({ workspaceSlug, projectId, issueId, itemUrl, 
             )}
           </div>
         </div>
+        <ConfirmDialog
+          isOpen={leaving}
+          isSubmitting={false}
+          handleClose={() => setLeaving(false)}
+          handleSubmit={leave}
+          title={t("zil_brand.publish.leave_title")}
+          content={t("zil_brand.publish.leave_content")}
+          primaryButtonText={{ default: t("zil_brand.publish.discard"), loading: t("zil_brand.publish.discard") }}
+          secondaryButtonText={t("zil_brand.publish.back")}
+        />
       </DialogContent>
     </Dialog>
   );

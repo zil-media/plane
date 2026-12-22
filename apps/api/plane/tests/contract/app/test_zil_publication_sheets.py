@@ -24,6 +24,7 @@ from plane.db.models import (
     ZilPublicationAlert as Alert,
     ZilPublicationTarget as Target,
 )
+from plane.utils.zil_cm_board import brand_board
 from plane.utils import zil_metricool, zil_publication_media, zil_publication_send as send
 from plane.utils import zil_publication_sheet as sheets
 from plane.utils.zil_metricool import MetricoolError
@@ -83,6 +84,10 @@ def writes(metricool, monkeypatch):
         state["id"] += 1
         post = {**body, "uuid": uuid, "id": state["id"], **fake.mangle}
         post["providers"] = [{"status": "PENDING", "detailedStatus": "", **row} for row in body["providers"]]
+        if "youtubeData" in post:
+            # the real one answers these in small letters
+            youtube = post["youtubeData"]
+            post["youtubeData"] = {**youtube, **{name: youtube[name].lower() for name in ("type", "privacy")}}
         fake.posts[blog][uuid] = post
         return dict(post)
 
@@ -146,7 +151,7 @@ def files(monkeypatch):
         found = {row["key"]: row for row in have.get(issue.id, [])}.get(file["key"])
         return found or {**file, "broken": True}
 
-    def prepare(file, folder, alive=lambda: None):
+    def prepare(file, folder, alive=lambda: None, network=""):
         extension = "mp4" if file["type"].startswith("video/") else "jpg"
         facts = {name: file.get(name) for name in ("width", "height", "seconds", "codec", "hdr", "size")}
         return file["hash"], file["type"], extension, facts
@@ -255,6 +260,14 @@ def scheduled(reel, brand, cm, tasks):
     return Target.objects.get()
 
 
+@pytest.fixture
+def client_put(scheduled, reel, brand, cm, session_client):
+    """Saves something of the scheduled post the way the page does."""
+    session_client.force_authenticate(user=cm)
+    url = f"/api/workspaces/{brand.workspace.slug}/projects/{brand.project_id}/zil-publications/posts/{reel.id}/"
+    return lambda data: session_client.put(url, data, format="json").json()
+
+
 def only(writes):
     (post,) = writes.posts["1"].values()
     return post
@@ -277,6 +290,16 @@ class TestCopy:
             ("<p>Texto con <strong>negrita</strong><br>y otra línea</p>", "Texto con negrita\ny otra línea", True),
             ("<p>Copiá el código KFC10</p>", "Copiá el código KFC10", True),
             ("<p>El video: lo mejor del año</p>", "El video: lo mejor del año", True),
+            ("<p>Copy - Hola</p><p>Portada - la foto 2</p>", "Hola", True),
+            ("<p>Tres:</p><ul><li><p>uno</p></li><li><p>dos</p></li></ul>", "Tres:\n• uno\n• dos", True),
+            ("<ol><li>uno<ul><li>a</li></ul></li><li>dos</li></ol>", "1. uno\n• a\n2. dos", True),
+            ("<p>Uno</p><div>Dos</div><p></p><p>Tres</p>", "Uno\nDos\n\nTres", True),
+            (
+                '<p>Mirá <a href="https://kfc.com/promo">la promo</a> en <a href="https://kfc.com">kfc.com</a></p>',
+                "Mirá la promo (https://kfc.com/promo) en kfc.com",
+                True,
+            ),
+            ('<p>Gracias <mention-component entity_identifier="x"></mention-component>!</p>', "Gracias @[?]!", True),
         ],
     )
     def test_the_text_is_taken_without_labels_or_links(self, html, copy, sure):
@@ -335,6 +358,17 @@ class TestRules:
     )
     def test_what_stops_a_post(self, changes, code):
         assert code in self.stops(**changes)
+
+    @pytest.mark.parametrize(
+        "text",
+        ["Copy Instagram: Hola\nCopy Facebook: Chau", "COPY IG:\nHola", "Copy - Hola", "Portada - la foto", "@[Ana]"],
+    )
+    def test_what_isnt_copy_is_seen(self, text):
+        assert self.stops(text=text) == {"leftovers"}
+
+    @pytest.mark.parametrize("text", ["Copia el código", "Texto y más texto: así", "Portada nueva - mirala", "10 - 2"])
+    def test_what_only_looks_like_it_passes(self, text):
+        assert self.stops(text=text) == set()
 
     def test_a_complete_post_passes(self):
         assert self.stops() == set()
@@ -414,6 +448,37 @@ class TestSchedule:
         tasks.run()
         assert len(writes.posts["1"]) == 2
 
+    def test_youtube_goes_in(self, brand, account, files, cm, tasks, writes):
+        writes.profiles["1"]["handles"]["youtube"] = account.handles["youtube"] = "UC1"
+        account.save()
+        issue = make(brand.project, files, "Reel", "YouTube")
+        sheets.sheet_of(issue, brand)
+        ZilPublication.objects.update(video_title="Tres formas de usarlo")
+        approve(issue, brand)
+        send.schedule([issue], brand, cm)
+        tasks.run()
+        target = Target.objects.get()
+        assert (target.state, target.detail) == (Target.SCHEDULED, "")
+
+    def test_a_retry_that_fails_again_leaves_the_item_where_it_was(self, brand, files, cm, tasks, writes):
+        issue = make(brand.project, files, "Reel", "Instagram", "TikTok")
+        approve(issue, brand)
+        send.schedule([issue], brand, cm)
+        tasks[1:], later = [], tasks[1:]
+        tasks.run()
+        writes.refuse["create"] = "rejected"
+        tasks += later
+        tasks.run()
+        send.schedule([issue], brand, cm)
+        issue.refresh_from_db()
+        assert issue.state.name == "Aprobado"
+        tasks.run()
+        issue.refresh_from_db()
+        assert issue.state.name == "Aprobado"
+
+    def test_the_item_says_who_scheduled_it(self, scheduled, reel, cm):
+        assert (reel.state.name, reel.updated_by_id) == ("Programado", cm.id)
+
     def test_what_needs_attention_is_up_to_date_without_waiting_for_the_watch(
         self, reel, brand, cm, tasks, writes, django_capture_on_commit_callbacks
     ):
@@ -466,6 +531,63 @@ class TestSchedule:
         tasks.run()
         assert only(writes)["text"] == COPY
         assert Target.objects.exclude(state=Target.CANCELLED).get().state == Target.SCHEDULED
+
+    def test_looking_again_right_away_isnt_another_look(self, reel, brand, cm, tasks, writes):
+        writes.lose.add("create")
+        send.schedule([reel], brand, cm)
+        tasks.run()
+        late = dict(writes.posts["1"])
+        writes.posts["1"].clear()
+        for _ in range(3):
+            assert send.look_for(Target.objects.get()).searches == 0
+        assert send.look_for(Target.objects.get(), timezone.now() + timedelta(minutes=5)).searches == 1
+        assert late
+
+    def test_one_given_up_on_that_appears_late_is_told(self, reel, brand, cm, tasks, writes, mails):
+        writes.lose.add("create")
+        send.schedule([reel], brand, cm)
+        tasks.run()
+        late = dict(writes.posts["1"])
+        writes.posts["1"].clear()
+        Target.objects.update(searches=2)
+        send.cancel(Target.objects.get(), cm)
+        writes.lose.clear()
+        send.schedule([reel], brand, cm)
+        tasks.run()
+        writes.posts["1"].update(late)
+        for hours in (1, 2):
+            watch(timezone.now() + timedelta(hours=hours))
+        alert = Alert.objects.get(resolved_at__isnull=True)
+        assert (alert.kind, alert.detail) == ("restored", "twice")
+
+    def test_one_asked_for_never_passes_for_not_sent(self, reel, brand, cm, tasks, writes, files):
+        writes.lose.add("create")
+        send.schedule([reel], brand, cm)
+        tasks.run()
+        files[reel.id] = [{**VIDEO, "hash": "hash-de-otro"}]
+        sheets.sheet_of(reel, brand, fresh=True)
+        assert send.look_for(Target.objects.get()).state == Target.SCHEDULED
+        assert len(writes.posts["1"]) == 1
+
+    def test_a_file_replaced_after_the_review_doesnt_go_in(self, reel, brand, cm, tasks, writes, files):
+        send.schedule([reel], brand, cm)
+        files[reel.id] = [{**VIDEO, "hash": "hash-de-otro"}]
+        tasks.run()
+        target = Target.objects.get()
+        assert (target.state, target.cause) == (Target.FAILED, "changed_meanwhile")
+        assert writes.posts["1"] == {}
+        assert send.schedule([reel], brand, cm) == {reel.id: {"error": "not_reviewed"}}
+
+    def test_a_video_alone_is_a_reel_for_instagram(self, brand, files, cm, tasks, writes):
+        issue = make(brand.project, files, "Post", "Instagram")
+        publication = approve(issue, brand)
+        publication.cover = {"ms": 1500}
+        publication.reviewed_print = sheets.full_print(sheets.as_sheet(publication, issue))
+        publication.save()
+        send.schedule([issue], brand, cm)
+        tasks.run()
+        assert only(writes)["instagramData"]["type"] == "REEL"
+        assert Target.objects.get().state == Target.SCHEDULED
 
     def test_a_worker_that_died_before_creating_says_it_failed(self, reel, brand, cm, tasks, writes, mails):
         send.schedule([reel], brand, cm)
@@ -570,6 +692,25 @@ class TestAfter:
         reel.refresh_from_db()
         assert reel.target_date == day(12)
 
+    def test_moving_keeps_the_file_that_was_reviewed(self, client_put, writes, files, reel, tasks):
+        files[reel.id] = [{**VIDEO, "hash": "hash-de-otro"}]
+        media = only(writes)["media"]
+        answer = client_put({"time": "15:00"})
+        tasks.run()
+        assert answer["result"]["results"] == {"instagram": {"ok": True}}
+        assert only(writes)["media"] == media
+        assert writes.uploads == ["hash-reel"]
+        # even when a network is added
+        client_put({"networks": ["instagram", "tiktok"]})
+        tasks.run()
+        assert {tuple(post["media"]) for post in writes.posts["1"].values()} == {tuple(media)}
+
+    def test_a_move_whose_answer_was_lost_is_checked(self, client_put, writes, reel):
+        writes.lose.add("move")
+        assert client_put({"time": "15:00"})["result"]["results"] == {"instagram": {"ok": True}}
+        reel.refresh_from_db()
+        assert reel.target_time == time(15, 0)
+
     def test_an_edit_keeps_what_ops_doesnt_know_about(self, scheduled, writes, reel, cm):
         only(writes)["smartLinkData"] = {"ids": [1]}
         sheet = {**sheets.as_sheet(scheduled.publication, reel), "text": "Un texto nuevo y completo."}
@@ -597,6 +738,8 @@ class TestAfter:
         assert send.edit(scheduled.publication, sheet, cm)["results"]["instagram"]["error"] == "edited_there"
         reel.refresh_from_db()
         assert reel.target_date == day(10)
+        # what it says there is on hand before anyone writes over it
+        assert ZilMetricoolPost.objects.get().text == "Lo cambié en Metricool."
         assert send.edit(scheduled.publication, sheet, cm, over=True)["results"] == {"instagram": {"ok": True}}
         assert only(writes)["text"] == COPY
 
@@ -814,6 +957,51 @@ class TestEndpoints:
         assert client.put(sheet, {"seen": seen, "text": "Un texto nuevo y completo."}, format="json").status_code == 200
         answer = client.put(sheet, {"seen": seen, "text": "El mío, que llega después."}, format="json")
         assert (answer.status_code, answer.json()["code"]) == (409, "changed_meanwhile")
+
+    @pytest.mark.parametrize("place", ["cover", "files", "added"])
+    def test_a_file_just_uploaded_goes_where_it_was_put(self, client, url, brand, files, place):
+        issue = make(brand.project, files, "Post" if place == "added" else "Reel", "Instagram")
+        sheet = f"{url}/zil-publications/posts/{issue.id}/"
+        seen = client.get(sheet).json()["print"]
+        new = picture("nueva") if place != "files" else {**VIDEO, "key": "drive:otro", "hash": "hash-otro"}
+        # the upload leaves it in the item before the ficha says what it is for
+        files[issue.id] = [VIDEO, new]
+        change = {
+            "cover": {"cover": {"file": new["key"]}},
+            "files": {"files": [new["key"]]},
+            "added": {"files": [VIDEO["key"], new["key"]]},
+        }[place]
+        answer = client.put(sheet, {"seen": seen, **change}, format="json")
+        assert answer.status_code == 200, answer.json()
+        found = answer.json()
+        wanted = {"cover": [VIDEO["key"]], "files": [new["key"]], "added": [VIDEO["key"], new["key"]]}[place]
+        assert [file["key"] for file in found["files"]] == wanted
+        if place == "cover":
+            assert found["cover"]["file"]["key"] == new["key"]
+        assert "item_files" not in {row["code"] for row in found["problems"]}
+
+    def test_a_cover_no_network_took_isnt_shown(self, client, url, scheduled, reel, writes):
+        only(writes)["text"] = "Lo cambié en Metricool."
+        sheet = f"{url}/zil-publications/posts/{reel.id}/"
+        change = {"cover": {"ms": 7000}, "cover_preview": "data:image/jpeg;base64,AAAA"}
+        found = client.put(sheet, change, format="json").json()
+        assert found["result"]["results"]["instagram"]["error"] == "edited_there"
+        assert (found["cover"]["ms"], found["cover_preview"]) == (1500, "")
+        assert found["deviations"][0]["there"]["text"] == "Lo cambié en Metricool."
+        found = client.put(sheet, {**change, "over": True}, format="json").json()
+        assert (found["cover"]["ms"], found["cover_preview"]) == (7000, change["cover_preview"])
+
+    def test_the_month_counts_publications_and_not_their_networks(self, client, brand, files, cm, tasks, writes, reel):
+        issue = make(brand.project, files, "Reel", "Instagram", "TikTok", days=10)
+        approve(issue, brand)
+        send.schedule([issue], brand, cm)
+        tasks.run()
+        watch()
+        month = day().replace(day=1)
+        row = brand_board(brand, month, (month + timedelta(days=32)).replace(day=1))
+        assert row["metricool"] == {"scheduled": 1, "published": 0, "failed": 0}
+        # the other one approved for the same day is still to be scheduled
+        assert row["unscheduled"] == 1
 
     def test_changing_the_video_drops_the_frame_of_the_other(self, client, url, reel, files):
         other = {**VIDEO, "key": "drive:otro", "hash": "hash-otro"}

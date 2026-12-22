@@ -33,7 +33,10 @@ export const formatBrandDate = (iso: string, token: string) => formatLocalizedDa
 
 const KINDS = new Set(["POST", "REEL", "STORY", "TRIAL_REEL"]);
 
-export const kindKey = (kind: string) => `zil_brand.publications.kind_${KINDS.has(kind) ? kind.toLowerCase() : "post"}`;
+export const kindKey = (kind: string) =>
+  kind === "CAROUSEL"
+    ? "zil_brand.publish.kind_carousel"
+    : `zil_brand.publications.kind_${KINDS.has(kind) ? kind.toLowerCase() : "post"}`;
 
 /** The first line of the text that says something. */
 export const firstLine = (post: Pick<TZilPublication, "text">) =>
@@ -57,6 +60,10 @@ export const isDoubtful = (sheet: Pick<TZilSheet, "targets">) =>
 export const isLive = (sheet: Pick<TZilSheet, "targets">) =>
   sheet.targets.some((target) => target.state !== "failed" && target.state !== "published");
 
+/** The networks a new send would load: the ones it isn't in, or that failed. */
+export const due = (sheet: Pick<TZilSheet, "networks" | "targets">) =>
+  sheet.networks.filter((name) => !sheet.targets.some((row) => row.network === name && row.state !== "failed"));
+
 /** The post's day and hour as the item has them, in the brands' time. */
 export const sheetMoment = (issue: TZilSheet["issue"], token: string) =>
   issue.date ? formatBrandDate(`${issue.date}T${issue.time ?? "00:00"}:00`, token) : "";
@@ -64,6 +71,7 @@ export const sheetMoment = (issue: TZilSheet["issue"], token: string) =>
 /** What stops a post, or is worth a look, in words. */
 export function problemText(t: TTranslate, problem: TZilProblem) {
   const { data } = problem;
+  if (problem.code === "file_hdr") return t("zil_brand.publish.why_file_hdr");
   return t(`zil_brand.publish.problem_${problem.code}`, {
     ...data,
     network: networkName(problem.network),
@@ -124,8 +132,14 @@ export function whyText(t: TTranslate, code: string | undefined) {
 }
 
 /** Why a network didn't go, with its own words when it was the network or Metricool who said no. */
-export const causeText = (t: TTranslate, { cause, detail }: { cause: string; detail: string }) =>
-  [whyText(t, cause), (cause === "network" || cause === "metricool_rejected") && detail].filter(Boolean).join(" ");
+export const causeText = (
+  t: TTranslate,
+  { cause, detail, network }: { cause: string; detail: string; network?: string }
+) =>
+  // the worker opened the file and it isn't what it seemed: the same words as the check, with its name
+  cause === "file_unreadable" || cause === "file_type"
+    ? t(`zil_brand.publish.problem_${cause}`, { name: detail, network: networkName(network ?? "") })
+    : [whyText(t, cause), (cause === "network" || cause === "metricool_rejected") && detail].filter(Boolean).join(" ");
 
 /** What went wrong in the networks of an action, or "" when all went well. */
 export const failuresText = (t: TTranslate, results: Record<string, TZilActionResult>) =>

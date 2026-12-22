@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 # Third party imports
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString
 
 # Django imports
 from django.core.cache import cache
@@ -31,6 +31,7 @@ from plane.db.models import (
     Issue,
     IssueLabel,
     Label,
+    User,
     ZilBrandProject,
     ZilClientPortal,
     ZilMetricoolAccount,
@@ -58,9 +59,11 @@ NETWORK_LABEL_NAMES = {
 REPEAT = timedelta(days=180)
 SHORT_TEXT = 20
 
-COPY_LABEL = re.compile(r"^\s*(?:copy|copie|caption|texto)(?:\s+(?:final|del post|para redes))?\s*:?\s*", re.I)
+COPY_LABEL = re.compile(
+    r"^\s*(?:copy|copie|caption|texto)(?:\s+(?:final|del post|para redes))?(?:\s*:|\s+[-–—](?=\s))?\s*", re.I
+)
 SCRIPT_LABEL = re.compile(r"^\s*(?:hook|gancho|desarrollo|cuerpo|cierre|cta|guion|gui[oó]n)\s*:?\s*", re.I)
-OTHER_LABEL = re.compile(r"^\s*(?:links?|video|drive|material|referencias?|portada)\s*:.*$", re.I)
+OTHER_LABEL = re.compile(r"^\s*(?:links?|video|drive|material|referencias?|portada)(?:\s*:|\s+[-–—]\s).*$", re.I)
 DRIVE_LINK = re.compile(r"https?://(?:drive|docs)\.google\.com/\S*", re.I)
 
 
@@ -69,22 +72,83 @@ DRIVE_LINK = re.compile(r"https?://(?:drive|docs)\.google\.com/\S*", re.I)
 # ---------------------------------------------------------------------------
 
 
+BLOCK_TAGS = {
+    *("p div li ul ol h1 h2 h3 h4 h5 h6 blockquote pre table tr td th section article body html".split()),
+}
+
+
+def _names(soup):
+    """{user id: name} of the people mentioned, as the description shows them."""
+    ids = [tag.get("entity_identifier") for tag in soup.find_all("mention-component")]
+    known = [value for value in ids if value and re.fullmatch(r"[0-9a-fA-F-]{36}", value)]
+    if not known:
+        return {}
+    return {str(pk): name for pk, name in User.objects.filter(pk__in=known).values_list("pk", "display_name")}
+
+
 def _lines(html):
-    """A description as plain text, a line per paragraph, with its line breaks and lists."""
+    """A description as the text a person reads in it, a line per paragraph, with its line breaks, the
+    marks of its lists and where its links go. Nothing it shows is left out without a trace."""
     soup = BeautifulSoup(html or "", "lxml")
-    for br in soup.find_all("br"):
-        br.replace_with("\n")
-    # a linked word that points to the material is a label, not copy
-    for link in soup.find_all("a", href=True):
-        if DRIVE_LINK.match(link["href"]):
-            link.decompose()
-    blocks = [
-        block
-        for block in soup.find_all(["p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre"])
-        if not block.find(["p", "li"])
-    ]
-    texts = [block.get_text() for block in blocks] if blocks else [soup.get_text()]
-    return "\n".join(texts).replace("\xa0", " ").split("\n")
+    names, lines = _names(soup), []
+    line, mark = None, ""
+
+    def close():
+        nonlocal line
+        if line is not None:
+            lines.extend(line.split("\n"))
+            line = None
+
+    def write(text):
+        nonlocal line, mark
+        if line is None and not text.strip(" \t\r\n"):
+            # what separates two paragraphs in the HTML isn't text
+            return
+        line, mark = (line if line is not None else mark) + text, ""
+
+    def walk(node):
+        nonlocal line, mark
+        for child in node.children:
+            if isinstance(child, NavigableString):
+                if type(child) is NavigableString:
+                    write(str(child))
+                continue
+            if child.name == "br":
+                line, mark = (line if line is not None else mark) + "\n", ""
+            elif child.name == "mention-component":
+                # Ops' mention is of someone of the team, never the account of a network
+                write(f"@[{names.get(str(child.get('entity_identifier')), '?')}]")
+            elif child.name == "a" and DRIVE_LINK.match(child.get("href") or ""):
+                # a linked word that points to the material is a label, not copy
+                continue
+            elif child.name in BLOCK_TAGS:
+                close()
+                before = len(lines)
+                if child.name == "li" and child.get("data-type") != "taskItem":
+                    mark = _mark(child)
+                walk(child)
+                close()
+                if len(lines) == before and child.name not in ("ul", "ol", "body", "html"):
+                    lines.append("")
+                mark = ""
+            else:
+                walk(child)
+                href = str(child.get("href") or "") if child.name == "a" else ""
+                shown = re.sub(r"^https?://(?:www\.)?|/$", "", child.get_text().strip())
+                if href.startswith("http") and shown and shown[0] not in "#@" and shown not in href:
+                    write(f" ({href})")
+
+    walk(soup)
+    close()
+    return "\n".join(lines).replace("\xa0", " ").split("\n")
+
+
+def _mark(item):
+    """What the editor draws before an item of a list."""
+    if item.parent is None or item.parent.name != "ol":
+        return "• "
+    start = str(item.parent.get("start") or "1")
+    return f"{(int(start) if start.isdigit() else 1) + len(item.find_previous_siblings('li'))}. "
 
 
 def copy_from(html):
@@ -110,7 +174,7 @@ def copy_from(html):
 def _is_label(line, pattern):
     """Whether the line starts with the label itself ("Copy:", or "Copy" alone) and not with a sentence."""
     match = pattern.match(line)
-    return bool(match and (":" in match.group(0) or not line[match.end() :].strip()))
+    return bool(match and (re.search(r"[:–—-]", match.group(0)) or not line[match.end() :].strip()))
 
 
 def _item_text(issue):
@@ -142,8 +206,9 @@ def _live(publication):
     return publication.pk is not None and publication.targets.filter(state__in=Target.LIVE).exists()
 
 
-def _follow(publication, issue, fresh=False):
-    """Bring what nobody changed in the ficha up to the item. What is scheduled stays as it went."""
+def _follow(publication, issue, fresh=False, arriving=()):
+    """Bring what nobody changed in the ficha up to the item. What is scheduled stays as it went.
+    `arriving`: the files the request being answered puts in their place itself."""
     own, source = set(publication.source.get("own") or []), dict(publication.source)
     text, files = _item_text(issue), media.item_files(issue, fresh=fresh)
     seen = {"text": text["text"], "files": _file_ids(files)}
@@ -153,9 +218,9 @@ def _follow(publication, issue, fresh=False):
             source.update({key: text[key] for key in ("from", "before", "sure")}, seen_text=text["text"])
         if "files" not in own:
             before = [file["key"] for file in publication.files]
-            publication.files = files
+            publication.files = [file for file in files if file["key"] in before or file["key"] not in arriving]
             source["seen_files"] = seen["files"]
-            if before and before != [file["key"] for file in files]:
+            if before and before != [file["key"] for file in publication.files]:
                 # the frame was of another video
                 publication.cover, publication.cover_preview = {}, ""
         networks, kind = _item_labels(issue)
@@ -166,7 +231,10 @@ def _follow(publication, issue, fresh=False):
         publication.title = issue.name[:255]
     source["item"] = seen
     publication.source = source
-    if "files" in own or _live(publication):
+    if _live(publication):
+        # it is in Metricool with the files that were reviewed, whatever became of them in the item
+        return
+    if "files" in own:
         by_key = {file["key"]: file for file in files}
         publication.files = [
             by_key.get(file["key"]) or media.look_again(issue, file, fresh=fresh) for file in publication.files
@@ -212,7 +280,7 @@ FOLLOWED = [
 ]
 
 
-def sheet_of(issue, mapping=None, fresh=False):
+def sheet_of(issue, mapping=None, fresh=False, arriving=()):
     """The item's ficha, made the first time and brought up to date with the item every time. None for
     an item that isn't a brand's."""
     mapping = mapping or mapping_of(issue.project_id)
@@ -224,7 +292,7 @@ def sheet_of(issue, mapping=None, fresh=False):
             issue_id=issue.id, defaults={"project_id": issue.project_id, "zil_brand_id": mapping.zil_brand_id}
         )
     before = {name: getattr(publication, name) for name in FOLLOWED}
-    _follow(publication, issue, fresh)
+    _follow(publication, issue, fresh, arriving)
     if any(getattr(publication, name) != value for name, value in before.items()):
         # only these: someone may be saving another field right now
         publication.save(update_fields=[*FOLLOWED, "updated_at"])

@@ -21,8 +21,9 @@ const zilSheetKey = (issueId: string) => `ZIL_SHEET_${issueId}`;
 const zilMarksKey = (projectId: string) => `ZIL_PUBLICATION_MARKS_${projectId}`;
 const NO_MARKS: TZilPublicationMarks = {};
 
-/** Metricool is read every five minutes; the page keeps up with it on its own. */
-const LIVE = { refreshInterval: 60_000, keepPreviousData: true, shouldRetryOnError: false };
+/** Metricool is read every five minutes; the page keeps up with it on its own. While another month loads,
+ * the one before isn't shown under its name. */
+const LIVE = { refreshInterval: 60_000, shouldRetryOnError: false };
 
 /** Pausing or resuming a brand goes on in Metricool after the answer, and ends by opening or closing the
  * brand's alert: until the two agree it is still under way, and the page looks again sooner. */

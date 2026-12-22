@@ -292,14 +292,16 @@ def _clean_time(value):
 def _clean_text(value, field, limit=MAX_TEXT):
     if not isinstance(value, str) or len(value) > limit:
         raise _bad(field)
-    return value.replace("\r\n", "\n")
+    # the database doesn't take the null character, and nobody writes it on purpose
+    return value.replace("\r\n", "\n").replace("\x00", "")
 
 
 def _clean_files(value, publication, issue):
     """The files by key, in the order they go out: only the item's, or the ficha's own."""
     if not isinstance(value, list) or len(value) > MAX_ITEMS or len(set(map(str, value))) != len(value):
         raise _bad("files")
-    known = {file["key"]: file for file in [*publication.files, *media.item_files(issue)]}
+    # the ficha's own first: one that is scheduled keeps the file that was reviewed
+    known = {file["key"]: file for file in [*media.item_files(issue), *publication.files]}
     if any(key not in known for key in value):
         raise _bad("files")
     return [known[key] for key in value]
@@ -336,6 +338,16 @@ def _clean_cover(value, publication, issue):
                     raise _bad("cover")
                 out["file"] = found
     return out
+
+
+def _named_files(data):
+    """The files a request says where to put. One just uploaded is already in the item, and taking it as
+    a change of someone else's would refuse the very request that places it."""
+    files, cover = data.get("files"), data.get("cover")
+    return {
+        *(str(key) for key in (files if isinstance(files, list) else [])),
+        *([str(cover["file"])] if isinstance(cover, dict) and cover.get("file") else []),
+    }
 
 
 def _clean(data, publication, issue):
@@ -471,10 +483,10 @@ def _save_live(publication, issue, context, sheet, fields, data, user, now):
     stops = [row for row in sheets.blocked(found) if row["field"] != "approval"]
     if stops:
         raise Refused("blocked", problems=stops)
-    result = send.edit(publication, sheet, user, over=data.get("over") is True)
     if "cover_preview" in fields:
-        ZilPublication.objects.filter(pk=publication.pk).update(cover_preview=fields["cover_preview"])
-    return result
+        # it goes with the cover: what no network took isn't shown as the one it has
+        sheet["cover_preview"] = fields["cover_preview"]
+    return send.edit(publication, sheet, user, over=data.get("over") is True)
 
 
 # ---------------------------------------------------------------------------
@@ -592,7 +604,8 @@ class ZilPublicationSheetEndpoint(PublicationBase):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def put(self, request, slug, project_id, issue_id):
         mapping, issue = self.mapping(slug, project_id), self.issue(project_id, issue_id)
-        publication, context = sheets.sheet_of(issue, mapping), sheets.Context(mapping)
+        publication = sheets.sheet_of(issue, mapping, arriving=_named_files(request.data))
+        context = sheets.Context(mapping)
         follow = request.data.get("follow")
         if follow is not None:
             self._follow(publication, issue, follow)

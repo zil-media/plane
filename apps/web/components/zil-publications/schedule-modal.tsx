@@ -22,7 +22,18 @@ import { useZilSheetDraft } from "@/hooks/use-zil-sheet-draft";
 import type { TZilSendAnswer, TZilSheet } from "@/services/zil-publications.service";
 import { ZilPublicationsService } from "@/services/zil-publications.service";
 // local imports
-import { blocks, causeText, errorCode, isDoubtful, networkName, problemText, sheetMoment, whyText } from "./helpers";
+import {
+  blocks,
+  causeText,
+  due,
+  errorCode,
+  isDoubtful,
+  kindKey,
+  networkName,
+  problemText,
+  sheetMoment,
+  whyText,
+} from "./helpers";
 import { MonthSwitcher, monthParam } from "./month-switcher";
 import { SheetEditor } from "./sheet-editor";
 import { LookedCheck, Problems, SheetThumb, TargetIcon } from "./sheet-parts";
@@ -68,13 +79,7 @@ export function PostLine({
 }) {
   const { t } = useTranslation();
   const { workspaceSlug, projectId } = useParams();
-  const kind =
-    post.kind &&
-    t(
-      post.kind === "CAROUSEL"
-        ? "zil_brand.publish.kind_carousel"
-        : `zil_brand.publications.kind_${post.kind.toLowerCase()}`
-    );
+  const kind = post.kind && t(kindKey(post.kind));
   return (
     <li className="flex items-center gap-3 border-b border-subtle px-4 py-2.5 last:border-b-0">
       {before}
@@ -88,7 +93,7 @@ export function PostLine({
           {[
             sheetMoment(post.issue, post.issue.time ? "EEE d MMM, HH:mm" : "EEE d MMM"),
             kind,
-            post.networks.map(networkName).join(", "),
+            due(post).map(networkName).join(", "),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -222,9 +227,9 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
   const chosen = free.filter((post) => picks[post.issue.id] ?? true);
   const unseen = chosen.filter((post) => post.group === "review");
   const going = chosen.filter((post) => post.group === "ready");
-  const sends = going.reduce((sum, post) => sum + post.networks.length, 0);
+  const sends = going.reduce((sum, post) => sum + due(post).length, 0);
   const sent = posts.filter((post) => answers[post.issue.id]);
-  const networks = [...new Set(going.flatMap((post) => post.networks))];
+  const networks = [...new Set(going.flatMap(due))];
   const left = toFix.length + waiting.length + free.length - going.length;
   const allLooked = going.every((post) => !isDoubtful(post) || looked[post.issue.id]);
 
@@ -237,8 +242,8 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
     setPicks((now) => ({ ...now, [queue[at]]: true }));
     if (at < queue.length - 1) return setAt(at + 1);
     await mutate();
-    // one corrected from the list goes back to it while others wait to be seen
-    setStep(unseen.some((post) => !queue.includes(post.issue.id)) ? "choose" : "confirm");
+    // one corrected from the list goes back to it while others wait to be seen or corrected
+    setStep([...toFix, ...unseen].some((post) => !queue.includes(post.issue.id)) ? "choose" : "confirm");
   };
   const schedule = async () => {
     setSending(true);
@@ -268,7 +273,12 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
       size="sm"
       stretch="auto"
       label={t(post.group === "client" ? "zil_brand.publish.see_it" : "zil_brand.publish.fix")}
-      onClick={() => review([post.issue.id])}
+      // the others to correct come right after, without going back to the list for each
+      onClick={() => {
+        const ids = toFix.map((row) => row.issue.id);
+        const from = ids.indexOf(post.issue.id);
+        review(step === "choose" && from >= 0 ? [...ids.slice(from), ...ids.slice(0, from)] : [post.issue.id]);
+      }}
     />
   );
   const stop = !data
