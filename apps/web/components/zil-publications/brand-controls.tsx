@@ -16,7 +16,7 @@ import { refreshZilPublications } from "@/hooks/use-zil-publications";
 import type { TZilMetricoolAccount } from "@/services/zil-publications.service";
 import { ZilPublicationsService } from "@/services/zil-publications.service";
 // local imports
-import { errorCode, formatBrandDate, whyText } from "./helpers";
+import { errorCode, formatBrandDate, handlesText, whyText } from "./helpers";
 
 const zilPublicationsService = new ZilPublicationsService();
 
@@ -62,9 +62,14 @@ export function BrandControls({ workspaceSlug, projectId, account, note, isAdmin
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-13 text-primary">
-          {t(account.from_ops ? "zil_brand.publish.from_ops_on" : "zil_brand.publish.problem_elsewhere")}
-        </span>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-13 text-primary">
+            {t(account.from_ops ? "zil_brand.publish.from_ops_on" : "zil_brand.publish.problem_elsewhere")}
+          </span>
+          <span className="text-12 text-tertiary">
+            {[account.name, handlesText(account.handles)].filter(Boolean).join(" · ")}
+          </span>
+        </div>
         <div className="flex flex-wrap gap-2">
           {isAdmin && (
             <Button

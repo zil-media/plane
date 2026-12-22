@@ -87,6 +87,8 @@ class ZilBrandOps(BaseModel):
     finals_links = models.JSONField(default=list, blank=True)
     # who approves, what to avoid, what is pending: read by whoever reviews a post before it is scheduled
     note = models.TextField(blank=True, default="")
+    # someone unlinked its Metricool account: only people link it again (utils.zil_publications.link_brands)
+    metricool_by_hand = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "Zil Brand Ops"
@@ -676,9 +678,10 @@ class ZilBrandCover(BaseModel):
 class ZilMetricoolAccount(BaseModel):
     """The Metricool account of a brand: one per brand, shared by every workspace that works it.
 
-    One key opens every client's account, so only a workspace admin links them and no account goes
-    to two brands. `handles` is what each network's user was when a person confirmed the link:
-    another one there later means someone connected a different account.
+    Ops links by itself the brand that can only be one account; the rest, and any change, is a
+    workspace admin's, since one key opens every client's account. No account goes to two brands.
+    `handles` is what each network's user was when it was linked: another one there later means
+    someone connected a different account.
     """
 
     zil_brand_id = models.CharField(max_length=24)

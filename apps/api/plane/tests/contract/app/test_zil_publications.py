@@ -34,7 +34,7 @@ from plane.db.models import (
 from plane.utils import zil_metricool, zil_publications
 from plane.utils.zil_brand_projects import apply_brand_roster
 from plane.utils.zil_metricool import MetricoolError
-from plane.utils.zil_publications import TZ, error_cause, send_summaries, watch
+from plane.utils.zil_publications import TZ, error_cause, match_accounts, send_summaries, watch
 
 KFC = "0123456789abcdef0123d001"
 WENDYS = "0123456789abcdef0123d002"
@@ -48,7 +48,7 @@ class FakeMetricool:
     def __init__(self):
         self.profiles = {
             "1": {"name": "KFC Metricool", "picture": "", "handles": {"instagram": "kfc", "tiktok": "kfc"}},
-            "2": {"name": "Wendy's Metricool", "picture": "", "handles": {"instagram": "wendys"}},
+            "2": {"name": "Otra cuenta", "picture": "", "handles": {"instagram": "otra.cuenta"}},
         }
         self.posts = {"1": {}, "2": {}}
         self.deleted = {"1": set(), "2": set()}
@@ -511,6 +511,93 @@ class TestSummary:
         monkeypatch.setattr("plane.utils.agent_pipeline.notify.send", send)
         assert send_summaries(NOON) == 1
         assert reached == ["otra@zil.test"]
+
+
+@pytest.mark.unit
+class TestMatchAccounts:
+    def match(self, brands, *accounts):
+        profiles = {
+            str(number): {"name": name, "picture": "", "handles": {"instagram": user, "facebook": "277440675627319"}}
+            for number, (name, user) in enumerate(accounts)
+        }
+        return match_accounts({name: {name} for name in brands}, profiles)
+
+    @pytest.mark.parametrize(
+        "brand,account",
+        [
+            ("Wendy's", ("WENDY///'S", "wendys_ar")),
+            ("Almacén Sur", ("ALMACEN SUR", "")),
+            ("KFC", ("Pollo", "kfc")),
+            ("Girasol", ("girasol.ar", "girasol.ar")),
+            ("Acme Hogar", ("LINEA BY ACME HOGAR", "lineabyacmehogar")),
+            ("Girasol Panadería", ("girasol", "")),
+        ],
+    )
+    def test_the_same_name_or_one_inside_the_other(self, brand, account):
+        assert self.match([brand, "Nadie"], account, ("Ajena", "ajena")) == {brand: "0"}
+
+    def test_a_short_name_inside_another_says_nothing(self):
+        assert self.match(["KFC", "Gelato"], ("kfcfans", "kfcfans"), ("Gel", "gel")) == {}
+
+    def test_a_doubt_is_a_persons(self):
+        assert self.match(["Girasol"], ("Girasol Este", ""), ("Girasol Oeste", "")) == {}
+        assert self.match(["Norte", "Norte Bar"], ("nortebardepizzas", "")) == {}
+        assert self.match(["Norte"], ("Norte", ""), ("NORTE", "")) == {}
+
+    def test_the_same_name_wins_over_a_similar_one(self):
+        found = self.match(["Acme", "Acme Alimentos"], ("Acme Alimentos", ""), ("Acme", ""))
+        assert found == {"Acme Alimentos": "0", "Acme": "1"}
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestLinkBrands:
+    @pytest.fixture(autouse=True)
+    def wendys(self, kfc, metricool, mails):
+        metricool.profiles["2"] = {"name": "wendys.ar", "picture": "", "handles": {"instagram": "wendys.ar"}}
+
+    def linked(self):
+        return dict(ZilMetricoolAccount.objects.values_list("zil_brand_id", "blog_id"))
+
+    def test_every_brand_is_linked_and_read_with_scheduling_off(self, metricool):
+        assert watch(NOON) == 2
+        assert self.linked() == {KFC: "1", WENDYS: "2"}
+        assert not ZilMetricoolAccount.objects.filter(from_ops=True).exists()
+        assert ZilMetricoolAccount.objects.get(blog_id="2").handles == {"instagram": "wendys.ar"}
+        watch(NOON + timedelta(minutes=5))
+        assert ZilMetricoolAccount.objects.count() == 2
+
+    def test_a_brand_that_arrives_later_is_linked_then(self, metricool, workspace):
+        metricool.profiles["3"] = {"name": "Girasol", "picture": "", "handles": {"instagram": "girasol.ar"}}
+        metricool.posts["3"], metricool.deleted["3"] = {}, set()
+        watch(NOON)
+        apply_brand_roster(
+            workspace.id, [{"brandId": "0123456789abcdef0123d003", "name": "Girasol"}], authoritative=False
+        )
+        watch(NOON + timedelta(minutes=5))
+        assert self.linked()["0123456789abcdef0123d003"] == "3"
+
+    def test_what_a_person_unlinked_stays_unlinked(self, api):
+        client, _, project = api
+        watch(NOON)
+        assert client.delete(f"{project}/zil-metricool/").status_code == status.HTTP_204_NO_CONTENT
+        watch(NOON + timedelta(minutes=5))
+        assert self.linked() == {WENDYS: "2"}
+
+    def test_what_a_person_linked_is_kept(self, metricool):
+        ZilMetricoolAccount.objects.create(zil_brand_id=KFC, blog_id="2", linked_at=NOON)
+        watch(NOON)
+        assert self.linked() == {KFC: "2"}
+
+    def test_neither_an_archived_brand_nor_an_account_with_nothing_connected(self, metricool, kfc):
+        kfc.archived_at = NOON.date()
+        kfc.save()
+        metricool.profiles["2"]["handles"] = {}
+        assert watch(NOON) == 0
+        assert self.linked() == {}
+        metricool.profiles["2"]["handles"] = {"instagram": "wendys.ar"}
+        watch(NOON + timedelta(minutes=5))
+        assert self.linked() == {WENDYS: "2"}
 
 
 @pytest.fixture

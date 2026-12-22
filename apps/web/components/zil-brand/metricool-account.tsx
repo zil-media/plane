@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Select } from "@plane/blocks/select";
 import { setToast } from "@plane/blocks/toast";
 // components
-import { networkName } from "@/components/zil-publications/helpers";
+import { handlesText } from "@/components/zil-publications/helpers";
 // hooks
 import { useZilMetricool } from "@/hooks/use-zil-publications";
 import type { TZilMetricoolOption } from "@/services/zil-publications.service";
@@ -22,14 +22,6 @@ import type { TZilMetricoolOption } from "@/services/zil-publications.service";
 import { ZilBrandLogo } from "./brand-logo";
 
 type Props = { workspaceSlug: string; projectId: string; brandName: string };
-
-/** The user connected on each network; Facebook's is a page number, which says nothing to a person. */
-const handlesText = (handles: Record<string, string>) =>
-  Object.entries(handles)
-    .map(([network, handle]) =>
-      network === "youtube" || /^\d+$/.test(handle) ? networkName(network) : `${networkName(network)} @${handle}`
-    )
-    .join(" · ");
 
 const plain = (name: string) =>
   name

@@ -13,7 +13,9 @@ strange changes nothing.
 
 # Python imports
 import logging
-from collections import defaultdict
+import re
+import unicodedata
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time, timedelta
 from functools import partial
@@ -22,7 +24,7 @@ from zoneinfo import ZoneInfo
 # Django imports
 from django.conf import settings
 from django.core.cache import cache
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -31,6 +33,7 @@ from plane.app.permissions import ROLE
 from plane.db.models import (
     WorkspaceMember,
     ZilBrandCover,
+    ZilBrandOps,
     ZilBrandProject,
     ZilBrandResponsible,
     ZilJobBeat,
@@ -72,6 +75,11 @@ SOON = timedelta(hours=24)
 STALE = timedelta(minutes=20)
 UNREADABLE = timedelta(hours=3)
 ESCALATE_AFTER = timedelta(hours=2)
+
+# where an account's user is a name (Facebook, YouTube and LinkedIn give a number)
+NAMED_NETWORKS = ("instagram", "tiktok")
+# shorter than this, a name is inside too many others
+MIN_SIMILAR = 5
 
 NETWORK_NAMES = {
     "instagram": "Instagram",
@@ -813,14 +821,15 @@ def watch(now=None):
 def _watch(now):
     from plane.utils.zil_publication_watch import needing
 
-    accounts = list(ZilMetricoolAccount.objects.all())
-    if not accounts:
-        return 0
     try:
         profiles = zil_metricool.list_accounts()
     except MetricoolError as exc:
         _service_problem(exc.code, now)
         _notify(now)
+        return 0
+    link_brands(profiles, now)
+    accounts = list(ZilMetricoolAccount.objects.all())
+    if not accounts:
         return 0
     near = set(
         ZilMetricoolPost.objects.filter(
@@ -866,14 +875,84 @@ def link_account(zil_brand_id, blog_id, profile, now=None):
     now = now or timezone.now()
     with transaction.atomic():
         unlink_account(zil_brand_id)
-        account = ZilMetricoolAccount.objects.create(
-            zil_brand_id=zil_brand_id,
-            blog_id=blog_id,
-            name=profile["name"][:255],
-            handles=profile["handles"],
-            linked_at=now,
-        )
-    return account
+        return _new_account(zil_brand_id, blog_id, profile, now)
+
+
+def _new_account(zil_brand_id, blog_id, profile, now):
+    return ZilMetricoolAccount.objects.create(
+        zil_brand_id=zil_brand_id,
+        blog_id=blog_id,
+        name=profile["name"][:255],
+        handles=profile["handles"],
+        linked_at=now,
+    )
+
+
+def _plain(name):
+    """ "WENDY///'S" and "wendys" are the same name."""
+    letters = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]", "", letters)
+
+
+def match_accounts(brands, profiles):
+    """{brand id: blog id} of the brands (`{id: names}`) that can only be one account: the account's name,
+    or its user on a network, is the brand's name or has it inside ("acme.ar", "LINEA BY ACME").
+
+    With two accounts for a brand, or two brands for an account, there is no telling which: neither is
+    matched and a person chooses. The same name wins over a similar one.
+    """
+    brand_names = {brand_id: {_plain(name) for name in names} - {""} for brand_id, names in brands.items()}
+    same, similar = [], []
+    for blog_id, profile in profiles.items():
+        users = [profile["handles"].get(network) or "" for network in NAMED_NETWORKS]
+        account_names = {_plain(name) for name in (profile["name"], *users)} - {""}
+        for brand_id, names in brand_names.items():
+            if names & account_names:
+                same.append((brand_id, blog_id))
+            elif any(
+                min(len(ours), len(theirs)) >= MIN_SIMILAR and (ours in theirs or theirs in ours)
+                for ours in names
+                for theirs in account_names
+            ):
+                similar.append((brand_id, blog_id))
+    known_brands, known_accounts = {brand for brand, _ in same}, {blog for _, blog in same}
+    similar = [pair for pair in similar if pair[0] not in known_brands and pair[1] not in known_accounts]
+    matches = {}
+    for pairs in (same, similar):
+        accounts_of, brands_of = Counter(brand for brand, _ in pairs), Counter(blog for _, blog in pairs)
+        matches |= {brand: blog for brand, blog in pairs if accounts_of[brand] == 1 and brands_of[blog] == 1}
+    return matches
+
+
+def link_brands(profiles, now):
+    """Link by itself every live brand without an account that can only be one of these. It is read and
+    watched from then on; scheduling from Ops stays off until an admin turns it on.
+
+    A brand someone unlinked is left to people, and an account with no network connected waits: its
+    users are what tells later that somebody connected another one.
+    """
+    # in this order: unlinking a brand takes its account and leaves the mark at once
+    linked = list(ZilMetricoolAccount.objects.values_list("zil_brand_id", "blog_id"))
+    by_hand = set(ZilBrandOps.objects.filter(metricool_by_hand=True).values_list("zil_brand_id", flat=True))
+    brands, live = defaultdict(set), set()
+    for mapping in ZilBrandProject.objects.filter(
+        kind=ZilBrandProject.BRAND_KIND, project__deleted_at__isnull=True, workspace__deleted_at__isnull=True
+    ).select_related("project"):
+        # an archived brand isn't linked, but its name still makes another one's account doubtful
+        brands[mapping.zil_brand_id] |= {mapping.project.name, mapping.auto_name}
+        if mapping.project.archived_at is None:
+            live.add(mapping.zil_brand_id)
+    free = live - by_hand - {brand_id for brand_id, _ in linked}
+    taken = {blog_id for _, blog_id in linked}
+    for brand_id, blog_id in match_accounts(brands, profiles).items():
+        if brand_id not in free or blog_id in taken or not profiles[blog_id]["handles"]:
+            continue
+        try:
+            with transaction.atomic():
+                _new_account(brand_id, blog_id, profiles[blog_id], now)
+        except IntegrityError:
+            # an admin linked one of the two in the meantime: theirs stays
+            logger.info("metricool account already linked", extra={"blog": blog_id})
 
 
 class AccountInUse(Exception):

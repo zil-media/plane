@@ -577,7 +577,7 @@ Programación, avisos, guardia, «cubre a» y Mis marcas con números reales. Ya
 
 Construida el 21/12/2026 en la rama `feat/metricool`, sin desplegar. Pasando diciembre real por la vigilancia
 (43 cuentas), dio 11 avisos, ninguno falso. Para ponerla en marcha: cargar las dos variables de 4.9 en el
-servidor, desplegar, y que un admin vincule cada marca desde la pestaña Marca. Al vincular, lo que falló más
+servidor y desplegar. Las marcas se vinculan solas (sección 10). Al vincular, lo que falló más
 de 24 horas antes no avisa: se ve en la página, pero no manda mail.
 
 **2. Preparar. Construida en la rama.** Ficha, copy final, controles, nota de la marca, huella de lo aprobado y estado Aprobado.
@@ -613,8 +613,13 @@ diferencias, y el resto.
 
 ## 10. Marcas sin par claro
 
-8 marcas con proyecto en Meraki no tienen una cuenta en Metricool con el mismo nombre, y 3 están en Metricool
-sin ninguna red conectada. Un admin las resuelve a mano al vincular.
+Cada 5 minutos, Ops vincula sola toda marca activa sin cuenta cuyo nombre es el de una cuenta de Metricool, o
+el de su usuario de Instagram o TikTok, o está dentro de él. Vincular es leer y vigilar: programar desde Ops
+sigue apagado hasta que un admin lo prende. Quedan para una persona:
+
+- La marca con dos cuentas posibles, o la cuenta con dos marcas posibles.
+- La cuenta sin ninguna red conectada, hasta que se conecte.
+- La marca que un admin desvinculó: no se vuelve a vincular sola.
 
 ## 11. Decisiones
 

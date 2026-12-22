@@ -158,3 +158,11 @@ export const failuresText = (t: TTranslate, results: Record<string, TZilActionRe
     .join(" ");
 
 export const errorCode = (failure: unknown) => (failure as { code?: string } | undefined)?.code;
+
+/** The user connected on each network; Facebook's is a page number, which says nothing to a person. */
+export const handlesText = (handles: Record<string, string>) =>
+  Object.entries(handles)
+    .map(([network, handle]) =>
+      network === "youtube" || /^\d+$/.test(handle) ? networkName(network) : `${networkName(network)} @${handle}`
+    )
+    .join(" · ");

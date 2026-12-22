@@ -8,7 +8,7 @@
 from datetime import datetime, time, timedelta
 
 # Django imports
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 # Third party imports
@@ -253,7 +253,12 @@ class ZilProjectMetricoolEndpoint(BaseAPIView):
         if mapping is None:
             return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
         try:
-            unlink_account(mapping.zil_brand_id)
+            with transaction.atomic():
+                unlink_account(mapping.zil_brand_id)
+                # or the next watch would link it again
+                ZilBrandOps.objects.update_or_create(
+                    zil_brand_id=mapping.zil_brand_id, defaults={"metricool_by_hand": True}
+                )
         except AccountInUse:
             return Response({"error": "Posts still scheduled", "code": "in_use"}, status=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
