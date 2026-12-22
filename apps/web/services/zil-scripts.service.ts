@@ -100,6 +100,9 @@ export type TZilScriptBatch = {
   approved_pending?: number;
 };
 
+/** A new batch; `already_saved` when it's the one an import had been saved as before. */
+export type TZilImportedBatch = TZilScriptBatch & { already_saved?: boolean };
+
 /** A script read from an imported document, before it is created (what the preview shows). */
 export type TZilScriptDraft = Pick<
   TZilScript,
@@ -152,7 +155,7 @@ export class ZilScriptsService extends APIService {
     workspaceSlug: string,
     projectId: string,
     data: { title: string; count: number } | { title: string; scripts: TZilScriptDraft[]; import_id: string }
-  ): Promise<TZilScriptBatch & { already_saved?: boolean }> {
+  ): Promise<TZilImportedBatch> {
     return this.post(`${this.base(workspaceSlug, projectId)}/`, data)
       .then((response) => response?.data)
       .catch((error) => {

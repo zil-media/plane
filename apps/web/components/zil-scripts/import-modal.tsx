@@ -18,7 +18,7 @@ import { renderFormattedDate } from "@plane/utils";
 import { useFileSize } from "@/hooks/use-file-size";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
-import type { TZilScriptDraft, TZilScriptImport } from "@/services/zil-scripts.service";
+import type { TZilImportedBatch, TZilScriptDraft, TZilScriptImport } from "@/services/zil-scripts.service";
 // local imports
 import { EMPTY_DRAFT, readImportDraft, saveImportDraft } from "./import-draft";
 import type { TZilImportDraft } from "./import-draft";
@@ -41,7 +41,10 @@ type Props = {
   userId: string | undefined;
   isOpen: boolean;
   onClose: () => void;
-  onCreate: (data: { title: string; scripts: TZilScriptDraft[]; import_id: string }) => Promise<void>;
+  onCreate: (data: { title: string; scripts: TZilScriptDraft[]; import_id: string }) => Promise<TZilImportedBatch>;
+  /** shows the new tab, once the import is over: a brand's first tab mounts this dialog anew, and what
+   * it reads then must not be the import that was just saved */
+  onCreated: (batch: TZilImportedBatch) => Promise<void>;
   /** the tab's name when the document doesn't say (the month after the last tab) */
   suggestedTitle: string;
 };
@@ -59,6 +62,7 @@ export function ZilImportScriptsModal({
   isOpen,
   onClose,
   onCreate,
+  onCreated,
   suggestedTitle,
 }: Props) {
   const { t } = useTranslation();
@@ -207,11 +211,16 @@ export function ZilImportScriptsModal({
     setError(null);
     setCreating(true);
     try {
-      await onCreate({ title: title.trim(), scripts: rows.map(({ script }) => script), import_id: job.id });
+      const batch = await onCreate({
+        title: title.trim(),
+        scripts: rows.map(({ script }) => script),
+        import_id: job.id,
+      });
       keep(EMPTY_DRAFT);
       setJob(null);
       setFile(null);
       onClose();
+      await onCreated(batch);
     } catch {
       setError(t("zil_scripts.import.create_error"));
     } finally {

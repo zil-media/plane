@@ -469,8 +469,8 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       suggestedTitle={nextMonthTitle(batches[0]?.title)}
       isOpen={importing}
       onClose={() => setImporting(false)}
-      onCreate={async (input) => {
-        const created = await service.createBatch(workspaceSlug, projectId, input);
+      onCreate={(input) => service.createBatch(workspaceSlug, projectId, input)}
+      onCreated={async (created) => {
         await mutate(
           (now) => ({ batches: [created, ...(now?.batches ?? []).filter((item) => item.id !== created.id)] }),
           { revalidate: false }
