@@ -25,6 +25,7 @@ from plane.db.models import (
     ZilBrandCover,
     ZilBrandOps,
     ZilBrandProject,
+    ZilBrandResponsible,
     ZilJobBeat,
     ZilMetricoolAccount,
     ZilMetricoolPost,
@@ -471,6 +472,38 @@ class TestSummary:
         send_summaries(friday)
         assert mails[-1][1] == "Lo que sale hasta el lunes"
         assert "KFC: 2 publicaciones" in mails[-1][2]
+        assert "Guardia: sin Responsable asignado" in mails[-1][2]
+
+    def test_on_friday_it_says_who_is_on_duty(self, account, metricool, mails, cm, workspace, kfc):
+        friday = datetime(2026, 12, 18, 9, 0, tzinfo=TZ)
+        head, cover = person(workspace, "resp@zil.test", kfc), person(workspace, "cubre@zil.test", kfc)
+        ZilBrandResponsible.objects.create(zil_brand_id=KFC, workspace=workspace, member=head)
+        sunday = friday.date() + timedelta(days=2)
+        ZilBrandCover.objects.create(
+            zil_brand_id=KFC, member=head, cover=cover, starts_on=sunday, ends_on=sunday + timedelta(days=5)
+        )
+        metricool.add("a", friday + timedelta(hours=1))
+        watch(friday)
+        send_summaries(friday)
+        assert "Guardia: resp, cubre" in mails[-1][2]
+
+    def test_an_address_that_fails_does_not_leave_the_rest_without_it(
+        self, account, metricool, mails, cm, workspace, kfc, monkeypatch
+    ):
+        other = person(workspace, "otra@zil.test", kfc)
+        ZilBrandOps.objects.get(zil_brand_id=KFC).community_managers.add(other)
+        metricool.add("a", NOON + timedelta(hours=1))
+        watch(NOON)
+        reached = []
+
+        def send(to, *args, **kwargs):
+            if to == "cm@zil.test":
+                raise OSError("smtp")
+            reached.append(to)
+
+        monkeypatch.setattr("plane.utils.agent_pipeline.notify.send", send)
+        assert send_summaries(NOON) == 1
+        assert reached == ["otra@zil.test"]
 
 
 @pytest.fixture

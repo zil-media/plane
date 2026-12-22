@@ -44,19 +44,19 @@ Se leyeron las 2.012 publicaciones cargadas en Metricool con fecha entre el 1/7/
 
 ### 2.1 Cómo trabaja el equipo
 
-| Qué | Dato |
-| --- | --- |
-| Volumen | De 83 a 130 publicaciones por semana desde noviembre. 464 en diciembre |
-| Tipos | 852 historias (42 %), 631 reels, 370 posts y carruseles de Instagram |
-| Redes | Instagram casi siempre. 470 (23 %) van a más de una red, sobre todo Instagram + TikTok |
-| Anticipación | Mediana: casi 3 días. 650 (32 %) se cargan con menos de 24 horas |
-| Último momento | 254 (13 %) se cargan con menos de 1 hora. **172 son reels, posts o TikTok**, solo 82 historias |
-| Horario | 541 (27 %) a las 10, sin relación con la audiencia de cada marca |
-| Fuera de horario | 771 salen en fin de semana o desde las 18 |
-| Portada | 326 de 631 reels salen sin portada elegida |
-| Historias en serie | 156 historias llevan entre 2 y 5 archivos |
-| Edición posterior | En una muestra de 120, unas 30 se volvieron a guardar después de crearse |
-| Borradas | 50 desde el 1/11, casi todas antes de salir |
+| Qué                | Dato                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| Volumen            | De 83 a 130 publicaciones por semana desde noviembre. 464 en diciembre                         |
+| Tipos              | 852 historias (42 %), 631 reels, 370 posts y carruseles de Instagram                           |
+| Redes              | Instagram casi siempre. 470 (23 %) van a más de una red, sobre todo Instagram + TikTok         |
+| Anticipación       | Mediana: casi 3 días. 650 (32 %) se cargan con menos de 24 horas                               |
+| Último momento     | 254 (13 %) se cargan con menos de 1 hora. **172 son reels, posts o TikTok**, solo 82 historias |
+| Horario            | 541 (27 %) a las 10, sin relación con la audiencia de cada marca                               |
+| Fuera de horario   | 771 salen en fin de semana o desde las 18                                                      |
+| Portada            | 326 de 631 reels salen sin portada elegida                                                     |
+| Historias en serie | 156 historias llevan entre 2 y 5 archivos                                                      |
+| Edición posterior  | En una muestra de 120, unas 30 se volvieron a guardar después de crearse                       |
+| Borradas           | 50 desde el 1/11, casi todas antes de salir                                                    |
 
 **Consecuencia:** el flujo tiene que servir para cargar un mes entero y también para «este reel sale en 20
 minutos». Las historias son casi la mitad del trabajo: se cargan en grupo y sin pasos de más.
@@ -66,12 +66,12 @@ minutos». Las historias son casi la mitad del trabajo: se cargan en grupo y sin
 34 envíos con error sobre 2.317 terminados (1,5 %), en 30 publicaciones. 12 de esas 30 fueron de noche o en
 fin de semana.
 
-| Causa | Envíos | ¿Se detecta antes? |
-| --- | --- | --- |
-| Cuenta desconectada o sin permiso | 17 | La repetición, sí. La primera vez, a confirmar en la etapa 0 |
-| TikTok no permite publicar como «público» en esa cuenta | 3 | Sí, Metricool informa las opciones |
-| El archivo no se pudo procesar o desapareció | 9 | En parte: revisando formato y peso |
-| Falla de la red o de Metricool sin explicación | 5 | No. Hay que verificar y volver a intentar |
+| Causa                                                   | Envíos | ¿Se detecta antes?                                           |
+| ------------------------------------------------------- | ------ | ------------------------------------------------------------ |
+| Cuenta desconectada o sin permiso                       | 17     | La repetición, sí. La primera vez, a confirmar en la etapa 0 |
+| TikTok no permite publicar como «público» en esa cuenta | 3      | Sí, Metricool informa las opciones                           |
+| El archivo no se pudo procesar o desapareció            | 9      | En parte: revisando formato y peso                           |
+| Falla de la red o de Metricool sin explicación          | 5      | No. Hay que verificar y volver a intentar                    |
 
 - **Se repiten porque nadie se entera.** Una marca falló 4 veces en noviembre por la misma desconexión.
   Otra, 4 veces en diciembre por el mismo permiso.
@@ -87,15 +87,15 @@ fin de semana.
 
 Esto lo resuelve hoy la persona mientras pega, y nadie lo tiene escrito:
 
-| Lo que hace la persona | Cómo queda cubierto |
-| --- | --- |
-| Saca «copy:», «link:» y el link de Drive | Copy final separado, y bloqueo si quedó algo de eso (4.1, 5) |
-| Nota un `@[creadora]` o un `[línea]` sin completar | Bloqueo |
-| Nota que el video no es el del copy | Revisión con el video al lado, y segunda mirada (4.4) |
-| Mira qué cuadro queda de portada | La revisión muestra el cuadro que va a usarse |
-| Sabe que el cliente pidió un cambio por WhatsApp | Nota de la marca y pedidos abiertos, a la vista al revisar (3.6) |
-| Corre la hora si hay otra cosa ese día | Aviso por cercanía con otra publicación |
-| No publica un chiste el día de una tragedia | Pausar marca o pausar todo (3.5) |
+| Lo que hace la persona                             | Cómo queda cubierto                                              |
+| -------------------------------------------------- | ---------------------------------------------------------------- |
+| Saca «copy:», «link:» y el link de Drive           | Copy final separado, y bloqueo si quedó algo de eso (4.1, 5)     |
+| Nota un `@[creadora]` o un `[línea]` sin completar | Bloqueo                                                          |
+| Nota que el video no es el del copy                | Revisión con el video al lado, y segunda mirada (4.4)            |
+| Mira qué cuadro queda de portada                   | La revisión muestra el cuadro que va a usarse                    |
+| Sabe que el cliente pidió un cambio por WhatsApp   | Nota de la marca y pedidos abiertos, a la vista al revisar (3.6) |
+| Corre la hora si hay otra cosa ese día             | Aviso por cercanía con otra publicación                          |
+| No publica un chiste el día de una tragedia        | Pausar marca o pausar todo (3.5)                                 |
 
 ---
 
@@ -154,37 +154,37 @@ En el celular tiene que servir para lo urgente: ver la falla, frenar, corregir e
 
 ### 3.4 Estados
 
-| Estado | Significa | En el calendario |
-| --- | --- | --- |
-| Sin programar | No se mandó | Como hoy |
-| Enviando | En camino. A los 5 minutos sin respuesta pasa a «Sin confirmar» | Reloj |
-| **Programada** | Está en Metricool y coincide con lo revisado | Candado |
-| Pausada | Se frenó desde Ops y no va a salir | Pausa |
-| Publicando | Llegó la hora | Reloj |
-| **Publicada** | Metricool dice publicado y trae el id del posteo | Tilde, abre el posteo |
-| Publicada, falta link | Salió y Metricool no trae el link. No es una falla ni ofrece reintentar | Tilde |
-| Publicar a mano | Le toca a una persona desde el celular | Mano |
-| **Con problema** | Falló o cambió algo; hay acción | Triángulo rojo |
-| Sin confirmar | No se sabe si entró o salió. Ops averigua y no reenvía | Triángulo amarillo |
-| Cancelada | Se sacó de Metricool y se comprobó | Sin marca |
+| Estado                | Significa                                                               | En el calendario      |
+| --------------------- | ----------------------------------------------------------------------- | --------------------- |
+| Sin programar         | No se mandó                                                             | Como hoy              |
+| Enviando              | En camino. A los 5 minutos sin respuesta pasa a «Sin confirmar»         | Reloj                 |
+| **Programada**        | Está en Metricool y coincide con lo revisado                            | Candado               |
+| Pausada               | Se frenó desde Ops y no va a salir                                      | Pausa                 |
+| Publicando            | Llegó la hora                                                           | Reloj                 |
+| **Publicada**         | Metricool dice publicado y trae el id del posteo                        | Tilde, abre el posteo |
+| Publicada, falta link | Salió y Metricool no trae el link. No es una falla ni ofrece reintentar | Tilde                 |
+| Publicar a mano       | Le toca a una persona desde el celular                                  | Mano                  |
+| **Con problema**      | Falló o cambió algo; hay acción                                         | Triángulo rojo        |
+| Sin confirmar         | No se sabe si entró o salió. Ops averigua y no reenvía                  | Triángulo amarillo    |
+| Cancelada             | Se sacó de Metricool y se comprobó                                      | Sin marca             |
 
 El estado es **por red**: Instagram puede estar publicada y TikTok con problema.
 
 ### 3.5 Editar, frenar o eliminar algo programado
 
-| Acción | Qué pasa |
-| --- | --- |
-| Cambiar fecha u hora, también arrastrando | «Está programada en Instagram y TikTok. Se va a reprogramar para el 24/12 a las 18:00.» → Reprogramar / Volver |
-| Mover una semana entera | Una sola confirmación, con la lista de lo que cambia |
-| Cambiar copy, video, portada o redes | «Se va a actualizar en Metricool.» Vuelve a pasar por los controles |
-| **Cambio urgente** (falta menos de 1 hora) | Editar y guardar. Responde «Metricool ya tiene el texto nuevo» o «No entró: abrilo acá». El motivo se pide después |
-| **Frenar ya** | Siempre disponible hasta que sale. Cancela y comprueba |
-| **Eliminar o archivar** | «Se va a cancelar en Metricool y no va a salir.» → Cancelar publicación y eliminar / Volver |
-| Pasarla a un estado cancelado o descartado | Es lo mismo que eliminar: avisa y cancela |
-| Eliminar varias | Lista cuáles están programadas y cuáles no |
-| Eliminar una ya publicada | No se puede. Explica que sigue en la red y da el link. Se puede archivar |
-| Faltan menos de 5 minutos | Ya no se edita, porque Metricool puede estar procesándola. Se puede **frenar**, con el aviso «puede salir igual», y Ops comprueba qué pasó |
-| **Pausar marca / Pausar todo** | Frena todo lo futuro, incluido lo cargado directo en Metricool. Al reanudar, lo que ya se pasó de fecha pide una nueva |
+| Acción                                     | Qué pasa                                                                                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cambiar fecha u hora, también arrastrando  | «Está programada en Instagram y TikTok. Se va a reprogramar para el 24/12 a las 18:00.» → Reprogramar / Volver                             |
+| Mover una semana entera                    | Una sola confirmación, con la lista de lo que cambia                                                                                       |
+| Cambiar copy, video, portada o redes       | «Se va a actualizar en Metricool.» Vuelve a pasar por los controles                                                                        |
+| **Cambio urgente** (falta menos de 1 hora) | Editar y guardar. Responde «Metricool ya tiene el texto nuevo» o «No entró: abrilo acá». El motivo se pide después                         |
+| **Frenar ya**                              | Siempre disponible hasta que sale. Cancela y comprueba                                                                                     |
+| **Eliminar o archivar**                    | «Se va a cancelar en Metricool y no va a salir.» → Cancelar publicación y eliminar / Volver                                                |
+| Pasarla a un estado cancelado o descartado | Es lo mismo que eliminar: avisa y cancela                                                                                                  |
+| Eliminar varias                            | Lista cuáles están programadas y cuáles no                                                                                                 |
+| Eliminar una ya publicada                  | No se puede. Explica que sigue en la red y da el link. Se puede archivar                                                                   |
+| Faltan menos de 5 minutos                  | Ya no se edita, porque Metricool puede estar procesándola. Se puede **frenar**, con el aviso «puede salir igual», y Ops comprueba qué pasó |
+| **Pausar marca / Pausar todo**             | Frena todo lo futuro, incluido lo cargado directo en Metricool. Al reanudar, lo que ya se pasó de fecha pide una nueva                     |
 
 **Orden: primero Metricool, después Ops.** Si Metricool no confirma, en Ops no cambia nada y se dice por qué.
 Así Ops nunca muestra como cancelado algo que va a salir.
@@ -224,13 +224,13 @@ Instagram ya salió arriesga duplicar. El costo es ver más filas en el calendar
 Hoy la aprobación del cliente no guarda qué aprobó: si después se cambia el copy, sigue aprobado. Al aprobar
 se guarda una huella del copy, los archivos (md5 de Drive), la fecha y las redes. Al programar:
 
-| Situación | Qué hace |
-| --- | --- |
-| Aprobada y sin cambios | Lista |
-| Aprobada y después cambió | Muestra la diferencia: volver a mandar al cliente, o confirmar con motivo |
-| Cambio urgente sobre algo aprobado | Entra, y el motivo se completa después. Hasta entonces queda en «Requiere tu atención» |
-| La marca usa el portal y no la aprobó | Bloquea, salvo «El cliente aprobó por fuera» con quién y cuándo |
-| La marca no usa el portal | Basta la revisión del equipo, que queda registrada |
+| Situación                             | Qué hace                                                                               |
+| ------------------------------------- | -------------------------------------------------------------------------------------- |
+| Aprobada y sin cambios                | Lista                                                                                  |
+| Aprobada y después cambió             | Muestra la diferencia: volver a mandar al cliente, o confirmar con motivo              |
+| Cambio urgente sobre algo aprobado    | Entra, y el motivo se completa después. Hasta entonces queda en «Requiere tu atención» |
+| La marca usa el portal y no la aprobó | Bloquea, salvo «El cliente aprobó por fuera» con quién y cuándo                        |
+| La marca no usa el portal             | Basta la revisión del equipo, que queda registrada                                     |
 
 ### 4.4 Segunda mirada
 
@@ -287,17 +287,17 @@ el mismo `jobId`, y no acepta un `uuid` propio al crear. El orden es:
 
 Metricool no avisa a sistemas externos, así que Ops pregunta.
 
-| Cuándo | Qué comprueba |
-| --- | --- |
-| Cada hora | Todo lo futuro: que exista, siga igual y apunte a la misma @cuenta |
-| Cada 5 minutos | Lo que sale en las próximas 2 horas o salió en las últimas 4, incluido lo cancelado |
-| Cada 5 minutos | Envíos trabados en «Enviando» |
-| +10 min de la hora | Si no salió, lo muestra. Hasta 30 minutos de demora es normal |
-| +30 min | Avisa a la persona encargada |
-| +3 h | Según su centro de ayuda, Metricool deja de intentar. «No salió»: se cancela, se comprueba y recién ahí se reprograma |
-| 9:00 de cada día | Resumen por persona: qué sale hoy, qué falta, qué cuenta está caída |
-| Viernes | Lo que sale hasta el lunes y quién está de guardia |
-| Una vez por día | Conexión de cada cuenta con publicaciones en los próximos 14 días |
+| Cuándo             | Qué comprueba                                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Cada hora          | Todo lo futuro: que exista, siga igual y apunte a la misma @cuenta                                                    |
+| Cada 5 minutos     | Lo que sale en las próximas 2 horas o salió en las últimas 4, incluido lo cancelado                                   |
+| Cada 5 minutos     | Envíos trabados en «Enviando» (etapa 3)                                                                               |
+| +10 min de la hora | Si no salió, lo muestra. Hasta 30 minutos de demora es normal                                                         |
+| +30 min            | Avisa a la persona encargada                                                                                          |
+| +3 h               | Según su centro de ayuda, Metricool deja de intentar. «No salió»: se cancela, se comprueba y recién ahí se reprograma |
+| 9:00 de cada día   | Resumen por persona: qué sale hoy, qué falta, qué cuenta está caída                                                   |
+| Viernes            | Lo que sale hasta el lunes y quién está de guardia                                                                    |
+| Cada 5 minutos     | Qué redes tiene conectadas cada cuenta y con qué @. Avisa si hay algo programado que dependa de eso                   |
 
 - **Si falla una conexión, todas las publicaciones futuras de esa cuenta** se marcan en riesgo en el momento.
   Eso habría cortado las repeticiones de 2.2.
@@ -317,18 +317,21 @@ Ops no tiene hoy avisos push al celular. El canal de la guardia es una decisión
 
 ### 4.9 Piezas
 
-| Pieza | Dónde |
-| --- | --- |
-| Cuenta de Metricool de la marca y @ de cada red | `ZilBrandOps`, compartida entre Meraki y Zil. Única en la base |
-| `ZilPublication`: ficha y huella de lo aprobado | `db/models/zil_brand.py` |
-| `ZilPublicationTarget`: uno por red, con `uuid` e id de Metricool, estado, link y copia de lo enviado | ídem |
-| `ZilPublicationEvent`: historial de quién hizo qué | ídem |
-| Cliente de la API: única puerta de escritura | `utils/zil_metricool.py` |
-| Revisión, envío, comparación, cancelación | `utils/zil_publications.py` |
-| Tareas | `bgtasks/zil_publication_task.py`, registradas en `CELERY_IMPORTS` |
-| Cola propia, para no frenar mails | **Un servicio nuevo** que la atienda. El worker actual arranca sin `-Q` y no la leería |
-| Vigía externo | Cada tarea anota cuándo terminó bien; Zil Workspace lee esa marca y avisa si se atrasa |
-| Clave | Variable de entorno del servidor. Nunca llega al navegador ni a los logs |
+| Pieza                                                                                                 | Dónde                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cuenta de Metricool de la marca y @ de cada red                                                       | `ZilMetricoolAccount`, una por marca, compartida entre Meraki y Zil. Única en la base. **Hecha**                                                                                           |
+| Copia de lo que hay en Metricool, por `uuid`                                                          | `ZilMetricoolPost`. Ops solo la lee, no la edita. **Hecha**                                                                                                                                |
+| Avisos: qué pasó, quién lo tomó, si se resolvió                                                       | `ZilPublicationAlert`. **Hecha**                                                                                                                                                           |
+| Quién cubre a quién y entre qué fechas                                                                | `ZilBrandCover`. **Hecha**                                                                                                                                                                 |
+| `ZilPublication`: ficha y huella de lo aprobado                                                       | `db/models/zil_brand.py`                                                                                                                                                                   |
+| `ZilPublicationTarget`: uno por red, con `uuid` e id de Metricool, estado, link y copia de lo enviado | ídem                                                                                                                                                                                       |
+| `ZilPublicationEvent`: historial de quién hizo qué                                                    | ídem                                                                                                                                                                                       |
+| Cliente de la API: única puerta de escritura                                                          | `utils/zil_metricool.py`. **Hecha la lectura**; no tiene con qué escribir hasta la etapa 3                                                                                                 |
+| Vigilancia y avisos; después revisión, envío, comparación y cancelación                               | `utils/zil_publications.py`. **Hechas las dos primeras**                                                                                                                                   |
+| Tareas                                                                                                | `bgtasks/zil_publication_task.py`, registradas en `CELERY_IMPORTS`: una cada 5 minutos, que cada hora lee todo, y el resumen de las 9:00. **Hechas**                                       |
+| Cola propia, para no frenar mails                                                                     | Para la etapa 3: **un servicio nuevo** que la atienda. El worker actual arranca sin `-Q` y no la leería                                                                                    |
+| Vigía externo                                                                                         | La vigilancia anota cuándo terminó bien (`ZilJobBeat`) y las páginas avisan si se atrasa. **Falta** que Zil Workspace, que es otro repositorio, lea esa marca y avise si Ops entero se cae |
+| Clave                                                                                                 | `METRICOOL_KEY` y `METRICOOL_USER_ID`, variables de entorno del servidor. Nunca llegan al navegador ni a los logs. Sin ellas, la integración queda apagada                                 |
 
 - **El envío no depende del item.** Guarda el id del item como dato suelto, con una copia de lo enviado. Con
   una relación común, al borrar el item Ops perdería el rastro de algo que todavía puede salir.
@@ -355,29 +358,29 @@ fueran a salir. El control tiene que estar entero en Ops.
 
 **Bloquea** = va a fallar o va a salir mal. **Avisa** = se ve al lado del campo y se acepta con «Está bien».
 
-| Control | Efecto |
-| --- | --- |
-| Marca sin cuenta vinculada, red sin conectar, o @ distinto del vinculado | Bloquea |
-| Sin fecha, sin hora, o fecha pasada | Bloquea |
-| Sin red o sin formato, o dos formatos | Bloquea |
-| Sin copy, salvo historias | Bloquea |
-| Sin archivo, link vacío, o Drive que no abre | Bloquea |
-| Quedó «copy:», «link:», un link de Drive, `[algo]`, `@[algo]` o parte del guion | Bloquea |
-| Copy más largo que lo que acepta la red | Bloquea |
-| Video fuera de duración, peso o formato de la red | Bloquea; se convierte solo si no pierde calidad visible |
-| Carrusel de más de 10, o de un solo archivo | Bloquea |
-| TikTok que no permite «público» en esa cuenta | Bloquea y explica |
-| Mismo archivo o mismo copy ya programado o publicado en esa @cuenta | Bloquea, salvo «Es una repetición a propósito». En historias, solo avisa |
-| Cambió después de la aprobación | Ver 4.3 |
-| Más de 5 hashtags en Instagram (pasó en 23) | Avisa: las fuentes no coinciden (12) |
-| Otro post o reel de la misma cuenta a menos de 1 hora (13 casos en Instagram) | Avisa. No cuenta historias ni la misma pieza en otra red |
-| El copy termina en una palabra cortada o deja un paréntesis abierto | Avisa |
-| Una mención que no existe | Avisa, si la etapa 0 confirma que se puede consultar |
-| Reel sin portada elegida | Muestra el cuadro que va a usarse |
-| Video horizontal en reel o historia | Avisa |
-| Segunda mirada (4.4) | Avisa |
-| Feriado o madrugada | Dato junto a la fecha |
-| Imagen PNG (267 casos) | Convierte a JPG |
+| Control                                                                         | Efecto                                                                   |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Marca sin cuenta vinculada, red sin conectar, o @ distinto del vinculado        | Bloquea                                                                  |
+| Sin fecha, sin hora, o fecha pasada                                             | Bloquea                                                                  |
+| Sin red o sin formato, o dos formatos                                           | Bloquea                                                                  |
+| Sin copy, salvo historias                                                       | Bloquea                                                                  |
+| Sin archivo, link vacío, o Drive que no abre                                    | Bloquea                                                                  |
+| Quedó «copy:», «link:», un link de Drive, `[algo]`, `@[algo]` o parte del guion | Bloquea                                                                  |
+| Copy más largo que lo que acepta la red                                         | Bloquea                                                                  |
+| Video fuera de duración, peso o formato de la red                               | Bloquea; se convierte solo si no pierde calidad visible                  |
+| Carrusel de más de 10, o de un solo archivo                                     | Bloquea                                                                  |
+| TikTok que no permite «público» en esa cuenta                                   | Bloquea y explica                                                        |
+| Mismo archivo o mismo copy ya programado o publicado en esa @cuenta             | Bloquea, salvo «Es una repetición a propósito». En historias, solo avisa |
+| Cambió después de la aprobación                                                 | Ver 4.3                                                                  |
+| Más de 5 hashtags en Instagram (pasó en 23)                                     | Avisa: las fuentes no coinciden (12)                                     |
+| Otro post o reel de la misma cuenta a menos de 1 hora (13 casos en Instagram)   | Avisa. No cuenta historias ni la misma pieza en otra red                 |
+| El copy termina en una palabra cortada o deja un paréntesis abierto             | Avisa                                                                    |
+| Una mención que no existe                                                       | Avisa, si la etapa 0 confirma que se puede consultar                     |
+| Reel sin portada elegida                                                        | Muestra el cuadro que va a usarse                                        |
+| Video horizontal en reel o historia                                             | Avisa                                                                    |
+| Segunda mirada (4.4)                                                            | Avisa                                                                    |
+| Feriado o madrugada                                                             | Dato junto a la fecha                                                    |
+| Imagen PNG (267 casos)                                                          | Convierte a JPG                                                          |
 
 ---
 
@@ -385,97 +388,97 @@ fueran a salir. El control tiene que estar entero en Ops.
 
 ### 6.1 Antes y durante el envío
 
-| # | Qué pasa | Qué hace el sistema |
-| --- | --- | --- |
-| 1 | Falta fecha, hora, red, copy o video | Queda en «para corregir», editable ahí mismo |
-| 2 | El copy tiene restos internos | Bloquea y los marca en el texto |
-| 3 | El video es de otra publicación | Se ve en la revisión; archivo repetido bloquea; segunda mirada avisa |
-| 4 | Reemplazaron el archivo en Drive después de aprobar | La huella no coincide: vuelve a revisión |
-| 5 | Se van los permisos de Drive de quien pegó el link | Prueba con otra persona de la marca; si no, pide el archivo |
-| 6 | El cliente manda el video final por WhatsApp | Se sube a la ficha y reemplaza al de Drive |
-| 7 | Carrusel con el orden mal o un archivo de más | El orden se arrastra y la cantidad se ve en la revisión |
-| 8 | Vinculan la marca a la cuenta de otra | Solo admins; muestra logo y @, y no se repite entre marcas |
-| 9 | Dos sucursales comparten una cuenta (pasa hoy) | Bloqueo y control de repetidos por @cuenta |
-| 10 | Reconectan en Metricool otra cuenta de Instagram | El @ no coincide: frena los envíos y marca en riesgo lo futuro |
-| 11 | Dos personas programan a la vez | Un solo envío; la segunda ve quién lo está haciendo |
-| 12 | Alguien edita mientras se envía | Se envía lo revisado; la edición espera y pregunta |
-| 13 | Metricool no responde | Repite las lecturas. Crear no se repite |
-| 14 | Se corta justo al crear | «Sin confirmar» (4.5, punto 7) |
-| 15 | Se cae Ops o el worker en la mitad | A los 5 minutos pasa a «Sin confirmar». No vuelve a crear sola |
-| 16 | Metricool acepta pero descarta un archivo o cambia algo | La lectura de vuelta lo ve, frena esa publicación y avisa |
-| 17 | Queda cargada con publicación automática apagada | La lectura de vuelta lo ve: no es «Programada» |
-| 18 | Entran 20 y fallan 3 | Las 20 quedan; las 3 arriba con su motivo |
-| 19 | Pasa la hora mientras se corregía | Vuelve a pedir hora. Nunca publica «ahora» por su cuenta |
-| 20 | Faltan 20 minutos | Camino «Sale ya»; si no llega a comprobarse, lo dice |
-| 21 | La clave de Metricool venció o cambió el plan | Frena los envíos y avisa a los admins, una vez |
-| 22 | Límite de llamadas de Metricool | Espacia los envíos y prioriza lo que sale antes |
+| #   | Qué pasa                                                | Qué hace el sistema                                                  |
+| --- | ------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1   | Falta fecha, hora, red, copy o video                    | Queda en «para corregir», editable ahí mismo                         |
+| 2   | El copy tiene restos internos                           | Bloquea y los marca en el texto                                      |
+| 3   | El video es de otra publicación                         | Se ve en la revisión; archivo repetido bloquea; segunda mirada avisa |
+| 4   | Reemplazaron el archivo en Drive después de aprobar     | La huella no coincide: vuelve a revisión                             |
+| 5   | Se van los permisos de Drive de quien pegó el link      | Prueba con otra persona de la marca; si no, pide el archivo          |
+| 6   | El cliente manda el video final por WhatsApp            | Se sube a la ficha y reemplaza al de Drive                           |
+| 7   | Carrusel con el orden mal o un archivo de más           | El orden se arrastra y la cantidad se ve en la revisión              |
+| 8   | Vinculan la marca a la cuenta de otra                   | Solo admins; muestra logo y @, y no se repite entre marcas           |
+| 9   | Dos sucursales comparten una cuenta (pasa hoy)          | Bloqueo y control de repetidos por @cuenta                           |
+| 10  | Reconectan en Metricool otra cuenta de Instagram        | El @ no coincide: frena los envíos y marca en riesgo lo futuro       |
+| 11  | Dos personas programan a la vez                         | Un solo envío; la segunda ve quién lo está haciendo                  |
+| 12  | Alguien edita mientras se envía                         | Se envía lo revisado; la edición espera y pregunta                   |
+| 13  | Metricool no responde                                   | Repite las lecturas. Crear no se repite                              |
+| 14  | Se corta justo al crear                                 | «Sin confirmar» (4.5, punto 7)                                       |
+| 15  | Se cae Ops o el worker en la mitad                      | A los 5 minutos pasa a «Sin confirmar». No vuelve a crear sola       |
+| 16  | Metricool acepta pero descarta un archivo o cambia algo | La lectura de vuelta lo ve, frena esa publicación y avisa            |
+| 17  | Queda cargada con publicación automática apagada        | La lectura de vuelta lo ve: no es «Programada»                       |
+| 18  | Entran 20 y fallan 3                                    | Las 20 quedan; las 3 arriba con su motivo                            |
+| 19  | Pasa la hora mientras se corregía                       | Vuelve a pedir hora. Nunca publica «ahora» por su cuenta             |
+| 20  | Faltan 20 minutos                                       | Camino «Sale ya»; si no llega a comprobarse, lo dice                 |
+| 21  | La clave de Metricool venció o cambió el plan           | Frena los envíos y avisa a los admins, una vez                       |
+| 22  | Límite de llamadas de Metricool                         | Espacia los envíos y prioriza lo que sale antes                      |
 
 ### 6.2 Ya programada
 
-| # | Qué pasa | Qué hace el sistema |
-| --- | --- | --- |
-| 23 | Cambian fecha, copy o video en Ops | Avisa y lo cambia primero en Metricool |
-| 24 | Encuentran un error a minutos de salir | Cambio urgente, o Frenar ya (3.5) |
-| 25 | La eliminan o archivan en Ops | Avisa, cancela, comprueba y recién borra |
-| 26 | Metricool no confirma la cancelación | No se borra en Ops; queda en rojo hasta resolverse |
-| 27 | La borran por API, MCP o un agente | Se rechaza con el motivo: requiere una persona |
-| 28 | Borran una tanda, un guion o un item padre | Se frena y lista las programadas |
-| 29 | Descartan el guion o la pasan a un estado cancelado | Pregunta y cancela en Metricool |
-| 30 | El cliente pide cambios | Pregunta al equipo si pausar. Con menos de 24 h, aviso urgente |
-| 31 | El cliente toca «Deshacer» después del envío | No se deshace solo: avisa al equipo, que decide si frenarla |
-| 32 | La editan en Metricool | Muestra la diferencia: «Traer a Ops» o «Volver a lo de Ops» |
-| 33 | La editan en Metricool y en Ops a la vez | Ops relee antes de escribir, frena y muestra las dos |
-| 34 | La borran en Metricool | Comprueba por `uuid` que esté eliminada, y no solo editada: reprogramar o cancelar |
-| 35 | Restauran en Metricool algo cancelado | Avisa que va a salir y ofrece cancelarla de nuevo |
-| 36 | La pasan a borrador en Metricool | Avisa: así no va a salir. No avisa si la pausó Ops |
-| 37 | Cargan algo a mano en Metricool | Aparece como «Cargada por fuera», para vincular. Hoy hay 161 futuras |
-| 38 | Duplican un item programado | La copia nace sin programar |
-| 39 | Restauran de la papelera de Ops | Vuelve sin programar y lo dice |
-| 40 | Se desconecta la cuenta | Marca en riesgo todo lo futuro, con el mensaje listo para el cliente |
-| 41 | Cambian la cuenta de la marca con cosas programadas | No deja hasta cancelarlas o moverlas |
-| 42 | Quitan una red | Cancela solo esa |
-| 43 | Las redes quedan con textos o fechas distintas sin querer | La tarjeta lo muestra |
+| #   | Qué pasa                                                  | Qué hace el sistema                                                                |
+| --- | --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 23  | Cambian fecha, copy o video en Ops                        | Avisa y lo cambia primero en Metricool                                             |
+| 24  | Encuentran un error a minutos de salir                    | Cambio urgente, o Frenar ya (3.5)                                                  |
+| 25  | La eliminan o archivan en Ops                             | Avisa, cancela, comprueba y recién borra                                           |
+| 26  | Metricool no confirma la cancelación                      | No se borra en Ops; queda en rojo hasta resolverse                                 |
+| 27  | La borran por API, MCP o un agente                        | Se rechaza con el motivo: requiere una persona                                     |
+| 28  | Borran una tanda, un guion o un item padre                | Se frena y lista las programadas                                                   |
+| 29  | Descartan el guion o la pasan a un estado cancelado       | Pregunta y cancela en Metricool                                                    |
+| 30  | El cliente pide cambios                                   | Pregunta al equipo si pausar. Con menos de 24 h, aviso urgente                     |
+| 31  | El cliente toca «Deshacer» después del envío              | No se deshace solo: avisa al equipo, que decide si frenarla                        |
+| 32  | La editan en Metricool                                    | Muestra la diferencia: «Traer a Ops» o «Volver a lo de Ops»                        |
+| 33  | La editan en Metricool y en Ops a la vez                  | Ops relee antes de escribir, frena y muestra las dos                               |
+| 34  | La borran en Metricool                                    | Comprueba por `uuid` que esté eliminada, y no solo editada: reprogramar o cancelar |
+| 35  | Restauran en Metricool algo cancelado                     | Avisa que va a salir y ofrece cancelarla de nuevo                                  |
+| 36  | La pasan a borrador en Metricool                          | Avisa: así no va a salir. No avisa si la pausó Ops                                 |
+| 37  | Cargan algo a mano en Metricool                           | Aparece como «Cargada por fuera», para vincular. Hoy hay 161 futuras               |
+| 38  | Duplican un item programado                               | La copia nace sin programar                                                        |
+| 39  | Restauran de la papelera de Ops                           | Vuelve sin programar y lo dice                                                     |
+| 40  | Se desconecta la cuenta                                   | Marca en riesgo todo lo futuro, con el mensaje listo para el cliente               |
+| 41  | Cambian la cuenta de la marca con cosas programadas       | No deja hasta cancelarlas o moverlas                                               |
+| 42  | Quitan una red                                            | Cancela solo esa                                                                   |
+| 43  | Las redes quedan con textos o fechas distintas sin querer | La tarjeta lo muestra                                                              |
 
 ### 6.3 A la hora de salir y después
 
-| # | Qué pasa | Qué hace el sistema |
-| --- | --- | --- |
-| 44 | Sale bien | Guarda el link y pasa a Publicado cuando salieron todas sus redes |
-| 45 | Sale en Instagram y falla en TikTok | Solo TikTok queda con problema. Se reintenta sin tocar Instagram, y lo confirma una persona |
-| 46 | Se demora | Hasta 30 minutos, normal. Después avisa |
-| 47 | Metricool da error y en realidad salió (ya pasó) | Antes de reintentar busca el posteo. Si no lo encuentra, igual pide mirar la cuenta: puede tardar en aparecer |
-| 48 | Metricool dice publicado, hay id y no hay link | «Publicada, falta link». Se puede pegar a mano |
-| 49 | Metricool dice publicado y no hay id | Fue un recordatorio: «Publicar a mano» |
-| 50 | Error de conexión | No reintenta: pide reconectar y frena las siguientes de esa cuenta |
-| 51 | Error pasajero | Verifica que no salió y propone una hora nueva; confirma una persona |
-| 52 | Error de archivo | Dice qué está mal y vuelve a la revisión |
-| 53 | Pasaron 3 horas sin salir | Cancela, comprueba y ofrece reprogramar |
-| 54 | Falla una serie de historias a la mitad | Muestra cuáles salieron; la persona decide si sigue. No repite la serie entera |
-| 55 | Historia con encuesta, link o música, o que comparte un reel | No se puede automatizar: «Publicar a mano», con aviso y tilde al terminar |
-| 56 | Nadie la publicó a mano | Avisa a los 30 minutos y sube al Responsable |
-| 57 | Se descubre un error ya publicado | Desde Metricool no se corrige: da el link, guía y registra |
-| 58 | La red saca el posteo por derechos o normas | Control a las 24 h, salvo historias, que vencen solas |
-| 59 | La otra cuenta no aceptó la colaboración, o salió sin música | Lo pregunta en ese mismo control |
-| 60 | Falla de noche o en fin de semana | A la guardia |
+| #   | Qué pasa                                                     | Qué hace el sistema                                                                                           |
+| --- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| 44  | Sale bien                                                    | Guarda el link y pasa a Publicado cuando salieron todas sus redes                                             |
+| 45  | Sale en Instagram y falla en TikTok                          | Solo TikTok queda con problema. Se reintenta sin tocar Instagram, y lo confirma una persona                   |
+| 46  | Se demora                                                    | Hasta 30 minutos, normal. Después avisa                                                                       |
+| 47  | Metricool da error y en realidad salió (ya pasó)             | Antes de reintentar busca el posteo. Si no lo encuentra, igual pide mirar la cuenta: puede tardar en aparecer |
+| 48  | Metricool dice publicado, hay id y no hay link               | «Publicada, falta link». Se puede pegar a mano                                                                |
+| 49  | Metricool dice publicado y no hay id                         | Fue un recordatorio: «Publicar a mano»                                                                        |
+| 50  | Error de conexión                                            | No reintenta: pide reconectar y frena las siguientes de esa cuenta                                            |
+| 51  | Error pasajero                                               | Verifica que no salió y propone una hora nueva; confirma una persona                                          |
+| 52  | Error de archivo                                             | Dice qué está mal y vuelve a la revisión                                                                      |
+| 53  | Pasaron 3 horas sin salir                                    | Cancela, comprueba y ofrece reprogramar                                                                       |
+| 54  | Falla una serie de historias a la mitad                      | Muestra cuáles salieron; la persona decide si sigue. No repite la serie entera                                |
+| 55  | Historia con encuesta, link o música, o que comparte un reel | No se puede automatizar: «Publicar a mano», con aviso y tilde al terminar                                     |
+| 56  | Nadie la publicó a mano                                      | Avisa a los 30 minutos y sube al Responsable                                                                  |
+| 57  | Se descubre un error ya publicado                            | Desde Metricool no se corrige: da el link, guía y registra                                                    |
+| 58  | La red saca el posteo por derechos o normas                  | Control a las 24 h, salvo historias, que vencen solas                                                         |
+| 59  | La otra cuenta no aceptó la colaboración, o salió sin música | Lo pregunta en ese mismo control                                                                              |
+| 60  | Falla de noche o en fin de semana                            | A la guardia                                                                                                  |
 
 ### 6.4 Marca, equipo y sistema
 
-| # | Qué pasa | Qué hace el sistema |
-| --- | --- | --- |
-| 61 | Suspenden o dan de baja la marca | No cancela solo: pregunta qué hacer con lo programado |
-| 62 | Crisis o duelo | Pausar marca o Pausar todo (3.5) |
-| 63 | El CM se va o está de vacaciones | «Cubre a»; sin nadie, al Responsable y a los admins |
-| 64 | Una marca en Meraki y en Zil | Una sola cuenta; el control de repetidos cruza los dos proyectos |
-| 65 | Renombran la etiqueta «Instagram» | La ficha guarda la red como dato, no por el nombre de la etiqueta |
-| 66 | Guardar un guion borra la segunda red (hoy pasa) | La red se lee de la ficha; se corrige `_sync_labels` |
-| 67 | La vigilancia se detiene | La página se pone en rojo y Zil Workspace avisa a los 20 minutos |
-| 68 | Ops está caído y hay que publicar | Se carga directo en Metricool. Al volver aparece como «Cargada por fuera» y se vincula |
-| 69 | Metricool caído varias horas | Avisa qué salía en ese rato. No interpreta la caída como borrado |
-| 70 | Durante el pase, nadie sabe dónde se carga cada marca | Lo dice la página (3.3), y Ops no deja programar las que siguen en Metricool |
-| 71 | Cambia una regla de Instagram o TikTok | Los límites están en un solo archivo, con fecha y fuente |
-| 72 | Metricool cambia su API | La lectura de vuelta falla y frena; una prueba diaria lo detecta antes |
-| 73 | Alguien sin permiso intenta programar | Solo admins y miembros del proyecto. Siempre queda quién fue |
-| 74 | Hay que apagar la integración | Se dejan de **crear** envíos. Frenar, cancelar y vigilar siguen andando |
+| #   | Qué pasa                                              | Qué hace el sistema                                                                    |
+| --- | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 61  | Suspenden o dan de baja la marca                      | No cancela solo: pregunta qué hacer con lo programado                                  |
+| 62  | Crisis o duelo                                        | Pausar marca o Pausar todo (3.5)                                                       |
+| 63  | El CM se va o está de vacaciones                      | «Cubre a»; sin nadie, al Responsable y a los admins                                    |
+| 64  | Una marca en Meraki y en Zil                          | Una sola cuenta; el control de repetidos cruza los dos proyectos                       |
+| 65  | Renombran la etiqueta «Instagram»                     | La ficha guarda la red como dato, no por el nombre de la etiqueta                      |
+| 66  | Guardar un guion borra la segunda red (hoy pasa)      | La red se lee de la ficha; se corrige `_sync_labels`                                   |
+| 67  | La vigilancia se detiene                              | La página se pone en rojo y Zil Workspace avisa a los 20 minutos                       |
+| 68  | Ops está caído y hay que publicar                     | Se carga directo en Metricool. Al volver aparece como «Cargada por fuera» y se vincula |
+| 69  | Metricool caído varias horas                          | Avisa qué salía en ese rato. No interpreta la caída como borrado                       |
+| 70  | Durante el pase, nadie sabe dónde se carga cada marca | Lo dice la página (3.3), y Ops no deja programar las que siguen en Metricool           |
+| 71  | Cambia una regla de Instagram o TikTok                | Los límites están en un solo archivo, con fecha y fuente                               |
+| 72  | Metricool cambia su API                               | La lectura de vuelta falla y frena; una prueba diaria lo detecta antes                 |
+| 73  | Alguien sin permiso intenta programar                 | Solo admins y miembros del proyecto. Siempre queda quién fue                           |
+| 74  | Hay que apagar la integración                         | Se dejan de **crear** envíos. Frenar, cancelar y vigilar siguen andando                |
 
 ---
 
@@ -496,14 +499,14 @@ cliente lee «Programada». Propuesta:
 
 ### 8.1 Pruebas A/B
 
-| Prueba | Cómo | Se puede desde Ops |
-| --- | --- | --- |
+| Prueba                                                                              | Cómo                                                                                                           | Se puede desde Ops                                                                                                               |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | **Reels de prueba de Instagram**: se muestran primero a quienes no siguen la cuenta | El guion ya tiene ganchos A/B/C. Se graban dos, salen como prueba, a las 72 h se compara y el mejor va al feed | **Sí.** El equipo ya usó 2 (tipo `TRIAL_REEL`). Pide cuenta profesional pública y más de 200 seguidores; no admite colaboradores |
-| Horario | Mismo formato en dos horarios durante 4 semanas | Sí |
-| Portada o primera línea | Comparar series parecidas, sin repetir el mismo reel | Sí, es orientativo |
-| Reels de página de Facebook, 2 a 4 versiones | Función propia de Meta | Hay que integrarse directo con Meta |
-| Título y miniatura en YouTube | Solo a mano en YouTube Studio; no sirve para Shorts | No |
-| Anuncios | Ya existe en Marketwise | Usarla con el gancho ganador |
+| Horario                                                                             | Mismo formato en dos horarios durante 4 semanas                                                                | Sí                                                                                                                               |
+| Portada o primera línea                                                             | Comparar series parecidas, sin repetir el mismo reel                                                           | Sí, es orientativo                                                                                                               |
+| Reels de página de Facebook, 2 a 4 versiones                                        | Función propia de Meta                                                                                         | Hay que integrarse directo con Meta                                                                                              |
+| Título y miniatura en YouTube                                                       | Solo a mano en YouTube Studio; no sirve para Shorts                                                            | No                                                                                                                               |
+| Anuncios                                                                            | Ya existe en Marketwise                                                                                        | Usarla con el gancho ganador                                                                                                     |
 
 La primera es la que conviene: usa lo que el equipo ya escribe. Los resultados se pueden leer de Marketwise,
 que guarda las métricas por día, y se cruzan por el link del posteo.
@@ -512,16 +515,16 @@ que guarda las métricas por día, y se cruzan por el link del posteo.
 
 Uso en las 2.012 publicaciones:
 
-| Función | Uso | Para qué |
-| --- | --- | --- |
-| Texto alternativo | 0 | Accesibilidad y búsqueda. Se puede sugerir y confirmar |
-| Primer comentario | 0 | Links y hashtags fuera del copy (no en reels ni historias) |
-| Etiquetar cuentas en la imagen | 0 | Alcance con proveedores y clientes |
-| Etiquetar productos | 0 | Marcas con tienda de Instagram |
-| Ubicación | 1 | Gastronomía y locales |
-| Colaboradores | 14 | Suma la audiencia de la otra cuenta |
-| Aviso de contenido hecho con IA | 0 | TikTok y Meta lo piden cuando corresponde |
-| Etiquetas de Metricool | 0 | Separar pilares y campañas en los informes |
+| Función                         | Uso | Para qué                                                   |
+| ------------------------------- | --- | ---------------------------------------------------------- |
+| Texto alternativo               | 0   | Accesibilidad y búsqueda. Se puede sugerir y confirmar     |
+| Primer comentario               | 0   | Links y hashtags fuera del copy (no en reels ni historias) |
+| Etiquetar cuentas en la imagen  | 0   | Alcance con proveedores y clientes                         |
+| Etiquetar productos             | 0   | Marcas con tienda de Instagram                             |
+| Ubicación                       | 1   | Gastronomía y locales                                      |
+| Colaboradores                   | 14  | Suma la audiencia de la otra cuenta                        |
+| Aviso de contenido hecho con IA | 0   | TikTok y Meta lo piden cuando corresponde                  |
+| Etiquetas de Metricool          | 0   | Separar pilares y campañas en los informes                 |
 
 ### 8.3 Horarios
 
@@ -543,19 +546,19 @@ Cada etapa se usa antes de pasar a la siguiente.
 borradores y una publicación programada para diciembre de 2027. Se borró todo, no salió nada y el calendario
 quedó igual que antes; en la lista de eliminadas y en el almacenamiento de Metricool quedan los rastros de prueba.
 
-| Pregunta | Resultado |
-| --- | --- |
-| ¿Cambia el id al editar? | Sí, en cada edición completa. El `uuid` no. Cambiar solo la fecha y restaurar conservan los dos |
-| ¿Editar sin mandar un campo lo borra? | Sí |
-| ¿Se conserva la dirección del archivo? | Sí, también al editar y restaurar. El orden de 3, 4 y 11 archivos también |
-| ¿Hay clave contra duplicados? | No |
-| ¿Restaurar devuelve lo mismo? | Sí, con su última versión |
-| ¿Cómo son los errores? | 400 con el campo y los valores válidos; 404 si no existe; 500 sin detalle con un link externo que no es un archivo, y no creó nada |
-| ¿Descarta archivos sin avisar? | Sí, en un caso: el mismo archivo repetido 3 u 11 veces quedó en 2. La lectura de vuelta lo ve |
-| Sin zona horaria | Usó la de la marca. Se manda siempre igual |
-| ¿Se puede pausar y reanudar? | Sí: pasar a borrador y volver a programar funciona. Cada paso cambia el id |
-| ¿Controla el contenido al programar? | No (sección 5). También deja reanudar un borrador con datos malos |
-| Texto alternativo | Tiene que haber uno por archivo; si la cantidad no coincide, rechaza la edición |
+| Pregunta                               | Resultado                                                                                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| ¿Cambia el id al editar?               | Sí, en cada edición completa. El `uuid` no. Cambiar solo la fecha y restaurar conservan los dos                                    |
+| ¿Editar sin mandar un campo lo borra?  | Sí                                                                                                                                 |
+| ¿Se conserva la dirección del archivo? | Sí, también al editar y restaurar. El orden de 3, 4 y 11 archivos también                                                          |
+| ¿Hay clave contra duplicados?          | No                                                                                                                                 |
+| ¿Restaurar devuelve lo mismo?          | Sí, con su última versión                                                                                                          |
+| ¿Cómo son los errores?                 | 400 con el campo y los valores válidos; 404 si no existe; 500 sin detalle con un link externo que no es un archivo, y no creó nada |
+| ¿Descarta archivos sin avisar?         | Sí, en un caso: el mismo archivo repetido 3 u 11 veces quedó en 2. La lectura de vuelta lo ve                                      |
+| Sin zona horaria                       | Usó la de la marca. Se manda siempre igual                                                                                         |
+| ¿Se puede pausar y reanudar?           | Sí: pasar a borrador y volver a programar funciona. Cada paso cambia el id                                                         |
+| ¿Controla el contenido al programar?   | No (sección 5). También deja reanudar un borrador con datos malos                                                                  |
+| Texto alternativo                      | Tiene que haber uno por archivo; si la cantidad no coincide, rechaza la edición                                                    |
 
 Falta:
 
@@ -571,6 +574,11 @@ Falta:
 **1. Ver.** Sin escribir en Metricool: vincular cada marca con su cuenta, leer lo programado, página
 Programación, avisos, guardia, «cubre a» y Mis marcas con números reales. Ya sirve sola: las repeticiones de
 2.2 se habrían visto acá.
+
+Construida el 21/12/2026 en la rama `feat/metricool`, sin desplegar. Pasando diciembre real por la vigilancia
+(43 cuentas), dio 11 avisos, ninguno falso. Para ponerla en marcha: cargar las dos variables de 4.9 en el
+servidor, desplegar, y que un admin vincule cada marca desde la pestaña Marca. Al vincular, lo que falló más
+de 24 horas antes no avisa: se ve en la página, pero no manda mail.
 
 **2. Preparar.** Ficha, copy final, controles, nota de la marca, huella de lo aprobado y estado Aprobado.
 
@@ -591,7 +599,7 @@ diferencias, y el resto.
 ### Arreglos previos encontrados en la auditoría
 
 1. **El control de links de Drive no corre en producción.** La tarea `check_portal_drive_links` falla cada 2
-   horas por no estar registrada en `CELERY_IMPORTS`. Es una línea.
+   horas por no estar registrada en `CELERY_IMPORTS`. Corregido en la rama; falta desplegarlo.
 2. Guardar un guion elimina la segunda red de la publicación (`_sync_labels`).
 3. El cliente puede deshacer su aprobación sobre algo que ya avanzó de estado (4.9).
 4. Para revisar duración y formato de los videos falta `ffprobe` en la imagen del servidor.
@@ -601,7 +609,7 @@ diferencias, y el resto.
 ## 10. Marcas sin par claro
 
 8 marcas con proyecto en Meraki no tienen una cuenta en Metricool con el mismo nombre, y 3 están en Metricool
-sin ninguna red conectada. Se resuelven a mano en la etapa 1.
+sin ninguna red conectada. Un admin las resuelve a mano al vincular.
 
 ## 11. Decisiones
 

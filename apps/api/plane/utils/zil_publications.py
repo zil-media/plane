@@ -32,6 +32,7 @@ from plane.db.models import (
     WorkspaceMember,
     ZilBrandCover,
     ZilBrandProject,
+    ZilBrandResponsible,
     ZilJobBeat,
     ZilMetricoolAccount,
     ZilMetricoolPost,
@@ -401,6 +402,22 @@ def brand_people(zil_brand_id, now):
     return list(people.values())
 
 
+def weekend_duty(zil_brand_id, friday):
+    """Who answers for the brand on Saturday and Sunday: its Responsables, or who covers them that day."""
+    responsibles = ZilBrandResponsible.objects.filter(zil_brand_id=zil_brand_id, member__is_active=True).select_related(
+        "member"
+    )
+    names = []
+    for days in (1, 2):
+        covers = covers_today(zil_brand_id, friday + timedelta(days=days))
+        for row in responsibles:
+            user = covers.get(row.member_id, row.member)
+            name = (user.display_name or user.first_name or user.email).strip()
+            if name not in names:
+                names.append(name)
+    return names
+
+
 def _admins(mappings):
     """[(user, mapping)] of the admins of the workspaces these projects are in."""
     people = {}
@@ -748,7 +765,8 @@ def _summary_end(today):
 
 def send_summaries(now=None):
     """Each person's posts of the day, brand by brand, with what needs them. On Fridays, through
-    Monday. Nobody gets an empty one. Returns how many people it was sent to."""
+    Monday and with who is on duty. Nobody gets an empty one, and an address that fails doesn't leave
+    the rest without theirs. Returns how many people it was sent to."""
     from plane.utils.agent_pipeline import notify
 
     now = now or timezone.now()
@@ -778,20 +796,29 @@ def send_summaries(now=None):
         if len(posts) > 12:
             lines.append(f"• y {len(posts) - 12} más")
         lines += [f"Atención: {alert_lines(alert)[0]}" for alert in alerts[:8]]
+        if friday:
+            lines.append(f"Guardia: {', '.join(weekend_duty(account.zil_brand_id, now)) or 'sin Responsable asignado'}")
         for user, mapping in brand_people(account.zil_brand_id, now):
             per_person[user].append((mapping, lines))
     beat = last_beat()
     late = beat is None or now - beat > STALE
+    sent = 0
     for user, brands in per_person.items():
         lines = [line for _, brand_lines in brands for line in brand_lines]
         if late:
             lines.insert(0, "Ojo: Ops no está pudiendo leer Metricool, así que esto puede estar desactualizado.")
-        notify.send(
-            user.email,
-            "Lo que sale hasta el lunes" if friday else "Lo que sale hoy",
-            "Lo que sale hasta el lunes" if friday else "Lo que sale hoy",
-            [notify.greeting(user), *lines],
-            "Ver mis marcas",
-            _web(f"{brands[0][0].workspace.slug}/my-brands"),
-        )
-    return len(per_person)
+        title = "Lo que sale hasta el lunes" if friday else "Lo que sale hoy"
+        try:
+            notify.send(
+                user.email,
+                title,
+                title,
+                [notify.greeting(user), *lines],
+                "Ver mis marcas",
+                _web(f"{brands[0][0].workspace.slug}/my-brands"),
+            )
+        except Exception:
+            logger.exception("metricool summary not sent")
+            continue
+        sent += 1
+    return sent
