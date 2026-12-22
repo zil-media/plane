@@ -3,8 +3,8 @@
 Plan para que el equipo de social media programe el mes de una marca desde Ops, sin copiar y pegar,
 y para que toda publicación programada quede vigilada hasta que esté en la red.
 
-Estado: **plan, nada construido**. De Metricool solo se leyó; no se creó, editó ni borró nada. Este
-repositorio es público, así que los casos van sin el nombre del cliente.
+Estado: **plan, nada construido**. En Metricool solo se escribieron borradores de prueba en una cuenta
+propia, ya borrados (sección 9, etapa 0). Este repositorio es público, así que los casos van sin el nombre del cliente.
 
 El borrador lo revisaron dos agentes: uno en el papel de social media y otro buscando cómo hacerlo fallar.
 Sus observaciones ya están incorporadas.
@@ -245,33 +245,41 @@ contra el historial. Si avisa en más de 1 de cada 10, no se activa: el equipo d
 
 ### 4.5 Enviar sin duplicar
 
-La documentación de Metricool no describe una clave contra duplicados (hay un parámetro `jobId` sin
-explicar, que se prueba en la etapa 0). El orden es:
+Metricool no tiene clave contra duplicados. Probado: dos envíos iguales crean dos publicaciones, también con
+el mismo `jobId`, y no acepta un `uuid` propio al crear. El orden es:
 
 1. **Se guarda la intención** en Ops, con un bloqueo por **red y @cuenta**, no por marca: hay sucursales que
    comparten la misma cuenta de TikTok. Dos clics o dos personas son un solo envío.
 2. **Se comprueba la cuenta.** El @ de esa red en Metricool tiene que ser el que se vinculó. Si alguien
    conectó otra cuenta, frena.
-3. **Se sube el archivo una vez por envío** y su dirección final se guarda **antes** de crear. Instagram y
+3. **Se sube el archivo una vez por envío** y su dirección final se guarda **antes** de crear (`convertedFileUrl`, que se conserva igual al leer). Instagram y
    TikTok suben cada uno el suyo. Un reintento usa la dirección guardada y nunca vuelve a subir.
 4. **Se busca** si ya existe: misma cuenta, red y dirección. Sin archivo, se compara fecha, tipo y texto.
    Nunca se vincula una publicación que ya pertenece a otro envío.
 5. **Se crea**, con la zona horaria de Argentina escrita.
 6. **Se lee de vuelta** y se compara todo: fecha y zona, texto, cantidad y orden de archivos, tipo, portada,
    red, colaboradores, **publicación automática activada, que no sea borrador ni espere aprobación, y la
-   privacidad de TikTok**. Sin esos últimos, algo «cargado bien» termina en un recordatorio al celular.
+   privacidad de TikTok**. Un borrador figura con estado «pendiente», igual que una programada: hay que mirar
+   el campo `draft`. Sin esos últimos, algo «cargado bien» termina en un recordatorio al celular.
 7. **Si se corta la respuesta al crear, no se reenvía.** Queda «Sin confirmar» y se busca dos veces, con unos
    minutos entre ambas. Si aparece, se vincula. Si no aparece, decide una persona. El aviso sale antes de la
    hora de publicación.
 
 ### 4.6 Editar y cancelar sin pisar a nadie
 
-- **Fecha y hora**: Metricool permite cambiar solo eso, sin tocar el resto.
+- **La publicación se sigue por su `uuid`, no por el id.** Cada edición completa le cambia el id y el anterior
+  deja de existir; el `uuid` se mantiene. Quien guarde solo el id la da por borrada después de la primera
+  edición, y sigue viva.
+- **Fecha y hora**: Metricool permite cambiar solo eso, sin tocar el resto ni el id.
 - **Lo demás** exige mandar la publicación completa. Se lee, se compara con la última copia guardada y, si
   alguien la tocó en Metricool, **frena y muestra la diferencia**. Si no, se devuelve el mismo objeto con el
-  cambio puesto: 551 publicaciones traen datos que la documentación no menciona y se perderían.
+  cambio puesto. Un campo que no se manda se borra (primer comentario, texto alternativo y tipo), y 551
+  publicaciones traen datos que la documentación no menciona.
+- **Escribir con un id viejo da error 404.** Sirve de freno si otro la editó en el medio: se busca por `uuid`,
+  se relee y se compara.
 - **Antes de escribir** se mira el estado. Si está publicando o publicada, no se edita: podría salir otra vez.
-- **Cancelar**: se mira el estado, se borra, y se comprueba en la lista de eliminadas. Se sigue mirando hasta
+- **Cancelar**: se mira el estado, se borra, y se comprueba por `uuid` en la lista de eliminadas y en el
+  calendario. Un 404 al borrar **no** significa cancelada: puede ser un id viejo. Se sigue mirando hasta
   4 horas después de su hora, porque en Metricool se puede borrar algo que ya salió, o restaurar lo borrado.
 
 ### 4.7 Vigilancia
@@ -292,7 +300,7 @@ Metricool no avisa a sistemas externos, así que Ops pregunta.
 
 - **Si falla una conexión, todas las publicaciones futuras de esa cuenta** se marcan en riesgo en el momento.
   Eso habría cortado las repeticiones de 2.2.
-- **«No está» no prueba que la borraron.** Se busca por id y en la lista de eliminadas. Si desaparecen muchas
+- **«No está» no prueba que la borraron.** Se busca por `uuid` en el calendario y en la lista de eliminadas. Si desaparecen muchas
   a la vez, se trata como una caída de Metricool y no se toca nada.
 - **Mira aunque el item no exista** o la marca esté archivada: lo programado puede salir igual.
 
@@ -311,7 +319,7 @@ Ops no tiene hoy avisos push al celular. El canal de la guardia es una decisión
 | --- | --- |
 | Cuenta de Metricool de la marca y @ de cada red | `ZilBrandOps`, compartida entre Meraki y Zil. Única en la base |
 | `ZilPublication`: ficha y huella de lo aprobado | `db/models/zil_brand.py` |
-| `ZilPublicationTarget`: uno por red, con id de Metricool, estado, link y copia de lo enviado | ídem |
+| `ZilPublicationTarget`: uno por red, con `uuid` e id de Metricool, estado, link y copia de lo enviado | ídem |
 | `ZilPublicationEvent`: historial de quién hizo qué | ídem |
 | Cliente de la API: única puerta de escritura | `utils/zil_metricool.py` |
 | Revisión, envío, comparación, cancelación | `utils/zil_publications.py` |
@@ -338,6 +346,10 @@ Ops no tiene hoy avisos push al celular. El canal de la guardia es una decisión
 ---
 
 ## 5. Controles antes de programar
+
+Metricool no hace estos controles al cargar un borrador: aceptó un copy de 2.300 caracteres, 31 hashtags, una
+publicación sin archivo, un link roto y una red que la marca no tiene conectada. Ops no puede contar con que
+avise.
 
 **Bloquea** = va a fallar o va a salir mal. **Avisa** = se ve al lado del campo y se acepta con «Está bien».
 
@@ -411,7 +423,7 @@ Ops no tiene hoy avisos push al celular. El canal de la guardia es una decisión
 | 31 | El cliente toca «Deshacer» después del envío | No se deshace solo: avisa al equipo, que decide si frenarla |
 | 32 | La editan en Metricool | Muestra la diferencia: «Traer a Ops» o «Volver a lo de Ops» |
 | 33 | La editan en Metricool y en Ops a la vez | Ops relee antes de escribir, frena y muestra las dos |
-| 34 | La borran en Metricool | Comprueba que esté eliminada: reprogramar o cancelar |
+| 34 | La borran en Metricool | Comprueba por `uuid` que esté eliminada, y no solo editada: reprogramar o cancelar |
 | 35 | Restauran en Metricool algo cancelado | Avisa que va a salir y ofrece cancelarla de nuevo |
 | 36 | La pasan a borrador en Metricool | Avisa: así no va a salir. No avisa si la pausó Ops |
 | 37 | Cargan algo a mano en Metricool | Aparece como «Cargada por fuera», para vincular. Hoy hay 161 futuras |
@@ -525,19 +537,29 @@ tienen Instagram conectado directo y no a través de Facebook, igual que otras 1
 
 Cada etapa se usa antes de pasar a la siguiente.
 
-**0. Probar Metricool de verdad** (necesita OK: escribe en la cuenta). Con borradores a fecha lejana en la
-cuenta propia ZIL LATAM, que no tiene nada cargado, y se borran al final. Hay que saber:
+**0. Probar Metricool de verdad.** Primera parte hecha el 21/12/2026 en la cuenta propia ZIL LATAM, solo con
+borradores para diciembre de 2027. Se borraron todos y el calendario quedó igual que antes; en la lista de
+eliminadas y en el almacenamiento de Metricool quedan los rastros de prueba.
 
-- Si el id cambia al editar o restaurar, y si editar sin mandar un campo lo borra.
-- Si la dirección del archivo subido se conserva al leer: de eso depende 4.5. Si no se conserva, la búsqueda
-  se hace por fecha, tipo y texto.
-- Si `jobId` o el `uuid` propio sirven como clave contra duplicados.
-- Qué devuelve al fallar, y si se puede pasar a borrador y volver, también con la fecha vencida.
+| Pregunta | Resultado |
+| --- | --- |
+| ¿Cambia el id al editar? | Sí, en cada edición completa. El `uuid` no. Cambiar solo la fecha y restaurar conservan los dos |
+| ¿Editar sin mandar un campo lo borra? | Sí |
+| ¿Se conserva la dirección del archivo? | Sí, también al editar y restaurar. El orden de 3, 4 y 11 archivos también |
+| ¿Hay clave contra duplicados? | No |
+| ¿Restaurar devuelve lo mismo? | Sí, con su última versión |
+| ¿Cómo son los errores? | 400 con el campo y los valores válidos; 404 si no existe; 500 sin detalle con un link externo que no es un archivo, y no creó nada |
+| ¿Descarta archivos sin avisar? | Sí, en un caso: el mismo archivo repetido 3 u 11 veces quedó en 2. La lectura de vuelta lo ve |
+| Sin zona horaria | Usó la de la marca. Se manda siempre igual |
+
+Falta, y no se puede ver con borradores:
+
+- Si al programar de verdad Metricool controla lo que el borrador acepta, y si se puede pasar a borrador y
+  volver. Necesita programar algo a fecha lejana.
+- Qué pasa al editar o borrar algo que está saliendo. Necesita una publicación real en una cuenta propia.
 - Cómo se ve una cuenta desconectada antes de que falle. Los campos de vencimiento que trae cada marca hoy
   están vacíos.
-
-Editar o borrar algo que está saliendo no se puede probar con borradores: necesita una publicación real en
-una cuenta propia, y un OK aparte.
+- Si una edición hecha desde la web de Metricool también cambia el id.
 
 **1. Ver.** Sin escribir en Metricool: vincular cada marca con su cuenta, leer lo programado, página
 Programación, avisos, guardia, «cubre a» y Mis marcas con números reales. Ya sirve sola: las repeticiones de
