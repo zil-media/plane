@@ -19,6 +19,7 @@ from plane.db.models import (
     ZilMetricoolAccount,
     ZilMetricoolPost,
     ZilPostReview,
+    ZilPublicationAlert,
     ZilScript,
 )
 from plane.utils.zil_client_portal import (
@@ -157,6 +158,10 @@ def brand_board(mapping, first, last, now=None):
         },
         "calendar": dict(calendar),
         "metricool": metricool,
+        # the open alerts, not the month's failures: those a person already dealt with aren't pending
+        "attention": ZilPublicationAlert.objects.filter(account=account, resolved_at__isnull=True).count()
+        if account
+        else 0,
         "unscheduled": unscheduled,
         "unanswered_comments": sum(count for issue_id, count in waiting_answer.items() if issue_id not in changes),
         "last_client_visit_days": (today - max(visits).astimezone(TZ).date()).days if visits else None,

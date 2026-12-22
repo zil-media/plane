@@ -20,7 +20,7 @@ import {
   WorkItemsOutline,
 } from "@makeplane/propel/icons";
 import type { EUserProjectRoles } from "@plane/types";
-import { FileText, Store } from "lucide-react";
+import { CalendarCheck, FileText, Store } from "lucide-react";
 // plane ui
 // components
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
@@ -154,6 +154,17 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         sortOrder: 7,
       },
       {
+        i18n_key: "sidebar.publications",
+        key: "publications",
+        name: "Publications",
+        href: `/${slug}/projects/${id}/publications`,
+        icon: CalendarCheck,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        // what Metricool has scheduled for a Zil brand
+        shouldRender: isBrandProject,
+        sortOrder: 8,
+      },
+      {
         i18n_key: "sidebar.brand",
         key: "brand",
         name: "Brand",
@@ -162,7 +173,7 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
         // only a Zil brand's project has a brand sheet
         shouldRender: isBrandProject,
-        sortOrder: 8,
+        sortOrder: 9,
       },
     ],
     [project, isBrandProject]

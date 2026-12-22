@@ -236,6 +236,13 @@ export const coreRoutes: RouteConfigEntry[] = [
               "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/brand/page.tsx"
             ),
           ]),
+          // Zil publications ("Programación" tab of a brand's project: what Metricool has scheduled)
+          layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/publications/layout.tsx", [
+            route(
+              ":workspaceSlug/projects/:projectId/publications",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/publications/page.tsx"
+            ),
+          ]),
           // Zil scripts ("Guiones" tab of a brand's project, written straight in Ops)
           layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/script-batches/layout.tsx", [
             route(

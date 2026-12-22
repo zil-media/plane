@@ -17,7 +17,7 @@ import {
   WorkItemsOutline,
 } from "@makeplane/propel/icons";
 import type { EUserProjectRoles, IPartialProject } from "@plane/types";
-import { Store } from "lucide-react";
+import { CalendarCheck, Store } from "lucide-react";
 import type { TNavigationItem } from "@/components/navigation/tab-navigation-root";
 import { useZilProjectBrandProject } from "@/hooks/use-zil-brands";
 
@@ -104,6 +104,17 @@ export const useNavigationItems = ({
         sortOrder: 6,
       },
       {
+        i18n_key: "sidebar.publications",
+        key: "publications",
+        name: "Publications",
+        href: `/${slug}/projects/${id}/publications`,
+        icon: CalendarCheck,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        // what Metricool has scheduled for a Zil brand
+        shouldRender: isBrandProject,
+        sortOrder: 7,
+      },
+      {
         i18n_key: "sidebar.brand",
         key: "brand",
         name: "Brand",
@@ -112,7 +123,7 @@ export const useNavigationItems = ({
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
         // only a Zil brand's project has a brand sheet
         shouldRender: isBrandProject,
-        sortOrder: 7,
+        sortOrder: 8,
       },
     ],
     [project, isBrandProject]

@@ -5,7 +5,7 @@
 """The "Programación" tab of a brand, its Metricool account and the board of "Mis marcas"."""
 
 # Python imports
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
 # Django imports
 from django.db import IntegrityError
@@ -40,11 +40,14 @@ from plane.utils.zil_publications import (
 from ..base import BaseAPIView
 from .zil_brand import brand_mapping, serialize_brand_project
 
+# everything ahead is read once an hour
+ACCOUNT_STALE = timedelta(minutes=90)
 PLANNER_URL = "https://app.metricool.com/planner/calendar?blogId="
 
 
 def _iso(moment):
-    return moment.isoformat() if moment else None
+    """In the brands' time (Argentina), so its digits are the ones to show wherever it is read."""
+    return moment.astimezone(TZ).isoformat() if moment else None
 
 
 def _person(user):
@@ -98,15 +101,19 @@ def serialize_alert(alert, now):
         "at_risk": alert.at_risk,
         "opened_at": _iso(alert.opened_at),
         "taken_by": _person(alert.taken_by),
-        "post": serialize_post(alert.post, now) if alert.post else None,
+        # a connection's is only the one that gave it away
+        "post": serialize_post(alert.post, now)
+        if alert.post and alert.kind != ZilPublicationAlert.CONNECTION
+        else None,
         "metricool_url": f"{PLANNER_URL}{alert.account.blog_id}" if alert.account else None,
         "client_message": client_message(alert),
     }
 
 
 def _due(alert):
-    """What goes out first comes first; an account's own trouble, before any post."""
-    return (alert.post is not None, alert.post.publish_at if alert.post else alert.opened_at)
+    """An account's own trouble before any post's, then by the date of the post."""
+    of_a_post = alert.post is not None and alert.kind != ZilPublicationAlert.CONNECTION
+    return (of_a_post, alert.post.publish_at if of_a_post else alert.opened_at)
 
 
 def open_alerts(accounts):
@@ -115,7 +122,10 @@ def open_alerts(accounts):
     return sorted([a for a in alerts if a.account is None or a.account_id in accounts], key=_due)
 
 
-def watch_health(now):
+def watch_health(now, account=None):
+    """When Metricool was last read; for a brand, its account's own reading when that is what is late."""
+    if account is not None and account.checked_at is not None and now - account.checked_at > ACCOUNT_STALE:
+        return {"checked_at": _iso(account.checked_at), "stale": True}
     beat = last_beat()
     return {"checked_at": _iso(beat), "stale": beat is None or now - beat > STALE}
 
@@ -237,7 +247,7 @@ class ZilProjectPublicationsEndpoint(BaseAPIView):
             {
                 "enabled": metricool_enabled(),
                 "account": serialize_account(account) if account else None,
-                "watch": watch_health(now),
+                "watch": watch_health(now, account),
                 "alerts": [serialize_alert(a, now) for a in open_alerts({account.pk})] if account else [],
                 "posts": [serialize_post(post, now) for post in posts] if account else [],
             },

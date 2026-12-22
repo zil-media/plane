@@ -525,6 +525,8 @@ class TestEndpoints:
         assert [a["kind"] for a in data["alerts"]] == ["connection", "failed"]
         assert "@kfc" in data["alerts"][0]["client_message"]
         assert data["watch"]["stale"] is False
+        ZilMetricoolAccount.objects.update(checked_at=now - timedelta(minutes=95))
+        assert client.get(f"{project}/zil-publications/?month={month}").data["watch"]["stale"] is True
         assert client.get(f"{project}/zil-publications/?month=nope").status_code == 400
 
     def test_taking_and_closing_an_alert(self, api, account, metricool, mails, create_user):
@@ -623,7 +625,22 @@ class TestBoard:
         assert row["metricool"] == {"scheduled": 2, "published": 0, "failed": 0}
         assert (row["unscheduled"], row["unanswered_comments"], row["cms"]) == (1, 1, ["cm"])
         other = next(b for b in data["brands"] if b["brand_id"] == WENDYS)
+        assert row["attention"] == other["attention"] == 0
         assert other["metricool"] is None and other["last_client_visit_days"] is None
+
+    def test_a_failure_someone_dealt_with_is_not_pending(self, api, account, metricool, mails, cm):
+        client, base, _ = api
+        now = timezone.now()
+        metricool.add("bad", now - timedelta(minutes=5), status="ERROR", detail="Fatal")
+        watch(now)
+        url = f"{base}/zil-brands/board/?month={now.astimezone(TZ):%Y-%m}"
+
+        def row():
+            return next(b for b in client.get(url).data["brands"] if b["brand_id"] == KFC)
+
+        assert (row()["attention"], row()["metricool"]["failed"]) == (1, 1)
+        Alert.objects.update(resolved_at=now, resolved_by=cm)
+        assert (row()["attention"], row()["metricool"]["failed"]) == (0, 1)
 
     def test_only_the_brands_the_person_works_on(self, api, account, metricool, cm):
         client, base, _ = api

@@ -74,6 +74,9 @@ export type TZilBrandPerson = {
 /** The Responsable of one Business Unit (workspace) that works the brand; null while nobody is. */
 export type TZilBrandResponsible = { workspace_id: string; business_unit: string; member_id: string | null };
 
+/** Who gets a brand's notices instead of someone who is away; both days ("2026-12-24") included. */
+export type TZilBrandCover = { member_id: string; cover_id: string; starts_on: string; ends_on: string };
+
 /**
  * What Ops itself keeps on a brand, loaded from the "Marca" tab and shared by every workspace that
  * works it. Each field is saved whole; `team` is read-only (who Zil put on the brand).
@@ -84,6 +87,7 @@ export type TZilBrandOps = {
   responsibles: TZilBrandResponsible[];
   materials_links: TZilBrandLink[];
   finals_links: TZilBrandLink[];
+  covers: TZilBrandCover[];
   team: TZilBrandPerson[];
 };
 

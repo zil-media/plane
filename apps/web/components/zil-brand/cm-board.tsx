@@ -6,27 +6,27 @@
 
 import { useMemo, useState } from "react";
 import { orderBy } from "lodash-es";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
+import { Loader } from "@plane/blocks/skeleton";
 import { cn } from "@plane/utils";
+// components
+import { AttentionList, WatchStatus } from "@/components/zil-publications/attention-list";
+import { MonthSwitcher, currentMonthIndex, monthParam } from "@/components/zil-publications/month-switcher";
+// hooks
+import { useZilBoard } from "@/hooks/use-zil-publications";
+import type { TZilBoardBrand } from "@/services/zil-publications.service";
 // local imports
 import { ZilBrandLogo } from "./brand-logo";
-import { CM_BOARD_SAMPLE, CM_BOARD_SAMPLE_MONTH } from "./cm-board-sample";
-import type { TCmBoardBrand } from "./cm-board-sample";
-
-/**
- * PROTOTYPE: the community-manager board of "Mis marcas", fed by the hardcoded cm-board-sample.ts.
- * Everything below the sample is derived from its counts, so wiring a real source only replaces the sample.
- */
 
 type TPendingFilter = "all" | "client" | "team";
 type TStatus = "not_started" | "in_progress" | "sent" | "approved" | "scheduled";
 
 type TRow = {
-  brand: TCmBoardBrand;
+  brand: TZilBoardBrand;
   total: number;
   status: TStatus;
   pendingClient: number;
@@ -35,10 +35,10 @@ type TRow = {
   next: { key: TNextKey; count: number } | null;
 };
 
-type TNextKey = "failed" | "comments" | "changes" | "missing_media" | "unscheduled" | "unsent" | "waiting";
+type TNextKey = "attention" | "comments" | "changes" | "missing_media" | "unscheduled" | "unsent" | "waiting";
 
 /** The furthest stage that at least half of the month's posts reached. */
-function deriveStatus(brand: TCmBoardBrand, total: number): TStatus {
+function deriveStatus(brand: TZilBoardBrand, total: number): TStatus {
   const { unsent, waiting, changes, approved } = brand.calendar;
   const inMetricool = (brand.metricool?.scheduled ?? 0) + (brand.metricool?.published ?? 0);
   const scriptsTotal = Object.values(brand.scripts).reduce((sum, n) => sum + n, 0);
@@ -50,43 +50,38 @@ function deriveStatus(brand: TCmBoardBrand, total: number): TStatus {
   return "in_progress";
 }
 
-/** The first non-zero of the candidates, in order of urgency (a failed post before a draft). */
+/** The first non-zero of the candidates, in order of urgency (what is wrong in Metricool before a draft). */
 function nextUp(candidates: [TNextKey, number][]): TRow["next"] {
   const found = candidates.find(([, count]) => count > 0);
   return found ? { key: found[0], count: found[1] } : null;
 }
 
-function buildRow(brand: TCmBoardBrand): TRow {
-  const { unsent, waiting, changes, approved, missingMedia } = brand.calendar;
+function buildRow(brand: TZilBoardBrand): TRow {
+  const { unsent, waiting, changes, approved, missing_media: missingMedia } = brand.calendar;
   const total = unsent + waiting + changes + approved;
-  const scheduled = brand.metricool?.scheduled ?? 0;
-  const published = brand.metricool?.published ?? 0;
-  const failed = brand.metricool?.failed ?? 0;
-  // without a Metricool account nothing can be "approved but not scheduled": there is nowhere to schedule it
-  const approvedUnscheduled = brand.metricool ? Math.max(0, approved - scheduled - published - failed) : 0;
   return {
     brand,
     total,
     status: deriveStatus(brand, total),
     // the client owes us an answer on what we sent; the team owes everything else
-    pendingClient: waiting + brand.scripts.withClient,
+    pendingClient: waiting + brand.scripts.with_client,
     pendingTeam:
       unsent +
       changes +
       missingMedia +
       brand.scripts.draft +
       brand.scripts.changes +
-      approvedUnscheduled +
-      failed +
-      brand.unansweredComments,
+      brand.unscheduled +
+      brand.attention +
+      brand.unanswered_comments,
     next: nextUp([
-      ["failed", failed],
-      ["comments", brand.unansweredComments],
+      ["attention", brand.attention],
+      ["comments", brand.unanswered_comments],
       ["changes", changes + brand.scripts.changes],
       ["missing_media", missingMedia],
-      ["unscheduled", approvedUnscheduled],
+      ["unscheduled", brand.unscheduled],
       ["unsent", unsent + brand.scripts.draft],
-      ["waiting", waiting + brand.scripts.withClient],
+      ["waiting", waiting + brand.scripts.with_client],
     ]),
   };
 }
@@ -114,7 +109,7 @@ function BrandRow({ row, workspaceSlug }: { row: TRow; workspaceSlug: string }) 
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const { brand, total, status, pendingClient, pendingTeam, next } = row;
-  const href = `/${workspaceSlug}/projects/${brand.projectId}/issues`;
+  const base = `/${workspaceSlug}/projects/${brand.project_id}`;
   const cms = brand.cms.join(", ");
   return (
     <li className="border-b border-subtle last:border-b-0">
@@ -122,10 +117,10 @@ function BrandRow({ row, workspaceSlug }: { row: TRow; workspaceSlug: string }) 
         type="button"
         onClick={() => setOpen((now) => !now)}
         aria-expanded={open}
-        className="grid w-full grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1.3fr)_auto] items-center gap-4 px-4 py-3 text-left hover:bg-layer-1"
+        className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 text-left hover:bg-layer-1 md:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1.3fr)_auto]"
       >
         <span className="flex min-w-0 items-center gap-3">
-          <ZilBrandLogo name={brand.name} color={brand.color} size={28} />
+          <ZilBrandLogo name={brand.name} logoUrl={brand.logo_url} color={brand.color} size={28} />
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-14 font-medium text-primary" title={brand.name}>
               {brand.name}
@@ -135,7 +130,7 @@ function BrandRow({ row, workspaceSlug }: { row: TRow; workspaceSlug: string }) 
             </span>
           </span>
         </span>
-        <span className="flex min-w-0 flex-col">
+        <span className="hidden min-w-0 flex-col md:flex">
           <span className="truncate text-13 text-primary">{t(`zil_brand.board.status_${status}`)}</span>
           <span className="truncate text-12 text-tertiary">
             {total > 0
@@ -145,13 +140,13 @@ function BrandRow({ row, workspaceSlug }: { row: TRow; workspaceSlug: string }) 
         </span>
         <span
           className={cn(
-            "min-w-0 truncate text-13",
-            next?.key === "failed" ? "text-danger-primary" : next ? "text-primary" : "text-tertiary"
+            "min-w-0 text-13 md:truncate",
+            next?.key === "attention" ? "text-danger-primary" : next ? "text-primary" : "text-tertiary"
           )}
         >
           {next ? t(`zil_brand.board.next_${next.key}`, { count: next.count }) : t("zil_brand.board.nothing_pending")}
         </span>
-        <span className="flex min-w-0 flex-col text-12 text-tertiary">
+        <span className="hidden min-w-0 flex-col text-12 text-tertiary md:flex">
           <span className="truncate">
             {[
               pendingClient > 0 && t("zil_brand.board.pending_client", { count: pendingClient }),
@@ -161,17 +156,17 @@ function BrandRow({ row, workspaceSlug }: { row: TRow; workspaceSlug: string }) 
               .join(" · ")}
           </span>
           <span className="truncate">
-            {brand.lastClientVisitDays === null
+            {brand.last_client_visit_days === null
               ? t("zil_brand.board.last_visit_never_short")
               : t("zil_brand.board.last_visit_short", {
-                  when: formatLastVisit(brand.lastClientVisitDays, t).toLowerCase(),
+                  when: formatLastVisit(brand.last_client_visit_days, t).toLowerCase(),
                 })}
           </span>
         </span>
         <ChevronDown className={cn("size-4 text-tertiary transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <div className="flex flex-col gap-3 px-4 pb-4 pl-[3.75rem]">
+        <div className="flex flex-col gap-3 px-4 pb-4 md:pl-[3.75rem]">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1">
               <span className="text-12 font-medium text-secondary">{t("zil_brand.board.col_scripts")}</span>
@@ -180,7 +175,7 @@ function BrandRow({ row, workspaceSlug }: { row: TRow; workspaceSlug: string }) 
                   <span className="text-12 text-tertiary">{t("zil_brand.board.no_scripts")}</span>
                 )}
                 <Count value={brand.scripts.draft} label={t("zil_brand.board.scripts_draft")} />
-                <Count value={brand.scripts.withClient} label={t("zil_brand.board.scripts_with_client")} />
+                <Count value={brand.scripts.with_client} label={t("zil_brand.board.scripts_with_client")} />
                 <Count value={brand.scripts.changes} label={t("zil_brand.board.scripts_changes")} />
                 <Count value={brand.scripts.approved} label={t("zil_brand.board.scripts_approved")} />
               </div>
@@ -192,7 +187,7 @@ function BrandRow({ row, workspaceSlug }: { row: TRow; workspaceSlug: string }) 
                 <Count value={brand.calendar.waiting} label={t("zil_brand.board.calendar_waiting")} />
                 <Count value={brand.calendar.changes} label={t("zil_brand.board.calendar_changes")} />
                 <Count value={brand.calendar.approved} label={t("zil_brand.board.calendar_approved")} />
-                <Count value={brand.calendar.missingMedia} label={t("zil_brand.board.calendar_missing_media")} />
+                <Count value={brand.calendar.missing_media} label={t("zil_brand.board.calendar_missing_media")} />
               </div>
             </div>
             <div className="flex flex-col gap-1">
@@ -211,9 +206,16 @@ function BrandRow({ row, workspaceSlug }: { row: TRow; workspaceSlug: string }) 
               )}
             </div>
           </div>
-          <Link href={href} className="w-fit text-13 text-accent-primary hover:underline">
-            {t("zil_brand.board.open_brand")}
-          </Link>
+          <div className="flex flex-wrap gap-4">
+            <Link href={`${base}/issues`} className="w-fit text-13 text-accent-primary hover:underline">
+              {t("zil_brand.board.open_brand")}
+            </Link>
+            {brand.metricool && (
+              <Link href={`${base}/publications`} className="w-fit text-13 text-accent-primary hover:underline">
+                {t("sidebar.publications")}
+              </Link>
+            )}
+          </div>
         </div>
       )}
     </li>
@@ -226,22 +228,19 @@ type Props = {
 
 export function ZilCmBoard({ workspaceSlug }: Props) {
   const { t } = useTranslation();
-  const [monthIndex, setMonthIndex] = useState(CM_BOARD_SAMPLE_MONTH.year * 12 + CM_BOARD_SAMPLE_MONTH.month);
+  const [monthIndex, setMonthIndex] = useState(currentMonthIndex);
   const [pending, setPending] = useState<TPendingFilter>("all");
-
-  const year = Math.floor(monthIndex / 12);
-  const month = monthIndex % 12;
-  const hasData = year === CM_BOARD_SAMPLE_MONTH.year && month === CM_BOARD_SAMPLE_MONTH.month;
+  const { data, error, mutate } = useZilBoard(workspaceSlug, monthParam(monthIndex));
 
   // most pending first; the brand name keeps ties stable
   const rows = useMemo(
     () =>
       orderBy(
-        CM_BOARD_SAMPLE.map(buildRow),
+        (data?.brands ?? []).map(buildRow),
         [(row) => row.pendingClient + row.pendingTeam, (row) => row.brand.name],
         ["desc", "asc"]
       ),
-    []
+    [data?.brands]
   );
 
   const visible = rows.filter((row) => {
@@ -255,36 +254,31 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-18 font-semibold text-primary">{t("zil_brand.my_brands")}</h1>
-          <p className="text-13 text-tertiary">{t("zil_brand.board.sample_notice")}</p>
+          {error ? (
+            <p className="text-13 text-danger-primary" role="alert">
+              {t("zil_brand.board.load_error")}
+            </p>
+          ) : (
+            data?.watch && <WatchStatus watch={data.watch} />
+          )}
         </div>
-        <div className="flex items-center gap-1 text-14 text-primary">
-          <button
-            type="button"
-            onClick={() => setMonthIndex((current) => current - 1)}
-            aria-label={t("zil_brand.board.previous_month")}
-            className="rounded-sm p-1 text-tertiary hover:bg-layer-1 hover:text-secondary"
-          >
-            <ChevronLeft className="size-4" />
-          </button>
-          <span className="min-w-32 text-center font-medium">
-            {t(`zil_brand.board.month_${month}`)} {year}
-          </span>
-          <button
-            type="button"
-            onClick={() => setMonthIndex((current) => current + 1)}
-            aria-label={t("zil_brand.board.next_month")}
-            className="rounded-sm p-1 text-tertiary hover:bg-layer-1 hover:text-secondary"
-          >
-            <ChevronRight className="size-4" />
-          </button>
-        </div>
+        <MonthSwitcher monthIndex={monthIndex} onChange={setMonthIndex} />
       </div>
 
-      {!hasData ? (
-        <div className="flex flex-col gap-1 rounded-md border border-subtle p-6">
-          <p className="text-13 text-primary">{t("zil_brand.board.empty_month")}</p>
-          <p className="text-13 text-tertiary">{t("zil_brand.board.empty_month_hint")}</p>
-        </div>
+      {data && (
+        <AttentionList alerts={data.alerts} workspaceSlug={workspaceSlug} limit={3} onChanged={() => mutate()} />
+      )}
+
+      {!data ? (
+        !error && (
+          <Loader className="flex flex-col gap-3">
+            <Loader.Item height="56px" />
+            <Loader.Item height="56px" />
+            <Loader.Item height="56px" />
+          </Loader>
+        )
+      ) : data.brands.length === 0 ? (
+        <p className="rounded-md border border-subtle p-6 text-13 text-tertiary">{t("zil_brand.no_brands")}</p>
       ) : (
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
@@ -308,7 +302,7 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
           ) : (
             <ul className="rounded-md border border-subtle">
               {visible.map((row) => (
-                <BrandRow key={row.brand.projectId} row={row} workspaceSlug={workspaceSlug} />
+                <BrandRow key={row.brand.project_id} row={row} workspaceSlug={workspaceSlug} />
               ))}
             </ul>
           )}

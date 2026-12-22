@@ -1,0 +1,198 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import { useMemo, useState } from "react";
+import { groupBy, orderBy } from "lodash-es";
+import { ExternalLink, FileText } from "lucide-react";
+import Link from "next/link";
+// plane imports
+import { useTranslation } from "@plane/i18n";
+import { Loader } from "@plane/blocks/skeleton";
+import { cn } from "@plane/utils";
+// hooks
+import { useZilPublications } from "@/hooks/use-zil-publications";
+import type { TZilPublication, TZilPublicationState } from "@/services/zil-publications.service";
+// local imports
+import { AttentionList, WatchStatus } from "./attention-list";
+import { firstLine, formatBrandDate, kindKey, networkName } from "./helpers";
+import { MonthSwitcher, currentMonthIndex, monthParam } from "./month-switcher";
+
+const BAD = new Set<TZilPublicationState>(["failed", "not_published", "unconfirmed"]);
+
+function Thumbnail({ url }: { url: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!url || failed)
+    return (
+      <span className="flex size-10 flex-shrink-0 items-center justify-center rounded-sm border border-subtle bg-layer-1">
+        <FileText className="size-4 text-tertiary" />
+      </span>
+    );
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="size-10 flex-shrink-0 rounded-sm border border-subtle object-cover"
+    />
+  );
+}
+
+function PostRow({ post }: { post: TZilPublication }) {
+  const { t } = useTranslation();
+  // a story has no text; in anything else, its absence is worth seeing
+  const text = firstLine(post) || (post.kind === "STORY" ? "" : t("zil_brand.publications.no_text"));
+  return (
+    <li className="flex items-start gap-3 border-b border-subtle px-4 py-3 last:border-b-0">
+      <span className="w-10 flex-shrink-0 text-13 font-medium text-primary tabular-nums">
+        {formatBrandDate(post.publish_at, "HH:mm")}
+      </span>
+      <Thumbnail url={post.thumbnail} />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-13 text-primary" title={post.text}>
+          {text || t(kindKey(post.kind))}
+        </span>
+        {text && <span className="text-12 text-tertiary">{t(kindKey(post.kind))}</span>}
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+          {post.networks.map((row) => {
+            const label = `${networkName(row.network)}: ${t(`zil_brand.publications.state_${row.state}`)}`;
+            return row.url ? (
+              <a
+                key={row.network}
+                href={row.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-12 text-accent-primary hover:underline"
+              >
+                {label}
+                <ExternalLink className="size-3" />
+              </a>
+            ) : (
+              <span
+                key={row.network}
+                title={row.detail || undefined}
+                className={cn("text-12", BAD.has(row.state) ? "text-danger-primary" : "text-secondary")}
+              >
+                {label}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function Days({ title, posts }: { title: string; posts: TZilPublication[] }) {
+  if (posts.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="text-13 font-medium text-tertiary">{title}</h3>
+      {Object.entries(groupBy(posts, (post) => post.publish_at.slice(0, 10))).map(([day, ofDay]) => (
+        <div key={day} className="flex flex-col gap-1">
+          <h4 className="text-12 font-medium text-secondary">{formatBrandDate(`${day}T12:00:00`, "EEEE d MMM")}</h4>
+          <ul className="rounded-md border border-subtle">
+            {ofDay.map((post) => (
+              <PostRow key={post.id} post={post} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+type Props = { workspaceSlug: string; projectId: string };
+
+/**
+ * The "Programación" tab: what needs attention first, then the month as Metricool has it, what is
+ * still to go out and what already did. Read-only: the posts are changed in Metricool.
+ */
+export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
+  const { t } = useTranslation();
+  const [monthIndex, setMonthIndex] = useState(currentMonthIndex);
+  const { data, error, isLoading, mutate } = useZilPublications(workspaceSlug, projectId, monthParam(monthIndex));
+
+  const [ahead, done] = useMemo(() => {
+    const now = Date.now();
+    const posts = data?.posts ?? [];
+    const isAhead = (post: TZilPublication) => new Date(post.publish_at).getTime() > now;
+    return [posts.filter(isAhead), orderBy(posts, (post) => post.publish_at, "desc").filter((post) => !isAhead(post))];
+  }, [data?.posts]);
+
+  if (error && !data)
+    return <p className="p-6 text-13 text-danger-primary">{t("zil_brand.publications.load_error")}</p>;
+  if (isLoading || !data)
+    return (
+      <Loader className="flex flex-col gap-4 p-6">
+        <Loader.Item height="56px" width="320px" />
+        <Loader.Item height="88px" />
+        <Loader.Item height="200px" />
+      </Loader>
+    );
+
+  if (!data.enabled || !data.account)
+    return (
+      <div className="flex flex-col gap-1 p-6">
+        <p className="text-13 text-primary">
+          {t(data.enabled ? "zil_brand.publications.no_account" : "zil_brand.publications.disabled")}
+        </p>
+        {data.enabled && (
+          <Link
+            href={`/${workspaceSlug}/projects/${projectId}/brand`}
+            className="w-fit text-13 text-accent-primary hover:underline"
+          >
+            {t("zil_brand.publications.go_link")}
+          </Link>
+        )}
+      </div>
+    );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-18 font-semibold text-primary">{t("sidebar.publications")}</h2>
+          {error ? (
+            <p className="text-13 text-danger-primary" role="alert">
+              {t("zil_brand.publications.load_error")}
+            </p>
+          ) : (
+            <WatchStatus watch={data.watch} />
+          )}
+          <a
+            href={data.account.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center gap-1 text-13 text-accent-primary hover:underline"
+          >
+            {t("zil_brand.publications.open_metricool")}
+            <ExternalLink className="size-3.5" />
+          </a>
+        </div>
+        <MonthSwitcher monthIndex={monthIndex} onChange={setMonthIndex} />
+      </div>
+      <AttentionList
+        alerts={data.alerts}
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        onChanged={() => mutate()}
+      />
+      {data.account.checked_at === null ? (
+        <p className="rounded-md border border-subtle p-6 text-13 text-tertiary">
+          {t("zil_brand.publications.first_read")}
+        </p>
+      ) : data.posts.length === 0 ? (
+        <p className="rounded-md border border-subtle p-6 text-13 text-tertiary">{t("zil_brand.publications.empty")}</p>
+      ) : (
+        <>
+          <Days title={t("zil_brand.publications.ahead", { count: ahead.length })} posts={ahead} />
+          <Days title={t("zil_brand.publications.done", { count: done.length })} posts={done} />
+        </>
+      )}
+    </div>
+  );
+}
