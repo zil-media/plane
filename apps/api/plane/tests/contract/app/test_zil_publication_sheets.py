@@ -26,7 +26,7 @@ from plane.db.models import (
 )
 from plane.utils.zil_cm_board import brand_board
 from plane.utils import zil_metricool, zil_publication_media, zil_publication_send as send
-from plane.utils import zil_publication_sheet as sheets
+from plane.utils import zil_publication_sheet as sheets, zil_publication_watch
 from plane.utils.zil_metricool import MetricoolError
 from plane.utils.zil_publication_guard import change_refusal
 from plane.utils.zil_publication_rules import check
@@ -916,6 +916,75 @@ class TestApproval:
         assert approval["changes"] == [{"field": "time", "network": "", "before": "12:00", "after": "19:00"}]
         # in the brands' time, as every other hour of the page
         assert approval["at"].endswith("-03:00")
+
+    @pytest.fixture
+    def vouched(self, portal, reel, brand, cm, tasks):
+        ZilPostReview.objects.create(
+            issue=reel, project=brand.project, started_at=timezone.now(), approved_at=timezone.now(), approved_by=cm
+        )
+        sheets.record_approval(reel)
+        send.schedule([reel], brand, cm)
+        tasks.run()
+        return reel
+
+    def test_what_the_client_asks_after_their_yes_stops_it(self, portal, reel, brand, cm, session_client):
+        ZilPostReview.objects.create(
+            issue=reel, project=brand.project, started_at=timezone.now(), approved_at=timezone.now(), approved_by=cm
+        )
+        sheets.record_approval(reel)
+        zil_publication_watch.flag(reel.id, "client_changes")
+        zil_publication_watch.flag(reel.id, "client_undo")
+        assert codes(reel, brand) == {"client_changes", "client_undo"}
+        assert send.schedule([reel], brand, cm)[reel.id].get("networks") is None
+        # each one is dealt with on its own
+        session_client.force_authenticate(user=cm)
+        url = f"/api/workspaces/{brand.workspace.slug}/projects/{brand.project_id}/zil-publications/posts/{reel.id}"
+        assert session_client.post(f"{url}/action/", {"action": "unflag"}, format="json").status_code == 400
+        done = session_client.post(f"{url}/action/", {"action": "unflag", "flag": "client_undo"}, format="json")
+        assert done.status_code == 200
+        assert codes(reel, brand) == {"client_changes"}
+
+    def test_nothing_waits_for_the_client_once_it_is_cancelled(self, vouched, cm, mails):
+        zil_publication_watch.flag(vouched.id, "client_changes")
+        watch(timezone.now() + timedelta(hours=1))
+        assert kinds() == ["client_changes"]
+        send.cancel(Target.objects.get(), cm)
+        watch(timezone.now() + timedelta(hours=2))
+        assert kinds() == []
+
+    def test_back_to_what_was_approved_there_is_nothing_to_explain(self, vouched, client_put_of, tasks):
+        client_put_of(vouched, {"time": "19:00"})
+        tasks.run()
+        assert list(ZilPublication.objects.get().flags) == ["reason"]
+        client_put_of(vouched, {"time": "12:00"})
+        tasks.run()
+        assert ZilPublication.objects.get().flags == {}
+
+    def test_what_was_brought_from_there_asks_who_approved_it(self, vouched, writes, cm, mails):
+        only(writes)["text"] = "Lo cambié en Metricool."
+        watch(timezone.now() + timedelta(hours=1))
+        send.bring(Target.objects.get(), cm)
+        assert list(ZilPublication.objects.get().flags) == ["reason"]
+
+    def test_the_calendar_says_what_needs_someone(self, vouched, writes, brand, cm, session_client, mails):
+        session_client.force_authenticate(user=cm)
+        url = f"/api/workspaces/{brand.workspace.slug}/projects/{brand.project_id}/zil-publications/states/"
+        assert session_client.get(url).json()[str(vouched.id)]["alert"] is None
+        only(writes)["text"] = "Lo cambié en Metricool."
+        watch(timezone.now() + timedelta(hours=1))
+        assert session_client.get(url).json()[str(vouched.id)]["alert"] == {"kind": "edited", "network": "instagram"}
+
+    @pytest.fixture
+    def client_put_of(self, brand, cm, session_client):
+        session_client.force_authenticate(user=cm)
+        base = f"/api/workspaces/{brand.workspace.slug}/projects/{brand.project_id}/zil-publications/posts"
+
+        def put(issue, data):
+            answer = session_client.put(f"{base}/{issue.id}/", data, format="json")
+            assert answer.status_code == 200, answer.json()
+            return answer.json()
+
+        return put
 
 
 @pytest.mark.contract

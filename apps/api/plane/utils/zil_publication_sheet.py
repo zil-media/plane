@@ -42,6 +42,7 @@ from plane.db.models import (
     ZilScript,
 )
 from plane.utils import zil_metricool, zil_publication_media as media
+from plane.utils.zil_client_portal import STATUS_REVIEW, simple_status
 from plane.utils.zil_metricool import MetricoolError
 from plane.utils.zil_publication_rules import BLOCK, NEAR, NETWORKS, NOTE, WARN, check, text_for
 
@@ -59,6 +60,7 @@ NETWORK_LABEL_NAMES = {
 REPEAT = timedelta(days=180)
 SHORT_TEXT = 20
 # where in the ficha what changed in the item is told
+CLIENT_FLAGS = ("client_changes", "client_undo")
 ITEM_FIELDS = {"text": "text", "files": "files", "labels": "networks"}
 
 COPY_LABEL = re.compile(
@@ -448,8 +450,9 @@ def record_approval(issue):
         return
     sheet = as_sheet(publication, issue)
     publication.approved_print, publication.approved = client_print(sheet), client_view(sheet)
-    publication.outside = {}
-    publication.save(update_fields=["approved_print", "approved", "outside", "updated_at"])
+    # whatever they had asked for before is answered by this yes
+    publication.outside, publication.flags = {}, {}
+    publication.save(update_fields=["approved_print", "approved", "outside", "flags", "updated_at"])
 
 
 def client_copy(issue):
@@ -468,8 +471,19 @@ def client_copy(issue):
     return [{"networks": [name for name in names if name], "text": text} for text, names in out.items()]
 
 
+def client_files(issue_ids):
+    """{issue id: files} of the posts that go out with the ficha's files and not with whatever the item has:
+    those are the ones the client sees and approves."""
+    out = {}
+    for publication in ZilPublication.objects.filter(issue_id__in=issue_ids):
+        if "files" in (publication.source.get("own") or []) or _live(publication):
+            out[publication.issue_id] = publication.files
+    return out
+
+
 def drop_approval(issue_id):
-    ZilPublication.objects.filter(issue_id=issue_id).update(approved_print="", approved={})
+    """The post is back with the client: their yes, and what they had asked for, are of the one before."""
+    ZilPublication.objects.filter(issue_id=issue_id).update(approved_print="", approved={}, flags={})
 
 
 def _changed_since(approved, now):
@@ -640,6 +654,9 @@ class Context:
         self._account_problems = {}
 
     def review(self, issue):
+        if simple_status(issue.state) == STATUS_REVIEW:
+            # it is with the client again: what they approved before doesn't count
+            return None
         return ZilPostReview.objects.filter(issue_id=issue.id).select_related("approved_by").first()
 
     def of_account(self, network, by_hand):
@@ -663,6 +680,8 @@ def problems(publication, sheet, context, issue, now, approval=None):
         out.append(_problem("changed_since", BLOCK, "approval"))
     elif approval["status"] == "unknown":
         out.append(_problem("approval_unknown", WARN, "approval"))
+    # what the client said after their yes, until someone deals with it
+    out += [_problem(name, BLOCK, "approval") for name in CLIENT_FLAGS if name in publication.flags]
     if publication.source.get("sure") is False and "text" not in (publication.source.get("own") or []):
         out.append(_problem("text_unsure", BLOCK, "text"))
     out += item_warnings(publication)

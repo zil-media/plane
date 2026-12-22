@@ -9,6 +9,7 @@ import type {
   TZilActionResult,
   TZilProblem,
   TZilPublication,
+  TZilPublicationMarks,
   TZilSheet,
   TZilSheetFile,
 } from "@/services/zil-publications.service";
@@ -37,6 +38,14 @@ export const kindKey = (kind: string) =>
   kind === "CAROUSEL"
     ? "zil_brand.publish.kind_carousel"
     : `zil_brand.publications.kind_${KINDS.has(kind) ? kind.toLowerCase() : "post"}`;
+
+/** What needs someone on a post, in the words of its alert; "" when nothing does. */
+export function markAlert(t: TTranslate, mark: TZilPublicationMarks[string] | undefined) {
+  const alert = mark?.removed.length
+    ? { kind: "removed", network: mark.removed.map(networkName).join(", ") }
+    : mark?.alert && { kind: mark.alert.kind, network: networkName(mark.alert.network) };
+  return alert ? t(`zil_brand.publications.alert_${alert.kind}`, { network: alert.network, detail: "" }) : "";
+}
 
 /** The first line of the text that says something. */
 export const firstLine = (post: Pick<TZilPublication, "text">) =>

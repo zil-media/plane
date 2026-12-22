@@ -148,7 +148,8 @@ function Deviation({ deviation, draft }: { deviation: TZilDeviation; draft: TZil
 export function PublicationTargets({ draft, view }: { draft: TZilSheetDraft; view: TZilSheetView }) {
   const { t } = useTranslation();
   const [ask, setAsk] = useState<TAsk | null>(null);
-  const flags = Object.keys(view.flags).filter((flag) => flag !== "reason");
+  // one that isn't scheduled says it among what stops it
+  const flags = view.targets.length > 0 ? Object.keys(view.flags).filter((flag) => flag !== "reason") : [];
   if (view.targets.length === 0 && view.deviations.length === 0) return null;
 
   const cancellable = view.targets.filter((target) => target.state !== "published");
@@ -167,7 +168,7 @@ export function PublicationTargets({ draft, view }: { draft: TZilSheetDraft; vie
             stretch="auto"
             disabled={draft.saving}
             label={t("zil_brand.publications.resolve")}
-            onClick={() => void draft.act("unflag")}
+            onClick={() => void draft.act("unflag", { flag })}
           />
         </div>
       ))}

@@ -142,7 +142,10 @@ export function useZilSheetDraft(workspaceSlug: string, projectId: string, issue
   };
 
   /** Does something to what is, or was, in Metricool. True when it went well everywhere. */
-  const act = async (action: TZilPublicationAction, more?: { target?: string; looked?: true; url?: string }) => {
+  const act = async (
+    action: TZilPublicationAction,
+    more?: { target?: string; looked?: true; url?: string; flag?: string }
+  ) => {
     setSaving(true);
     let failed = "";
     try {

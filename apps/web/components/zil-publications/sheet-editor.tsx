@@ -60,10 +60,11 @@ function Approval({ draft, view, problems }: { draft: TZilSheetDraft; view: TZil
             when: approval.at ? formatBrandDate(approval.at, "d MMM, HH:mm") : "",
           })
         : "";
-  const missing = approval.status === "waiting" || approval.status === "changed";
+  const asked = "client_changes" in view.flags || "client_undo" in view.flags;
+  const missing = approval.status === "waiting" || approval.status === "changed" || asked;
   // something already scheduled has no checks to pass, but what is asked for still says why
   const why: TZilProblem[] =
-    problems.length === 0 && missing
+    problems.length === 0 && (approval.status === "waiting" || approval.status === "changed")
       ? [
           {
             code: approval.status === "changed" ? "changed_since" : "not_approved",
@@ -82,7 +83,21 @@ function Approval({ draft, view, problems }: { draft: TZilSheetDraft; view: TZil
           {said}
         </p>
       )}
-      <Problems problems={why} />
+      <Problems
+        problems={draft.live ? why.filter((problem) => !(problem.code in view.flags)) : why}
+        action={(problem) =>
+          problem.code in view.flags && (
+            <Button
+              variant="secondary"
+              size="xs"
+              stretch="auto"
+              disabled={draft.saving}
+              label={t("zil_brand.publications.resolve")}
+              onClick={() => void draft.act("unflag", { flag: problem.code })}
+            />
+          )
+        }
+      />
       {approval.changes.length > 0 && (
         <ul className="flex flex-col gap-2 rounded-md border border-subtle p-3 text-12">
           {approval.changes.map((change) => (
@@ -101,7 +116,7 @@ function Approval({ draft, view, problems }: { draft: TZilSheetDraft; view: TZil
       )}
       {missing && !vouching && (
         <div className="flex flex-wrap gap-2">
-          {approval.status === "changed" && !draft.live && (
+          {approval.status !== "waiting" && !draft.live && (
             <Button
               variant="secondary"
               size="sm"

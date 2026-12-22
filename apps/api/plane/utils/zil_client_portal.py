@@ -24,7 +24,7 @@ import json
 import logging
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 
 # Django imports
 from django.conf import settings
@@ -963,6 +963,17 @@ def send_to_client(portal, issue, user):
     return bool(fresh), before, after
 
 
+def _with_the_client_again(issue_id, epoch):
+    """The team moved a post back to "Aprobación cliente": the yes it had was of the time before."""
+    from plane.utils.zil_publication_sheet import drop_approval
+
+    moved = datetime.fromtimestamp(int(epoch) + 1, tz=dt_timezone.utc)
+    if ZilPostReview.objects.filter(issue_id=issue_id, approved_at__lt=moved).update(
+        approved_at=None, approved_by=None, approved_from=None, updated_at=timezone.now()
+    ):
+        drop_approval(issue_id)
+
+
 def ask_again(portal, issue, user):
     """Send the client a post they had approved and that changed since: their approval is dropped, the
     window for changes opens again (the rounds they used still count) and they get the email. False when
@@ -1200,6 +1211,11 @@ def dispatch_portal_events(
     type, issue_id, actor_id, issue_activities, project_id=None, requested_data=None, current_instance=None
 ):
     """Called by the issue activity task after each change: the portal's notices, from any path."""
+    if issue_id is not None and type == "issue.activity.updated":
+        for activity in issue_activities:
+            if activity.field == "state" and (activity.new_value or "").strip().lower() == REVIEW_STATE.lower():
+                _with_the_client_again(issue_id, activity.epoch)
+        return
     if issue_id is None or type not in (
         # (the client hears of a post when the team publishes it, publish_posts, not by its state)
         "comment.activity.created",

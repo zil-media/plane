@@ -16,6 +16,7 @@ import json
 import logging
 import re
 from datetime import date
+from uuid import NAMESPACE_URL, uuid5
 
 # Django imports
 from django.core.serializers.json import DjangoJSONEncoder
@@ -58,6 +59,7 @@ from plane.utils.zil_client_portal import (
     notify_page_comment,
     portal_for,
     portal_unit,
+    STATUS_APPROVED,
     STATUS_REVIEW,
     STATUS_SCHEDULED,
     can_undo_approval,
@@ -73,7 +75,8 @@ from plane.utils.zil_portal_activity import MAX_DURATION, clean_ranges, record_p
 from plane.utils.zil_drive import check_link, drive_id, drive_ids_in, drive_media, open_stream, streamable
 from plane.utils.zil_scripts import approved_script_of
 from plane.utils.zil_publication_guard import STATE, held
-from plane.utils.zil_publication_sheet import client_copy, drop_approval, record_approval
+from plane.utils.zil_publication_media import of_metricool
+from plane.utils.zil_publication_sheet import client_copy, client_files, drop_approval, record_approval
 from plane.utils.zil_publication_watch import flag
 
 from .base import BaseAPIView
@@ -168,9 +171,33 @@ def _drive_url(project_id, issue_id):
     return lambda file_id: f"/api/public/portal/{project_id}/posts/{issue_id}/drive/{file_id}/"
 
 
+def _going_out(files, media):
+    """The media of the files a post goes out with, in their order; `media` is everything the item has."""
+    have = {entry["id"] if entry["kind"] != "file" else f"asset:{entry['id']}": entry for entry in media}
+    out = []
+    for file in files:
+        origin, _, address = file["key"].partition(":")
+        entry = {"id": file["key"], "name": file.get("name") or "", "type": file.get("type") or "", "url": ""}
+        if file["key"] in have:
+            out.append(have[file["key"]])
+        elif origin == "metricool" and of_metricool(address):
+            # loaded there and tied to this post: it is only in that address
+            out.append({**entry, "id": f"file:{uuid5(NAMESPACE_URL, address)}", "kind": "file", "url": address})
+        else:
+            out.append({**entry, "type": "", "kind": "unavailable"})
+    return out
+
+
 def _post_media(project_id, issue, rows):
-    """A post's media: its uploaded images and videos, then the Drive files and folders linked on it
-    or written in its copy, a folder's images and videos one after the other (a carousel)."""
+    """A post's media: the files it goes out with once the team chose them; until then its uploaded images
+    and videos, then the Drive files and folders linked on it or written in its copy, a folder's images
+    and videos one after the other (a carousel)."""
+    media = _item_media(project_id, issue, rows)
+    files = client_files([issue.id]).get(issue.id)
+    return media if files is None else _going_out(files, media)
+
+
+def _item_media(project_id, issue, rows):
     media = _media(project_id, _attachments([issue.id]).get(issue.id, []))
     seen = {m["id"] for m in media}
     stream_url = _drive_url(project_id, issue.id)
@@ -220,9 +247,22 @@ def _attachments(issue_ids):
         is_deleted=False,
     ).order_by("created_at")
     for asset in assets:
+        if asset.external_source == "zil_cover":
+            # the cover of the video, not another file of the post
+            continue
         kind = str((asset.attributes or {}).get("type") or "").lower()
         if kind.startswith(MEDIA_TYPES):
             out.setdefault(asset.issue_id, []).append(asset)
+    return out
+
+
+def _covers(project_id, issue_ids):
+    """{issue_id: [media]} for the lists: what can be shown of each post without asking Drive."""
+    assets, chosen = _attachments(issue_ids), client_files(issue_ids)
+    out = {issue_id: _media(project_id, rows) for issue_id, rows in assets.items()}
+    for issue_id, files in chosen.items():
+        shown = _going_out(files[:1], out.get(issue_id, []))
+        out[issue_id] = [entry for entry in shown if entry["url"]]
     return out
 
 
@@ -242,7 +282,6 @@ def _labels(issue_ids):
 
 def _post(issue, labels, media, review=None):
     network = next((label["name"] for label in labels if label["name"].lower() in NETWORKS), None)
-    thumb = media[0] if media else None
     return {
         "id": str(issue.id),
         "name": issue.name,
@@ -253,7 +292,7 @@ def _post(issue, labels, media, review=None):
         "status_color": issue.state.color if issue.state else None,
         "network": network,
         "labels": labels,
-        "thumbnail": _media(issue.project_id, [thumb])[0] if thumb else None,
+        "thumbnail": media[0] if media else None,
         # rounds of changes left and until when (None where it isn't worked out: the calendar's dated posts)
         "review": review,
     }
@@ -318,17 +357,18 @@ class PortalPostsEndpoint(PortalBaseEndpoint):
         # by day, then by hour (the ones without an hour last), as they go out
         by_time = ("target_date", F("target_time").asc(nulls_last=True), "sequence_id")
         dated = list(dated.order_by(*by_time)[:MAX_POSTS])
-        # waiting for the client: published to them, with its window for changes still open and not
-        # scheduled yet (they can still ask for changes on a scheduled one, from the calendar)
+        # waiting for the client: for their yes, or published to them with its window for changes still open;
+        # not once approved or scheduled (they can still ask for changes on one of those, from the calendar)
         waiting = []
         for issue in issues.select_related("zil_review").order_by(*by_time)[:MAX_POSTS]:
             state = post_review_status(portal, issue, issue.zil_review)
-            if state["open"] and simple_status(issue.state) != STATUS_SCHEDULED:
+            now = simple_status(issue.state)
+            if now == STATUS_REVIEW or (state["open"] and now not in (STATUS_APPROVED, STATUS_SCHEDULED)):
                 waiting.append((issue, state))
         waiting = waiting[:50]
         ids = {issue.id for issue in dated} | {issue.id for issue, _ in waiting}
         labels = _labels(ids)
-        media = _attachments(ids)
+        media = _covers(project.id, ids)
         return Response(
             {
                 "posts": [_post(i, labels.get(i.id, []), media.get(i.id, [])) for i in dated],
@@ -350,18 +390,23 @@ class PortalPostEndpoint(PortalBaseEndpoint):
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
         labels = _labels([issue.id]).get(issue.id, [])
         rows = _link_rows(issue)
-        attachments = _attachments([issue.id]).get(issue.id, [])
+        media = _post_media(project.id, issue, rows)
         review = review_for(issue)
         return Response(
             {
-                **_post(issue, labels, attachments, post_review_status(portal, issue, review)),
+                **_post(
+                    issue,
+                    labels,
+                    [entry for entry in media if entry["kind"] == "file"],
+                    post_review_status(portal, issue, review),
+                ),
                 **_approval(issue, review, request.user, is_client),
                 "description_html": issue.description_html or "<p></p>",
                 # the text exactly as it goes out, once the team prepared it (null until then)
                 "copy": client_copy(issue),
                 # the script the client approved for this post, as they read it (null when there is none)
                 "script": approved_script_of(issue),
-                "media": _post_media(project.id, issue, rows),
+                "media": media,
                 # a Drive file or folder is shown as the post's media, not as a link (it may not open for them)
                 "links": [{"title": row["title"], "url": row["url"]} for row in rows if not drive_id(row["url"])],
             }
@@ -664,9 +709,12 @@ class PortalSendChangesEndpoint(PortalRoundBaseEndpoint):
 def _approval(issue, review, user, is_client):
     """What the client can do about approving: approve it (it's waiting for them) or take back the
     approval they just gave. The team previewing can do neither."""
+    waiting = simple_status(issue.state) == STATUS_REVIEW
     return {
-        "can_approve": bool(is_client and review and simple_status(issue.state) == STATUS_REVIEW),
-        "can_undo_approval": bool(is_client and review and review.approved_from_id and can_undo_approval(review, user)),
+        "can_approve": bool(is_client and review and waiting),
+        "can_undo_approval": bool(
+            is_client and review and not waiting and review.approved_from_id and can_undo_approval(review, user)
+        ),
     }
 
 

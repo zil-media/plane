@@ -29,6 +29,8 @@ export type TZilPublication = {
   /** in the brands' time (Argentina), offset included */
   publish_at: string;
   text: string;
+  /** what the item it was scheduled from is called; "" when there is none */
+  title: string;
   /** Metricool's type: "POST", "REEL", "STORY", "TRIAL_REEL" or "" */
   kind: string;
   files: number;
@@ -340,7 +342,14 @@ export type TZilPublicationAction =
 /** What is, or was, in Metricool, by work item. */
 export type TZilPublicationMarks = Record<
   string,
-  { state: TZilTargetState | null; live: boolean; networks: string[]; removed: string[]; publish_at: string }
+  {
+    state: TZilTargetState | null;
+    live: boolean;
+    networks: string[];
+    removed: string[];
+    alert: { kind: TZilPublicationAlertKind; network: string } | null;
+    publish_at: string;
+  }
 >;
 
 export type TZilMoveResult = { ok?: true; pending?: true; error?: string; problems?: TZilProblem[] };
@@ -443,7 +452,7 @@ export class ZilPublicationsService extends APIService {
     projectId: string,
     issueId: string,
     action: TZilPublicationAction,
-    data: { target?: string; looked?: true; url?: string } = {}
+    data: { target?: string; looked?: true; url?: string; flag?: string } = {}
   ): Promise<Record<string, TZilActionResult>> {
     return this.post(`${this.base(workspaceSlug, projectId)}/posts/${issueId}/action/`, { action, ...data })
       .then((response) => response?.data?.results)

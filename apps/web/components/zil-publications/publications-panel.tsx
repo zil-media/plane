@@ -74,7 +74,7 @@ function PostRow({ post, onOpen, onLink }: { post: TZilPublication } & TRowActio
   const issueId = post.issue_id;
   const ahead = new Date(post.publish_at).getTime() > Date.now();
   // a story has no text; in anything else, its absence is worth seeing
-  const text = firstLine(post) || (post.kind === "STORY" ? "" : t("zil_brand.publications.no_text"));
+  const text = firstLine(post) || (post.kind === "STORY" ? post.title : t("zil_brand.publications.no_text"));
   return (
     <li className="flex items-start gap-3 border-b border-subtle px-4 py-3 last:border-b-0">
       <span className="w-10 flex-shrink-0 text-13 font-medium text-primary tabular-nums">

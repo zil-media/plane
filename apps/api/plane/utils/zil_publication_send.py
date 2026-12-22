@@ -223,6 +223,10 @@ def schedule_one(issue, publication, context, user, now):
     # a failed one is tried again as a new send, once what it left in Metricool is gone
     for failed in publication.targets.filter(state=Target.FAILED, network__in=sheet["networks"]):
         cancel(failed, user, settle=False)
+    if "reason" in publication.flags and not publication.targets.filter(state__in=Target.LIVE).exists():
+        # of the time before: this one goes in with everything in order
+        publication.flags = {name: since for name, since in publication.flags.items() if name != "reason"}
+        publication.save(update_fields=["flags", "updated_at"])
     with transaction.atomic():
         locked = ZilPublication.objects.select_for_update().get(pk=publication.pk)
         taken = set(locked.targets.exclude(state=Target.CANCELLED).values_list("network", flat=True))
@@ -761,7 +765,6 @@ def _save_edit(publication, sheet, user):
     """The ficha and the item become what at least one network already has; one that didn't take it
     shows as different."""
     before = sheets.client_print(sheets.as_sheet(publication, Issue.all_objects.get(pk=publication.issue_id)))
-    vouched = before in (publication.approved_print, (publication.outside or {}).get("print"))
     for name in CONTENT:
         setattr(publication, name, sheet[name])
     publication.cover_preview = sheet.get("cover_preview", publication.cover_preview)
@@ -772,15 +775,23 @@ def _save_edit(publication, sheet, user):
     # it passed the same checks as the first time, and who saved it is in the history
     publication.reviewed_print = sheets.full_print(sheet)
     publication.reviewed_at, publication.reviewed_by = timezone.now(), user
-    if vouched and before != sheets.client_print(sheet):
-        # it is already in: why it changed after the approval is asked for, without stopping it
-        publication.flags = {**publication.flags, "reason": timezone.now().isoformat()}
+    _since_approved(publication, before, sheets.client_print(sheet))
     publication.save()
     publication.targets.filter(state=Target.BY_HAND).update(publish_at=sheets.publish_at(sheet))
     issue = Issue.all_objects.filter(pk=publication.issue_id).first()
     if issue is not None:
         move_item(issue, user, target_date=sheet["date"], target_time=sheet["time"])
         sheets.sync_labels(issue, sheet["networks"], sheet["kind"], user)
+
+
+def _since_approved(publication, before, after):
+    """It is already in: why it changed after the approval is asked for, without stopping it. Back to what
+    was approved, there is nothing to explain."""
+    vouched = {publication.approved_print, (publication.outside or {}).get("print")} - {"", None}
+    if after in vouched:
+        publication.flags = {name: since for name, since in publication.flags.items() if name != "reason"}
+    elif before in vouched:
+        publication.flags = {**publication.flags, "reason": timezone.now().isoformat()}
 
 
 def _send_added(publication, added, moment, user):
@@ -1045,6 +1056,8 @@ def bring(target, user):
     if raw is None:
         raise SendError("gone")
     found, publication = shape(raw), target.publication
+    issue = Issue.all_objects.filter(pk=publication.issue_id).first()
+    before = sheets.client_print(sheets.as_sheet(publication, issue)) if issue else ""
     moment = datetime.fromisoformat(found["date"]).replace(tzinfo=TZ)
     if len(publication.networks) > 1:
         if found["text"] != text_for({"text": publication.text, "texts": publication.texts}, target.network):
@@ -1062,6 +1075,9 @@ def bring(target, user):
         **publication.source,
         "own": sorted({*(publication.source.get("own") or []), "text", "files", "networks", "kind"}),
     }
+    if issue is not None:
+        now = {**sheets.as_sheet(publication, issue), "date": moment.date(), "time": moment.time()}
+        _since_approved(publication, before, sheets.client_print(now))
     publication.save()
     Target.objects.filter(pk=target.pk).update(
         sent={**found, "cover_source": target.sent.get("cover_source") or ""},
@@ -1072,7 +1088,6 @@ def bring(target, user):
         updated_at=timezone.now(),
     )
     _keep_copy(target.account, raw)
-    issue = Issue.all_objects.filter(pk=publication.issue_id).first()
     if issue is not None:
         move_item(issue, user, target_date=moment.date(), target_time=moment.time())
     note(publication, "brought", user, target.network)

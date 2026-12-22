@@ -118,7 +118,11 @@ function AlertRow({ alert, projectId, workspaceSlug, onChanged, onOpen }: TAlert
           </span>
           {post && (
             <span className="truncate text-13 text-secondary">
-              {[formatBrandDate(post.publish_at, "d MMM, HH:mm"), t(kindKey(post.kind)), firstLine(post)]
+              {[
+                formatBrandDate(post.publish_at, "d MMM, HH:mm"),
+                t(kindKey(post.kind)),
+                firstLine(post) || publication?.title,
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </span>

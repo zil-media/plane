@@ -306,7 +306,10 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
       void mutate((key) => typeof key === "string" && key.startsWith(`PORTAL_POSTS_${projectId}_`));
     } catch (failure) {
       const scheduled = (failure as { data?: { code?: string } } | undefined)?.data?.code === "scheduled";
-      setToast({ type: "error", title: t(scheduled ? "zil_portal.undo_scheduled" : "zil_portal.approve_error") });
+      setToast({
+        type: "error",
+        title: t(scheduled ? "zil_portal.undo_scheduled" : undo ? "zil_portal.undo_error" : "zil_portal.approve_error"),
+      });
       void mutatePost();
     } finally {
       setApproving(false);

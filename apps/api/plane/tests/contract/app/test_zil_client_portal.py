@@ -3,7 +3,7 @@
 # See the LICENSE file for details.
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from datetime import time as datetime_time
 from datetime import timedelta
 from unittest import mock
@@ -21,6 +21,7 @@ from plane.authentication.utils.redirection_path import get_redirection_path
 from plane.db.models import (
     FileAsset,
     Issue,
+    IssueActivity,
     IssueAssignee,
     IssueComment,
     IssueLabel,
@@ -489,7 +490,10 @@ class TestComments:
         emails.reset_mock()
 
         dispatch_portal_events(
-            "issue.activity.updated", issue.id, create_user.id, [mock.Mock(field="state", new_value=REVIEW_STATE)]
+            "issue.activity.updated",
+            issue.id,
+            create_user.id,
+            [mock.Mock(field="state", new_value=REVIEW_STATE, epoch=0)],
         )
 
         assert not emails.called
@@ -979,7 +983,7 @@ class TestReviewFixes:
             "issue.activity.updated",
             issue.id,
             create_user.id,
-            [mock.Mock(field="state", verb="updated", new_value=REVIEW_STATE)],
+            [mock.Mock(field="state", verb="updated", new_value=REVIEW_STATE, epoch=0)],
             project_id=kfc.project_id,
         )
 
@@ -1003,7 +1007,7 @@ class TestReviewFixes:
                 "issue.activity.updated",
                 issue.id,
                 create_user.id,
-                [mock.Mock(field="state", new_value=REVIEW_STATE)],
+                [mock.Mock(field="state", new_value=REVIEW_STATE, epoch=0)],
                 project_id=project.id,
             )
         with CaptureQueriesContext(connection) as commented:
@@ -1015,7 +1019,7 @@ class TestReviewFixes:
                 project_id=project.id,
             )
 
-        assert len(moved) == 0 and len(commented) == 1 and not emails.called
+        assert len(moved) == 1 and len(commented) == 1 and not emails.called
 
 
 @pytest.mark.contract
@@ -2073,6 +2077,95 @@ class TestApproval:
         assert sent.status_code == status.HTTP_201_CREATED, sent.data
         publication.refresh_from_db()
         assert list(publication.flags) == ["client_changes"]
+
+    @pytest.mark.django_db
+    def test_back_with_the_client_the_yes_they_gave_before_is_gone(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        as_user(cliente).post(self._url(project, post))
+        review = State.objects.get(project=project, name="Aprobación cliente")
+        Issue.objects.filter(pk=post.pk).update(state=review)
+        seen = as_user(cliente).get(f"/api/public/portal/{project.id}/posts/{post.id}/").json()
+        # what they can do is approve it, not take back a yes of the time before
+        assert (seen["can_approve"], seen["can_undo_approval"]) == (True, False)
+
+        moved = IssueActivity(field="state", new_value=review.name, epoch=int(timezone.now().timestamp()) + 5)
+        dispatch_portal_events("issue.activity.updated", str(post.id), str(cliente.id), [moved], str(project.id))
+
+        kept = ZilPostReview.objects.get(issue=post)
+        assert (kept.approved_at, kept.approved_by_id) == (None, None)
+        assert ZilPublication.objects.get(issue_id=post.id).approved_print == ""
+
+    @pytest.mark.django_db
+    def test_a_yes_given_after_the_move_stays(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        as_user(cliente).post(self._url(project, post))
+        # the move is told late: they approved meanwhile
+        moved = IssueActivity(field="state", new_value="Aprobación cliente", epoch=int(timezone.now().timestamp()) - 60)
+        dispatch_portal_events("issue.activity.updated", str(post.id), str(cliente.id), [moved], str(project.id))
+        assert ZilPostReview.objects.get(issue=post).approved_at is not None
+
+    @pytest.mark.django_db
+    def test_changes_asked_after_approving_wait_for_someone_until_they_approve_again(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        as_user(cliente).post(self._url(project, post))
+        send_round(as_user(cliente), project, post, [{"text": "Cambiar la música"}])
+        assert list(ZilPublication.objects.get(issue_id=post.id).flags) == ["client_changes"]
+
+        Issue.objects.filter(pk=post.pk).update(state=State.objects.get(project=project, name="Aprobación cliente"))
+        assert as_user(cliente).post(self._url(project, post)).status_code == 200
+        assert ZilPublication.objects.get(issue_id=post.id).flags == {}
+
+    @pytest.mark.django_db
+    def test_to_review_is_what_waits_for_their_yes(self, kfc, cliente):
+        project = kfc.project
+        used = item(project, "Sin rondas", state_name="Aprobación cliente")
+        ZilClientPortal.objects.filter(project=project).update(change_rounds=1)
+        ZilPostReview.objects.filter(issue=used).update(rounds_used=1)
+        item(project, "Aprobado ya", state_name="Aprobado")
+
+        listed = as_user(cliente).get(f"/api/public/portal/{project.id}/posts/").json()["to_review"]
+        assert [post["name"] for post in listed] == ["Sin rondas"]
+
+    @pytest.mark.django_db
+    def test_the_client_sees_the_files_that_go_out(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente", target_date=date.today())
+        first, second, cover = (
+            FileAsset.objects.create(
+                attributes={"name": name, "type": "image/jpeg", "size": 10},
+                asset=f"{project.workspace_id}/{name}",
+                size=10,
+                workspace_id=project.workspace_id,
+                project=project,
+                issue=post,
+                entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+                is_uploaded=True,
+                external_source=source,
+            )
+            for name, source in (("vieja.jpg", None), ("nueva.jpg", None), ("tapa.jpg", "zil_cover"))
+        )
+        url = f"/api/public/portal/{project.id}/posts/"
+
+        def seen():
+            detail = as_user(cliente).get(f"{url}{post.id}/").json()
+            today = date.today().isoformat()
+            listed = as_user(cliente).get(url, {"start": today, "end": today}).json()["posts"][0]
+            assert detail["thumbnail"] == listed["thumbnail"]
+            return [entry["name"] for entry in detail["media"]], listed["thumbnail"]["name"]
+
+        # until someone chooses, what the item has; the cover of the video is not a file of the post
+        assert seen() == (["vieja.jpg", "nueva.jpg"], "vieja.jpg")
+        ZilPublication.objects.create(
+            issue_id=post.id,
+            project_id=project.id,
+            zil_brand_id=KFC,
+            files=[{"key": f"asset:{second.id}", "name": "nueva.jpg", "type": "image/jpeg"}],
+            source={"own": ["files"]},
+        )
+        assert seen() == (["nueva.jpg"], "nueva.jpg")
 
     @pytest.mark.django_db
     def test_only_posts_waiting_for_the_client_and_without_pending_changes(self, kfc, cliente):

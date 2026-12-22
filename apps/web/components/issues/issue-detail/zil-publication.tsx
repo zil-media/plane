@@ -10,7 +10,7 @@ import useSWR from "swr";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 // components
-import { formatBrandDate, networkName } from "@/components/zil-publications/helpers";
+import { formatBrandDate, markAlert, networkName } from "@/components/zil-publications/helpers";
 import { PublicationDialog } from "@/components/zil-publications/publication-dialog";
 import { TargetIcon } from "@/components/zil-publications/sheet-parts";
 // hooks
@@ -39,16 +39,17 @@ export function IssueZilPublication({ workspaceSlug, projectId, issueId, disable
     { revalidateOnFocus: false, shouldRetryOnError: false }
   );
   if (!data?.is_brand || data.shoot) return null;
+  const wrong = markAlert(t, mark);
 
   return (
     <section className="flex items-center gap-2 rounded-md border border-subtle p-3">
-      {mark?.state && <TargetIcon state={mark.removed.length > 0 ? "failed" : mark.state} />}
+      {mark?.state && <TargetIcon state={wrong ? "failed" : mark.state} />}
       <span className="text-body-sm-semibold text-primary">{t("zil_brand.publish.title")}</span>
       <span className="min-w-0 flex-1 truncate text-caption-sm-regular text-tertiary">
         {mark?.state
           ? [
-              ...(mark.removed.length > 0
-                ? [t("zil_brand.publications.alert_removed", { network: mark.removed.map(networkName).join(", ") })]
+              ...(wrong
+                ? [wrong]
                 : [t(`zil_brand.publish.state_${mark.state}`), mark.networks.map(networkName).join(", ")]),
               formatBrandDate(mark.publish_at, "d MMM, HH:mm"),
             ].join(" · ")

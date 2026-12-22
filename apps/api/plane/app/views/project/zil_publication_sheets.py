@@ -36,6 +36,7 @@ from plane.db.models import (
     ZilMetricoolAccount,
     ZilMetricoolPost,
     ZilPublication,
+    ZilPublicationAlert,
     ZilPublicationTarget as Target,
 )
 from plane.settings.storage import S3Storage
@@ -468,7 +469,8 @@ def save_sheet(publication, issue, context, data, user, now):
             send.note(
                 publication, "outside", user, who=publication.outside["who"], reason=publication.outside["reason"]
             )
-            watch.unflag(publication, "reason")
+            # someone answers for it as it is now, whatever was asked before
+            watch.unflag(publication, *watch.FLAGS)
     if "by_hand_note" in data:
         publication.by_hand_note = _clean_text(data["by_hand_note"], "by_hand_note", 255)
         publication.save(update_fields=["by_hand_note", "updated_at"])
@@ -734,7 +736,9 @@ class ZilPublicationActionEndpoint(PublicationBase):
         if publication is None:
             raise Refused("not_found", status.HTTP_404_NOT_FOUND)
         if action == "unflag":
-            watch.unflag(publication, "client_changes", "client_undo")
+            if request.data.get("flag") not in sheets.CLIENT_FLAGS:
+                raise _bad("flag")
+            watch.unflag(publication, request.data["flag"])
             return Response({"results": {}}, status=status.HTTP_200_OK)
         if action == "ask_client":
             return self._ask_client(publication, project_id, issue_id, request.user)
@@ -1011,12 +1015,16 @@ class ZilPublicationStoriesEndpoint(PublicationBase):
 
 
 class ZilPublicationStatesEndpoint(PublicationBase):
-    """GET → {issue id: {"state", "networks", "removed", "publish_at"}} of what is, or was, in Metricool: what the
+    """GET → {issue id: {"state", "networks", "alert", "publish_at"}} of what is, or was, in Metricool: what the
     calendar marks and what asks before it is moved or deleted."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def get(self, request, slug, project_id):
-        by_issue = {}
+        by_issue, alerts = {}, {}
+        for alert in ZilPublicationAlert.objects.filter(
+            publication__project_id=project_id, resolved_at__isnull=True
+        ).order_by("-created_at"):
+            alerts[alert.publication_id] = {"kind": alert.kind, "network": alert.network}
         for target in (
             Target.objects.filter(publication__project_id=project_id)
             .exclude(state=Target.CANCELLED)
@@ -1032,6 +1040,8 @@ class ZilPublicationStatesEndpoint(PublicationBase):
                     "live": any(target.state in Target.LIVE for target in targets),
                     "networks": [target.network for target in targets],
                     "removed": [target.network for target in targets if _removed(target)],
+                    # what needs someone, so it doesn't pass for one that is all right
+                    "alert": alerts.get(targets[0].publication_id),
                     "publish_at": _iso(targets[0].publish_at),
                 }
                 for issue_id, targets in by_issue.items()

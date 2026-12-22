@@ -13,6 +13,7 @@ names whatever doesn't match. Nothing is corrected by itself: a person decides w
 from datetime import timedelta
 
 # Django imports
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 # Module imports
@@ -20,6 +21,7 @@ from plane.db.models import (
     Issue,
     ZilMetricoolAccount,
     ZilMetricoolPost,
+    ZilPostReview,
     ZilPublication,
     ZilPublicationAlert as Alert,
     ZilPublicationTarget as Target,
@@ -185,7 +187,11 @@ def problems(account, now):
         if kind is not None:
             evidence = " ".join([target.publish_at.isoformat(), *changed, post.post_id if post else ""])[:128]
             out[f"{kind}:{name}"] = _of(target, kind, now, post=post, evidence=evidence, detail=",".join(changed))
-    for publication in ZilPublication.objects.filter(zil_brand_id=account.zil_brand_id).exclude(flags={}):
+    going = Target.objects.filter(publication=OuterRef("pk"), state__in=(*Target.LIVE, Target.PUBLISHED))
+    # one that isn't scheduled any more says it in its ficha, where it stops it
+    for publication in ZilPublication.objects.filter(Exists(going), zil_brand_id=account.zil_brand_id).exclude(
+        flags={}
+    ):
         for flag, since in publication.flags.items():
             out[f"{flag}:{publication.pk}"] = {
                 "kind": FLAGS[flag],
@@ -210,10 +216,13 @@ def problems(account, now):
 
 
 def flag(issue_id, name, now=None):
-    """Something about a post with publications on their way needs a person: the client asked for
-    changes, or took their approval back. Heard at the next round of the watch."""
+    """The client asked for changes, or took their approval back, on a post that is on its way or that
+    they had approved: a person has to deal with it. Heard at the next round of the watch."""
     publication = ZilPublication.objects.filter(issue_id=issue_id).first()
-    if publication is None or not publication.targets.filter(state__in=Target.LIVE).exists():
+    if publication is None:
+        return False
+    approved = ZilPostReview.objects.filter(issue_id=issue_id, approved_at__isnull=False).exists()
+    if not approved and not publication.targets.filter(state__in=Target.LIVE).exists():
         return False
     publication.flags = {**publication.flags, name: (now or timezone.now()).isoformat()}
     publication.save(update_fields=["flags", "updated_at"])
