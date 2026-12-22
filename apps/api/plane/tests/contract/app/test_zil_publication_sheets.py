@@ -845,6 +845,26 @@ class TestEndpoints:
         session_client.force_authenticate(user=create_user)
         assert session_client.delete(f"{url}/issues/{reel.id}/").status_code == 204
 
+    def test_what_was_cancelled_isnt_ready_to_go_again(self, client, url, scheduled, reel, writes):
+        post = f"{url}/zil-publications/posts/{reel.id}/"
+        client.post(f"{post}action/", {"action": "cancel"}, format="json")
+        found = client.get(post).json()
+        assert (found["group"], found["networks"], found["reviewed"]) == ("review", ["instagram"], None)
+
+    def test_one_network_cancelled_leaves_the_post(self, client, url, brand, files, cm, tasks, writes):
+        issue = make(brand.project, files, "Reel", "Instagram", "TikTok")
+        approve(issue, brand)
+        send.schedule([issue], brand, cm)
+        tasks.run()
+        post = f"{url}/zil-publications/posts/{issue.id}/"
+        body = {"action": "cancel", "target": str(Target.objects.get(network="tiktok").id)}
+        assert client.post(f"{post}action/", body, format="json").json()["results"] == {"tiktok": {"ok": True}}
+        found = client.get(post).json()
+        assert (found["group"], found["networks"]) == ("done", ["instagram"])
+        assert ZilPublication.objects.get(issue_id=issue.id).reviewed_print == found["print"]
+        assert set(issue.labels.values_list("name", flat=True)) == {"Reel", "Instagram"}
+        assert only(writes)["providers"][0]["network"] == "instagram"
+
     def test_a_date_saved_in_the_ficha_goes_to_metricool(self, client, url, scheduled, reel, writes):
         sheet = f"{url}/zil-publications/posts/{reel.id}/"
         found = client.put(sheet, {"date": str(day(12)), "time": "18:30"}, format="json").json()

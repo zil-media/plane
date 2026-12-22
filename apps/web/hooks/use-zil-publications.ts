@@ -80,7 +80,7 @@ export const refreshZilPublications = (projectId: string, issueId?: string) =>
 
 /**
  * What is done with a post can change its item (its day, its state): this reads the items again, the
- * calendar's and the one that is open, when a dialog that may have changed them closes.
+ * calendar's and the one that is open, and the brand's posts, when a dialog that may have changed them closes.
  */
 export function useZilItemsRefresh(workspaceSlug: string, projectId: string) {
   const { issues } = useIssues(EIssuesStoreType.PROJECT);
@@ -88,6 +88,7 @@ export function useZilItemsRefresh(workspaceSlug: string, projectId: string) {
   return (issueId?: string) => {
     void issues.fetchIssuesWithExistingPagination(workspaceSlug, projectId, "mutation");
     if (issueId) void fetchIssue(workspaceSlug, projectId, issueId);
+    void refreshZilPublications(projectId, issueId);
   };
 }
 

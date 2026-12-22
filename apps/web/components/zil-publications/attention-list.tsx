@@ -62,14 +62,13 @@ type TAlertRowProps = {
   projectId: string | null;
   workspaceSlug: string;
   onChanged: () => Promise<unknown>;
+  onOpen: () => void;
 };
 
-function AlertRow({ alert, projectId, workspaceSlug, onChanged }: TAlertRowProps) {
+function AlertRow({ alert, projectId, workspaceSlug, onChanged, onOpen }: TAlertRowProps) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
-  const { post } = alert;
-  const [open, setOpen] = useState(false);
-  const { publication } = alert;
+  const { post, publication } = alert;
   const variant = alert.kind === "service" && alert.cause === "auth" ? "service_auth" : alert.kind;
   const title = t(`zil_brand.publications.alert_${variant}`, {
     network: networkName(alert.network),
@@ -145,7 +144,7 @@ function AlertRow({ alert, projectId, workspaceSlug, onChanged }: TAlertRowProps
               size="xs"
               stretch="auto"
               label={t("zil_brand.publish.open_post")}
-              onClick={() => setOpen(true)}
+              onClick={onOpen}
             />
           )}
           {alert.client_message && (
@@ -193,17 +192,6 @@ function AlertRow({ alert, projectId, workspaceSlug, onChanged }: TAlertRowProps
           )}
         </div>
       )}
-      {open && projectId && publication && (
-        <PublicationDialog
-          workspaceSlug={workspaceSlug}
-          projectId={projectId}
-          issueId={publication.issue_id}
-          onClose={() => {
-            setOpen(false);
-            void onChanged();
-          }}
-        />
-      )}
     </li>
   );
 }
@@ -222,35 +210,55 @@ type Props = {
 export function AttentionList({ alerts, workspaceSlug, projectId, limit, onChanged }: Props) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
-  if (alerts.length === 0) return null;
+  // kept here and not in the alert: dealing with it closes the alert, not what is being looked at
+  const [opened, setOpened] = useState<{ projectId: string; issueId: string } | null>(null);
   const visible = limit && !showAll ? alerts.slice(0, limit) : alerts;
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-13 font-medium text-tertiary">
-        {t("zil_brand.publications.attention", { count: alerts.length })}
-      </h3>
-      <ul className="rounded-md border border-subtle">
-        {visible.map((alert) => (
-          <AlertRow
-            key={alert.id}
-            alert={alert}
-            projectId={alert.metricool_url ? (projectId ?? alert.project_id ?? null) : null}
-            workspaceSlug={workspaceSlug}
-            onChanged={onChanged}
-          />
-        ))}
-      </ul>
-      {visible.length < alerts.length && (
-        <div className="flex">
-          <Button
-            variant="secondary"
-            size="xs"
-            stretch="auto"
-            label={t("zil_brand.publications.show_all", { count: alerts.length })}
-            onClick={() => setShowAll(true)}
-          />
-        </div>
+    <>
+      {alerts.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-13 font-medium text-tertiary">
+            {t("zil_brand.publications.attention", { count: alerts.length })}
+          </h3>
+          <ul className="rounded-md border border-subtle">
+            {visible.map((alert) => (
+              <AlertRow
+                key={alert.id}
+                alert={alert}
+                projectId={alert.metricool_url ? (projectId ?? alert.project_id ?? null) : null}
+                workspaceSlug={workspaceSlug}
+                onChanged={onChanged}
+                onOpen={() => {
+                  const project = projectId ?? alert.project_id;
+                  if (project && alert.publication)
+                    setOpened({ projectId: project, issueId: alert.publication.issue_id });
+                }}
+              />
+            ))}
+          </ul>
+          {visible.length < alerts.length && (
+            <div className="flex">
+              <Button
+                variant="secondary"
+                size="xs"
+                stretch="auto"
+                label={t("zil_brand.publications.show_all", { count: alerts.length })}
+                onClick={() => setShowAll(true)}
+              />
+            </div>
+          )}
+        </section>
       )}
-    </section>
+      {opened && (
+        <PublicationDialog
+          workspaceSlug={workspaceSlug}
+          {...opened}
+          onClose={() => {
+            setOpened(null);
+            void onChanged();
+          }}
+        />
+      )}
+    </>
   );
 }

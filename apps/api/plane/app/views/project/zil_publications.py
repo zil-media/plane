@@ -56,16 +56,18 @@ def _person(user):
     return {"id": str(user.id), "name": user.display_name or user.first_name or user.email} if user else None
 
 
-def serialize_post(post, now, issues=None):
+def serialize_post(post, now, ours=None):
+    issue_id, cover = (ours or {}).get(post.post_uuid) or (None, "")
     return {
         "id": str(post.id),
         "publish_at": _iso(post.publish_at),
         "text": post.text,
         "kind": post.kind,
         "files": post.files,
-        "thumbnail": post.thumbnail,
+        # Metricool gives none for a video whose cover is one of its frames: the one chosen here
+        "thumbnail": post.thumbnail or cover,
         # the item it was scheduled from, or None when someone loaded it straight in Metricool
-        "issue_id": (issues or {}).get(post.post_uuid),
+        "issue_id": issue_id,
         "paused": post.paused,
         "networks": [
             {
@@ -263,14 +265,16 @@ class ZilProjectPublicationsEndpoint(BaseAPIView):
         now = timezone.now()
         account = ZilMetricoolAccount.objects.filter(zil_brand_id=mapping.zil_brand_id).first()
         first, last = (datetime.combine(day, time.min, tzinfo=TZ) for day in bounds)
-        posts = ZilMetricoolPost.objects.filter(
-            account=account, removed_at__isnull=True, publish_at__gte=first, publish_at__lt=last
-        ).order_by("publish_at")
-        issues = {
-            uuid: str(issue_id)
-            for uuid, issue_id in ZilPublicationTarget.objects.filter(account=account)
-            .exclude(post_uuid="")
-            .values_list("post_uuid", "publication__issue_id")
+        posts = list(
+            ZilMetricoolPost.objects.filter(
+                account=account, removed_at__isnull=True, publish_at__gte=first, publish_at__lt=last
+            ).order_by("publish_at")
+        )
+        ours = {
+            uuid: (str(issue_id), cover)
+            for uuid, issue_id, cover in ZilPublicationTarget.objects.filter(
+                account=account, post_uuid__in=[post.post_uuid for post in posts]
+            ).values_list("post_uuid", "publication__issue_id", "publication__cover_preview")
         }
         return Response(
             {
@@ -279,7 +283,7 @@ class ZilProjectPublicationsEndpoint(BaseAPIView):
                 "account": serialize_account(account) if account else None,
                 "watch": watch_health(now, account),
                 "alerts": [serialize_alert(a, now) for a in open_alerts({account.pk})] if account else [],
-                "posts": [serialize_post(post, now, issues) for post in posts] if account else [],
+                "posts": [serialize_post(post, now, ours) for post in posts] if account else [],
             },
             status=status.HTTP_200_OK,
         )

@@ -72,11 +72,13 @@ export function MoveModal({ workspaceSlug, projectId, posts, onClose }: Props) {
             </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pb-5">
-            <label className="flex w-40 flex-col gap-1">
+            <label className="flex flex-col gap-1">
               <span className="text-13 text-tertiary">{t("zil_brand.publish.move_days")}</span>
-              <InputGroup size="md">
-                <Input size="md" type="number" value={days} onChange={(event) => setDays(event.target.value)} />
-              </InputGroup>
+              <div className="w-40">
+                <InputGroup size="md">
+                  <Input size="md" type="number" value={days} onChange={(event) => setDays(event.target.value)} />
+                </InputGroup>
+              </div>
             </label>
             {movable.length === 0 ? (
               <p className="rounded-md border border-subtle p-6 text-13 text-tertiary">

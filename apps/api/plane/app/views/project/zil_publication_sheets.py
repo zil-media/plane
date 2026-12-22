@@ -692,8 +692,34 @@ class ZilPublicationActionEndpoint(PublicationBase):
                 results[target.network] = {"error": exc.code, "detail": exc.detail, **exc.data}
             except MetricoolError as exc:
                 results[target.network] = {"error": f"metricool_{exc.code}", "detail": exc.detail}
+        if action == "cancel":
+            self._stay_cancelled(publication, [name for name, result in results.items() if "ok" in result], request)
         self._refresh_alerts(publication)
         return Response({"results": results}, status=status.HTTP_200_OK)
+
+    @staticmethod
+    def _stay_cancelled(publication, cancelled, request):
+        """What someone cancelled doesn't go out again by itself: one network leaves the post, and with
+        nothing of it left, someone has to look at it before it is scheduled again."""
+        if not cancelled:
+            return
+        publication.refresh_from_db()
+        issue = Issue.objects.filter(pk=publication.issue_id).first()
+        left = [network for network in publication.networks if network not in cancelled]
+        if not request.data.get("target") or not left or issue is None or not _targets(publication):
+            publication.reviewed_print, publication.reviewed_at, publication.reviewed_by = "", None, None
+            publication.save(update_fields=["reviewed_print", "reviewed_at", "reviewed_by", "updated_at"])
+            return
+        reviewed = publication.reviewed_print == sheets.full_print(sheets.as_sheet(publication, issue))
+        publication.networks = left
+        publication.source = {
+            **publication.source,
+            "own": sorted({*(publication.source.get("own") or []), "networks"}),
+        }
+        if reviewed:
+            publication.reviewed_print = sheets.full_print(sheets.as_sheet(publication, issue))
+        publication.save(update_fields=["networks", "source", "reviewed_print", "updated_at"])
+        sheets.sync_labels(issue, left, publication.kind, request.user)
 
     @staticmethod
     def _refresh_alerts(publication):

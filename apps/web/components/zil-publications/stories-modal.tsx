@@ -142,15 +142,17 @@ export function StoriesModal({ workspaceSlug, projectId, handles, onClose }: Pro
             <ul className="flex flex-col gap-2">
               {rows.map((one) => (
                 <li key={one.key} className="flex flex-wrap items-center gap-2">
-                  <InputGroup size="md">
-                    <Input
-                      size="md"
-                      type="time"
-                      value={one.time}
-                      aria-label={t("zil_brand.publish.field_time")}
-                      onChange={(event) => set(one.key, { time: event.target.value })}
-                    />
-                  </InputGroup>
+                  <div className="w-32">
+                    <InputGroup size="md">
+                      <Input
+                        size="md"
+                        type="time"
+                        value={one.time}
+                        aria-label={t("zil_brand.publish.field_time")}
+                        onChange={(event) => set(one.key, { time: event.target.value })}
+                      />
+                    </InputGroup>
+                  </div>
                   <div className="min-w-0 flex-1">
                     <InputGroup size="md">
                       <Input
