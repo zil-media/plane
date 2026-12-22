@@ -61,9 +61,12 @@ export const CalendarIssueBlock = observer(
     // a brand's post shows the hour it goes out (its due time)
     const isBrand = !!useZilProjectBrandProject(workspaceSlug?.toString(), issue?.project_id ?? undefined);
     const mark = useZilPublicationMarks(workspaceSlug?.toString(), issue?.project_id ?? undefined)[issue?.id];
-    const markText = mark?.state
-      ? `${mark.networks.map(networkName).join(", ")}: ${t(`zil_brand.publish.state_${mark.state}`)}`
-      : "";
+    const removed = (mark?.removed ?? []).map(networkName).join(", ");
+    const markText = removed
+      ? t("zil_brand.publications.alert_removed", { network: removed })
+      : mark?.state
+        ? `${mark.networks.map(networkName).join(", ")}: ${t(`zil_brand.publish.state_${mark.state}`)}`
+        : "";
     const { getProjectStates } = useProjectState();
     const { getIsIssuePeeked } = useIssueDetail();
     const { handleRedirection } = useIssuePeekOverviewRedirection(isEpic);
@@ -188,7 +191,7 @@ export const CalendarIssueBlock = observer(
                     {mark?.state && (
                       <Tooltip label={markText} disabled={isMobile}>
                         <span className="flex-shrink-0" role="img" aria-label={markText}>
-                          <TargetIcon state={mark.state} className="size-3" />
+                          <TargetIcon state={removed ? "failed" : mark.state} className="size-3" />
                         </span>
                       </Tooltip>
                     )}

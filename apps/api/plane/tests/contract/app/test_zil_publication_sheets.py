@@ -865,6 +865,13 @@ class TestEndpoints:
         assert set(issue.labels.values_list("name", flat=True)) == {"Reel", "Instagram"}
         assert only(writes)["providers"][0]["network"] == "instagram"
 
+    def test_one_deleted_there_isnt_shown_as_scheduled(self, client, url, scheduled, reel, writes):
+        base = f"{url}/zil-publications"
+        assert client.get(f"{base}/states/").json()[str(reel.id)]["removed"] == []
+        ZilMetricoolPost.objects.filter(post_uuid=scheduled.post_uuid).update(removed_at=timezone.now())
+        assert client.get(f"{base}/states/").json()[str(reel.id)]["removed"] == ["instagram"]
+        assert client.get(f"{base}/posts/{reel.id}/").json()["targets"][0]["removed"] is True
+
     def test_a_date_saved_in_the_ficha_goes_to_metricool(self, client, url, scheduled, reel, writes):
         sheet = f"{url}/zil-publications/posts/{reel.id}/"
         found = client.put(sheet, {"date": str(day(12)), "time": "18:30"}, format="json").json()

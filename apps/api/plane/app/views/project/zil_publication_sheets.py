@@ -14,6 +14,7 @@ from datetime import date, time, timedelta
 
 # Django imports
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 
@@ -80,6 +81,18 @@ def _file(file):
     return {name: value for name, value in file.items() if name != "by"}
 
 
+# someone deleted it in Metricool: Ops still has it as scheduled, and it isn't going out
+GONE = Exists(
+    ZilMetricoolPost.objects.filter(
+        account=OuterRef("account"), post_uuid=OuterRef("post_uuid"), removed_at__isnull=False
+    )
+)
+
+
+def _removed(target):
+    return target.gone and target.state in (Target.SCHEDULED, Target.PAUSED)
+
+
 def serialize_target(target):
     return {
         "id": str(target.id),
@@ -90,6 +103,7 @@ def serialize_target(target):
         "cause": "" if target.state == Target.SENDING else target.cause,
         "detail": target.detail,
         "url": target.url or None,
+        "removed": _removed(target),
         # a send nobody answered about, once Ops stopped looking by itself
         "undecided": target.state == Target.UNCONFIRMED and target.searches >= send.LOOKS,
         "scheduled_by": _person(target.scheduled_by),
@@ -114,7 +128,7 @@ def overall(targets):
 def _targets(publication):
     return [
         target
-        for target in publication.targets.select_related("scheduled_by").order_by("created_at")
+        for target in publication.targets.annotate(gone=GONE).select_related("scheduled_by").order_by("created_at")
         if target.state != Target.CANCELLED
     ]
 
@@ -937,7 +951,7 @@ class ZilPublicationStoriesEndpoint(PublicationBase):
 
 
 class ZilPublicationStatesEndpoint(PublicationBase):
-    """GET → {issue id: {"state", "networks", "publish_at"}} of what is, or was, in Metricool: what the
+    """GET → {issue id: {"state", "networks", "removed", "publish_at"}} of what is, or was, in Metricool: what the
     calendar marks and what asks before it is moved or deleted."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
@@ -946,6 +960,7 @@ class ZilPublicationStatesEndpoint(PublicationBase):
         for target in (
             Target.objects.filter(publication__project_id=project_id)
             .exclude(state=Target.CANCELLED)
+            .annotate(gone=GONE)
             .select_related("publication")
             .order_by("created_at")
         ):
@@ -956,6 +971,7 @@ class ZilPublicationStatesEndpoint(PublicationBase):
                     "state": overall(targets),
                     "live": any(target.state in Target.LIVE for target in targets),
                     "networks": [target.network for target in targets],
+                    "removed": [target.network for target in targets if _removed(target)],
                     "publish_at": _iso(targets[0].publish_at),
                 }
                 for issue_id, targets in by_issue.items()

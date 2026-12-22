@@ -39,14 +39,17 @@ function TargetRow({ target, draft, onAsk }: TTargetRowProps) {
   return (
     <li className="flex flex-col gap-2 border-b border-subtle px-4 py-2.5 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <TargetIcon state={target.state} />
+        <TargetIcon state={target.removed ? "failed" : target.state} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-13 text-primary">
             {networkName(target.network)}
             {handle}
           </span>
           <span className="text-12 text-tertiary">
-            {t(`zil_brand.publish.state_${target.state}`)} · {formatBrandDate(target.publish_at, "d MMM, HH:mm")}
+            {target.removed
+              ? t("zil_brand.publications.alert_removed", { network: networkName(target.network) })
+              : t(`zil_brand.publish.state_${target.state}`)}{" "}
+            · {formatBrandDate(target.publish_at, "d MMM, HH:mm")}
             {target.scheduled_by && ` · ${target.scheduled_by.name}`}
           </span>
           {target.cause && (
@@ -74,8 +77,8 @@ function TargetRow({ target, draft, onAsk }: TTargetRowProps) {
           )}
           {target.state === "unconfirmed" && button(t("zil_brand.publish.look"), run("look"))}
           {target.undecided && button(t("zil_brand.publish.resend"), () => onAsk({ action: "resend", target }))}
-          {target.state === "scheduled" && button(t("zil_brand.publish.pause"), run("pause"))}
-          {target.state === "paused" && button(t("zil_brand.publish.resume"), run("resume"))}
+          {target.state === "scheduled" && !target.removed && button(t("zil_brand.publish.pause"), run("pause"))}
+          {target.state === "paused" && !target.removed && button(t("zil_brand.publish.resume"), run("resume"))}
           {target.state === "by_hand" && url === null && button(t("zil_brand.publish.done"), () => setUrl(""))}
           {target.state !== "published" && button(t("cancel"), () => onAsk({ action: "cancel", target }))}
         </Actions>

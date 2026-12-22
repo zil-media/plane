@@ -166,6 +166,8 @@ export type TZilTarget = {
   cause: string;
   detail: string;
   url: string | null;
+  /** someone deleted it in Metricool: it isn't going out */
+  removed: boolean;
   /** nobody answered and Ops already looked twice: a person decides */
   undecided: boolean;
   scheduled_by: TZilPerson | null;
@@ -336,7 +338,7 @@ export type TZilPublicationAction =
 /** What is, or was, in Metricool, by work item. */
 export type TZilPublicationMarks = Record<
   string,
-  { state: TZilTargetState | null; live: boolean; networks: string[]; publish_at: string }
+  { state: TZilTargetState | null; live: boolean; networks: string[]; removed: string[]; publish_at: string }
 >;
 
 export type TZilMoveResult = { ok?: true; pending?: true; error?: string; problems?: TZilProblem[] };
