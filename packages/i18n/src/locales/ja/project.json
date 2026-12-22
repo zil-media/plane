@@ -744,6 +744,8 @@
       "linked": "紐付けました。今後は Zil Ops が追跡します",
       "note": "公開時の注意事項",
       "note_hint": "各投稿の確認時に表示されます",
+      "from_ops_ask": "プロジェクト管理者が Zil Ops からの予約をオンにできます。",
+      "from_ops_hint": "オンにすると、ここから予約できます。確認するまで何も送信されず、Metricool にあるものはそのまま残ります。",
       "from_ops_on": "このブランドは Zil Ops から予約しています。",
       "from_ops_start": "Zil Ops から予約する",
       "from_ops_stop": "Metricool での予約に戻す",

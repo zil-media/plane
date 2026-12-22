@@ -744,6 +744,8 @@
       "linked": "Powiązana: Zil Ops już ją śledzi",
       "note": "Do uwzględnienia przy publikacji",
       "note_hint": "Wyświetlane przy przeglądzie każdego posta",
+      "from_ops_ask": "Administrator projektu może włączyć planowanie z Zil Ops.",
+      "from_ops_hint": "Włącz, aby planować stąd. Nic nie zostanie wysłane, dopóki nie potwierdzisz, a to, co jest już w Metricool, pozostanie bez zmian.",
       "from_ops_on": "Publikacje tej marki są planowane z Zil Ops.",
       "from_ops_start": "Planuj z Zil Ops",
       "from_ops_stop": "Wróć do planowania w Metricool",

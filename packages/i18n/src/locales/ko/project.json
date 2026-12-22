@@ -744,6 +744,8 @@
       "linked": "연결했습니다. 이제 Zil Ops가 추적합니다",
       "note": "게시할 때 참고할 사항",
       "note_hint": "각 게시물을 검토할 때 표시됩니다",
+      "from_ops_ask": "프로젝트 관리자가 Zil Ops에서 예약하기를 켤 수 있습니다.",
+      "from_ops_hint": "켜면 여기에서 예약할 수 있습니다. 확인하기 전에는 아무것도 전송되지 않으며, Metricool에 이미 있는 항목은 그대로 유지됩니다.",
       "from_ops_on": "이 브랜드는 Zil Ops에서 예약합니다.",
       "from_ops_start": "Zil Ops에서 예약",
       "from_ops_stop": "Metricool 예약으로 되돌리기",

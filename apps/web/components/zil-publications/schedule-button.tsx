@@ -25,12 +25,8 @@ export function ScheduleButton({ month }: { month: number }) {
   const project = projectId?.toString();
   const brand = useZilProjectBrandProject(slug, project);
   const { allowPermissions } = useUserPermissions();
-  const isTeam = allowPermissions(
-    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
-    EUserPermissionsLevel.PROJECT,
-    slug,
-    project
-  );
+  const can = (...roles: EUserPermissions[]) => allowPermissions(roles, EUserPermissionsLevel.PROJECT, slug, project);
+  const isTeam = can(EUserPermissions.ADMIN, EUserPermissions.MEMBER);
   if (!slug || !project || !brand || !isTeam) return null;
   return (
     <>
@@ -47,6 +43,7 @@ export function ScheduleButton({ month }: { month: number }) {
           projectId={project}
           brandName={brand.name}
           month={month}
+          isAdmin={can(EUserPermissions.ADMIN)}
           onClose={() => setOpen(false)}
         />
       )}

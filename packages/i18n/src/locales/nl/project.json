@@ -667,6 +667,8 @@
       "linked": "Gekoppeld: Zil Ops volgt het nu",
       "note": "Om op te letten bij publiceren",
       "note_hint": "Wordt getoond bij het controleren van elk bericht",
+      "from_ops_ask": "Een projectbeheerder kan plannen vanuit Zil Ops aanzetten.",
+      "from_ops_hint": "Zet dit aan om vanaf hier te plannen. Er wordt niets verzonden tot je bevestigt, en wat al in Metricool staat, blijft zoals het is.",
       "from_ops_on": "Dit merk wordt vanuit Zil Ops ingepland.",
       "from_ops_start": "Inplannen vanuit Zil Ops",
       "from_ops_stop": "Weer in Metricool inplannen",

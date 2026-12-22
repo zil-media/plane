@@ -886,6 +886,8 @@
       "linked": "Vinculada: Zil Ops ya la sigue",
       "note": "A tener en cuenta al publicar",
       "note_hint": "Se muestra al revisar cada publicación",
+      "from_ops_ask": "Un administrador del proyecto puede activar la programación desde Zil Ops.",
+      "from_ops_hint": "Activala para programar desde acá. No se envía nada hasta que lo confirmes, y lo que ya está en Metricool queda como está.",
       "from_ops_on": "Esta marca se programa desde Zil Ops.",
       "from_ops_start": "Programar desde Zil Ops",
       "from_ops_stop": "Volver a programar en Metricool",

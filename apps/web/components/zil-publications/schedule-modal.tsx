@@ -98,7 +98,8 @@ export function PostLine({
             .filter(Boolean)
             .join(" · ")}
         </span>
-        <Problems problems={post.problems.filter((row) => row.level !== "note")} />
+        {/* "elsewhere" is the brand's: said once above the posts, not in each */}
+        <Problems problems={post.problems.filter((row) => row.level !== "note" && row.code !== "elsewhere")} />
       </div>
       {children}
     </li>
@@ -194,14 +195,21 @@ function ReviewStep({ workspaceSlug, projectId, issueId, position, onBack, onAcc
   );
 }
 
-type Props = { workspaceSlug: string; projectId: string; brandName: string; month: number; onClose: () => void };
+type Props = {
+  workspaceSlug: string;
+  projectId: string;
+  brandName: string;
+  month: number;
+  isAdmin: boolean;
+  onClose: () => void;
+};
 
 /**
  * "Programar": from the month's posts to Metricool in four steps. Choose which ones, look at each,
  * confirm what goes where, and see how each one ended. What was reviewed stays reviewed, so it can be
  * closed halfway and picked up later.
  */
-export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onClose: onClosed }: Props) {
+export function ScheduleModal({ workspaceSlug, projectId, brandName, month, isAdmin, onClose: onClosed }: Props) {
   const { t } = useTranslation();
   const refreshItems = useZilItemsRefresh(workspaceSlug, projectId);
   const onClose = () => {
@@ -217,6 +225,7 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
   const [looked, setLooked] = useState<Record<string, boolean>>({});
   const [answers, setAnswers] = useState<Record<string, TZilSendAnswer>>({});
   const [sending, setSending] = useState(false);
+  const [starting, setStarting] = useState(false);
   const { data, error, mutate } = useZilPlan(workspaceSlug, projectId, monthParam(monthIndex), true, step === "result");
 
   const posts = data?.posts ?? [];
@@ -267,6 +276,20 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
     }
   };
 
+  // the brand goes on being scheduled in Metricool until an admin says otherwise: nothing here can go
+  const elsewhere = !!data?.linked && !data.from_ops;
+  const startFromOps = async () => {
+    setStarting(true);
+    try {
+      await zilPublicationsService.saveSettings(workspaceSlug, projectId, { from_ops: true });
+      await refreshZilPublications(projectId);
+    } catch (failure) {
+      setToast({ type: "error", title: t("toast.error"), message: whyText(t, errorCode(failure)) });
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const fix = (post: TZilSheet) => (
     <Button
       variant="secondary"
@@ -285,13 +308,11 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
     ? null
     : !data.linked
       ? t("zil_brand.publications.no_account")
-      : !data.from_ops
-        ? t("zil_brand.publish.problem_elsewhere")
-        : data.paused
-          ? t("zil_brand.publish.problem_brand_paused")
-          : !data.sending
-            ? t("zil_brand.publish.why_off")
-            : null;
+      : data.paused
+        ? t("zil_brand.publish.problem_brand_paused")
+        : !data.sending
+          ? t("zil_brand.publish.why_off")
+          : null;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -340,7 +361,28 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
                   </p>
                 )}
 
-                {data && step === "choose" && (
+                {elsewhere && step !== "result" && (
+                  <div className="flex flex-col items-start gap-3 rounded-md border border-subtle p-4">
+                    <div className="flex flex-col gap-1">
+                      <p className="text-13 text-primary">{t("zil_brand.publish.problem_elsewhere")}</p>
+                      <p className="text-13 text-tertiary">
+                        {t(isAdmin ? "zil_brand.publish.from_ops_hint" : "zil_brand.publish.from_ops_ask")}
+                      </p>
+                    </div>
+                    {isAdmin && (
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        stretch="auto"
+                        disabled={starting}
+                        label={t("zil_brand.publish.from_ops_start")}
+                        onClick={() => void startFromOps()}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {data && !elsewhere && step === "choose" && (
                   <>
                     <MonthSwitcher monthIndex={monthIndex} onChange={setMonthIndex} />
                     {toFix.length + waiting.length + free.length === 0 && (
@@ -396,7 +438,7 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
                   </>
                 )}
 
-                {data && step === "confirm" && (
+                {data && !elsewhere && step === "confirm" && (
                   <>
                     <dl className="grid grid-cols-[140px_1fr] gap-y-2 rounded-md border border-subtle p-4 text-13">
                       <dt className="text-tertiary">{t("zil_brand.publish.goes_out_on")}</dt>
@@ -487,7 +529,7 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
                       variant="primary"
                       size="lg"
                       stretch="auto"
-                      disabled={chosen.length === 0}
+                      disabled={elsewhere || chosen.length === 0}
                       label={
                         unseen.length > 0
                           ? t("zil_brand.publish.review_count", { count: unseen.length })
@@ -512,7 +554,7 @@ export function ScheduleModal({ workspaceSlug, projectId, brandName, month, onCl
                       variant="primary"
                       size="lg"
                       stretch="auto"
-                      disabled={sending || !!stop || going.length === 0 || !allLooked}
+                      disabled={sending || !!stop || elsewhere || going.length === 0 || !allLooked}
                       label={t("zil_brand.publish.schedule_count", { count: going.length })}
                       onClick={() => void schedule()}
                     />

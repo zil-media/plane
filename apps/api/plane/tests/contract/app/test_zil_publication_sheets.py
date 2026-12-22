@@ -343,6 +343,7 @@ class TestRules:
             ({"date": None}, "no_date"),
             ({"time": None}, "no_time"),
             ({"date": NOW.date() - timedelta(days=1)}, "past"),
+            ({"date": NOW.date() - timedelta(days=1), "time": None}, "past"),
             ({"networks": []}, "no_network"),
             ({"kind": ""}, "no_kind"),
             ({"kind": "STORY", "networks": ["tiktok"]}, "network_kind"),
@@ -998,6 +999,14 @@ class TestEndpoints:
     def client(self, session_client, cm):
         session_client.force_authenticate(user=cm)
         return session_client
+
+    def test_what_the_team_published_by_hand_has_nothing_to_correct(self, client, url, brand, files, tasks):
+        issue = make(brand.project, files)
+        Issue.objects.filter(pk=issue.pk).update(
+            state=State.objects.get(project=brand.project, name="Publicado"), target_time=None
+        )
+        plan = client.get(f"{url}/zil-publications/plan/?month={day():%Y-%m}").json()
+        assert [post["group"] for post in plan["posts"]] == ["done"]
 
     def test_from_the_plan_to_metricool(self, client, url, brand, files, tasks, writes):
         issue = make(brand.project, files)

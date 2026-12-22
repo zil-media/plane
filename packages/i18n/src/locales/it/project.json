@@ -744,6 +744,8 @@
       "linked": "Collegata: ora Zil Ops la segue",
       "note": "Da tenere presente per la pubblicazione",
       "note_hint": "Viene mostrato durante la revisione di ogni pubblicazione",
+      "from_ops_ask": "Un amministratore del progetto può attivare la programmazione da Zil Ops.",
+      "from_ops_hint": "Attivala per programmare da qui. Non viene inviato nulla finché non confermi, e ciò che è già in Metricool resta com'è.",
       "from_ops_on": "Questo marchio si programma da Zil Ops.",
       "from_ops_start": "Programma da Zil Ops",
       "from_ops_stop": "Torna a programmare in Metricool",

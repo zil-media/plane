@@ -744,6 +744,8 @@
       "linked": "已連結：Zil Ops 現在會追蹤它",
       "note": "發布注意事項",
       "note_hint": "檢查每則貼文時顯示",
+      "from_ops_ask": "專案管理員可以開啟從 Zil Ops 排程。",
+      "from_ops_hint": "開啟後即可在此排程。在你確認之前不會傳送任何內容，Metricool 中已有的內容維持不變。",
       "from_ops_on": "此品牌透過 Zil Ops 排程。",
       "from_ops_start": "改用 Zil Ops 排程",
       "from_ops_stop": "改回在 Metricool 中排程",

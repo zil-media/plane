@@ -744,6 +744,8 @@
       "linked": "已关联：Zil Ops 现在会跟踪它",
       "note": "发布注意事项",
       "note_hint": "检查每条帖子时显示",
+      "from_ops_ask": "项目管理员可以开启从 Zil Ops 排期。",
+      "from_ops_hint": "开启后即可在此排期。在你确认之前不会发送任何内容，Metricool 中已有的内容保持不变。",
       "from_ops_on": "该品牌通过 Zil Ops 排期。",
       "from_ops_start": "改用 Zil Ops 排期",
       "from_ops_stop": "改回在 Metricool 中排期",

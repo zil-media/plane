@@ -53,6 +53,8 @@ function Thumbnail({ url }: { url: string }) {
 
 /** What Ops scheduled is a post per network in Metricool, and one publication for whoever reads it. */
 const together = (posts: TZilPublication[]) =>
+  // a copy on purpose: the post is the cache's own
+  // oxlint-disable-next-line oxc/no-map-spread
   Object.values(groupBy(posts, (post) => (post.issue_id ? `${post.issue_id} ${post.publish_at}` : post.id))).map(
     ([first, ...others]) => ({
       ...first,
@@ -326,6 +328,7 @@ export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
           projectId={projectId}
           brandName={brand?.name ?? data.account.name}
           month={monthIndex}
+          isAdmin={can(EUserPermissions.ADMIN)}
           onClose={() => setDialog(null)}
         />
       )}

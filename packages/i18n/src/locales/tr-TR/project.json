@@ -744,6 +744,8 @@
       "linked": "Bağlandı: Zil Ops artık takip ediyor",
       "note": "Yayınlarken dikkat edilecekler",
       "note_hint": "Her gönderi incelenirken gösterilir",
+      "from_ops_ask": "Bir proje yöneticisi Zil Ops'tan planlamayı açabilir.",
+      "from_ops_hint": "Buradan planlamak için açın. Siz onaylayana kadar hiçbir şey gönderilmez ve Metricool'da olanlar olduğu gibi kalır.",
       "from_ops_on": "Bu marka Zil Ops'tan planlanıyor.",
       "from_ops_start": "Zil Ops'tan planla",
       "from_ops_stop": "Metricool'da planlamaya dön",

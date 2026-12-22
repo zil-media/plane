@@ -744,6 +744,8 @@
       "linked": "Prepojené: Zil Ops ho teraz sleduje",
       "note": "Na čo myslieť pri zverejňovaní",
       "note_hint": "Zobrazí sa pri kontrole každého príspevku",
+      "from_ops_ask": "Plánovanie zo Zil Ops môže zapnúť správca projektu.",
+      "from_ops_hint": "Zapnite to a plánujte odtiaľto. Kým to nepotvrdíte, nič sa neodošle a to, čo už v Metricoole je, zostane bez zmeny.",
       "from_ops_on": "Táto značka sa plánuje zo Zil Ops.",
       "from_ops_start": "Plánovať zo Zil Ops",
       "from_ops_stop": "Vrátiť sa k plánovaniu v Metricool",

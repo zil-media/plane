@@ -744,6 +744,8 @@
       "linked": "Asociată: Zil Ops o urmărește acum",
       "note": "De reținut la publicare",
       "note_hint": "Se afișează la verificarea fiecărei postări",
+      "from_ops_ask": "Un administrator al proiectului poate activa programarea din Zil Ops.",
+      "from_ops_hint": "Activează pentru a programa de aici. Nu se trimite nimic până nu confirmi, iar ce este deja în Metricool rămâne neschimbat.",
       "from_ops_on": "Acest brand se programează din Zil Ops.",
       "from_ops_start": "Programează din Zil Ops",
       "from_ops_stop": "Revino la programarea în Metricool",

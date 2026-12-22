@@ -744,6 +744,8 @@
       "linked": "Vinculada: o Zil Ops já a acompanha",
       "note": "Atenção ao publicar",
       "note_hint": "Aparece na revisão de cada publicação",
+      "from_ops_ask": "Um administrador do projeto pode ativar a programação pelo Zil Ops.",
+      "from_ops_hint": "Ative para programar daqui. Nada é enviado até você confirmar, e o que já está no Metricool fica como está.",
       "from_ops_on": "Esta marca é agendada pelo Zil Ops.",
       "from_ops_start": "Agendar pelo Zil Ops",
       "from_ops_stop": "Voltar a agendar no Metricool",

@@ -744,6 +744,8 @@
       "linked": "Verknüpft: Zil Ops verfolgt den Beitrag jetzt",
       "note": "Beim Veröffentlichen beachten",
       "note_hint": "Wird beim Prüfen jedes Beitrags angezeigt",
+      "from_ops_ask": "Ein Projektadministrator kann die Planung über Zil Ops aktivieren.",
+      "from_ops_hint": "Aktiviere es, um von hier aus zu planen. Bis zu deiner Bestätigung wird nichts gesendet, und was schon in Metricool ist, bleibt unverändert.",
       "from_ops_on": "Diese Marke wird über Zil Ops geplant.",
       "from_ops_start": "Über Zil Ops planen",
       "from_ops_stop": "Wieder in Metricool planen",

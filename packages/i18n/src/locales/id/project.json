@@ -744,6 +744,8 @@
       "linked": "Ditautkan: Zil Ops kini memantaunya",
       "note": "Perhatikan saat menerbitkan",
       "note_hint": "Ditampilkan saat tiap publikasi ditinjau",
+      "from_ops_ask": "Admin proyek dapat mengaktifkan penjadwalan dari Zil Ops.",
+      "from_ops_hint": "Aktifkan untuk menjadwalkan dari sini. Tidak ada yang dikirim sampai Anda mengonfirmasi, dan yang sudah ada di Metricool tetap seperti semula.",
       "from_ops_on": "Merek ini dijadwalkan dari Zil Ops.",
       "from_ops_start": "Jadwalkan dari Zil Ops",
       "from_ops_stop": "Kembali menjadwalkan di Metricool",

@@ -697,7 +697,7 @@ def problems(publication, sheet, context, issue, now, approval=None):
     moment = publish_at(sheet)
     found = [row for network in ["", *sheet["networks"]] for row in context.of_account(network, sheet["by_hand"])]
     unique = {json.dumps(row, sort_keys=True): row for row in found}
-    out = [*unique.values(), *check(sheet, moment, now)]
+    out = [*unique.values(), *check(sheet, moment, now.astimezone(TZ))]
     approval = approval or approval_of(publication, sheet, context.portal, context.review(issue))
     if approval["status"] == "waiting":
         out.append(_problem("not_approved", BLOCK, "approval"))

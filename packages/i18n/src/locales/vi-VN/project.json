@@ -744,6 +744,8 @@
       "linked": "Đã liên kết: Zil Ops hiện đang theo dõi bài này",
       "note": "Lưu ý khi đăng",
       "note_hint": "Hiển thị khi kiểm tra từng bài",
+      "from_ops_ask": "Quản trị viên dự án có thể bật lên lịch từ Zil Ops.",
+      "from_ops_hint": "Bật để lên lịch từ đây. Không có gì được gửi cho đến khi bạn xác nhận, và những gì đã có trong Metricool vẫn giữ nguyên.",
       "from_ops_on": "Thương hiệu này được lên lịch từ Zil Ops.",
       "from_ops_start": "Lên lịch từ Zil Ops",
       "from_ops_stop": "Quay lại lên lịch trong Metricool",

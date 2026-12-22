@@ -302,11 +302,15 @@ def text_for(sheet, network):
 
 def check(sheet, publish_at, now):
     """Everything about the post itself (the account, the approval and what is already scheduled are
-    looked at by plane.utils.zil_publication_sheet). `publish_at` is None without a date or an hour."""
+    looked at by plane.utils.zil_publication_sheet). `publish_at` is None without a date or an hour; `now`
+    comes in the brands' time, so its day is theirs."""
     out = []
     kind, networks = sheet["kind"], sheet["networks"]
     if sheet["date"] is None:
         out.append(_problem("no_date", BLOCK, "date"))
+    elif sheet["date"] < now.date():
+        # whatever hour it had: asking for one would only lead here
+        out.append(_problem("past", BLOCK, "date"))
     elif sheet["time"] is None:
         out.append(_problem("no_time", BLOCK, "time"))
     elif publish_at <= now:

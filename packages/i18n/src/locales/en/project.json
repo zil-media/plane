@@ -886,6 +886,8 @@
       "linked": "Linked: Zil Ops now follows it",
       "note": "Keep in mind when publishing",
       "note_hint": "Shown when each post is reviewed",
+      "from_ops_ask": "A project admin can turn on scheduling from Zil Ops.",
+      "from_ops_hint": "Turn it on to schedule from here. Nothing is sent until you confirm it, and what is already in Metricool stays as it is.",
       "from_ops_on": "This brand is scheduled from Zil Ops.",
       "from_ops_start": "Schedule from Zil Ops",
       "from_ops_stop": "Go back to scheduling in Metricool",

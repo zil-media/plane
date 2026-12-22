@@ -44,6 +44,7 @@ from plane.utils import zil_publication_media as media
 from plane.utils import zil_publication_send as send
 from plane.utils import zil_publication_sheet as sheets
 from plane.utils import zil_publication_watch as watch
+from plane.utils.zil_client_portal import PUBLISHED_STATE
 from plane.utils.zil_cm_board import month_bounds
 from plane.utils.zil_metricool import MetricoolError, metricool_enabled, sending_enabled
 from plane.utils.zil_publication_rules import KINDS, NETWORKS, STORY_SERIES, TITLE_LIMIT, needs_cover
@@ -124,11 +125,11 @@ def _targets(publication):
     ]
 
 
-def group_of(problems, targets, networks, reviewed):
-    """Where the post is in the way out: "done" (in every network), "client" (only their yes is
-    missing), "fix", "review" (nothing wrong, nobody looked) or "ready"."""
+def group_of(problems, targets, networks, reviewed, published=False):
+    """Where the post is in the way out: "done" (in every network, or `published` by the team's word),
+    "client" (only their yes is missing), "fix", "review" (nothing wrong, nobody looked) or "ready"."""
     missing = set(networks) - {target.network for target in targets if target.state != Target.FAILED}
-    if targets and not missing:
+    if published or (targets and not missing):
         return "done"
     stops = sheets.blocked(problems)
     if stops:
@@ -194,7 +195,7 @@ def serialize_sheet(publication, issue, context, now, full=True):
         },
         "needs_cover": needs_cover(publication.kind, publication.files),
         "problems": found,
-        "group": group_of(found, targets, sheet["networks"], reviewed),
+        "group": group_of(found, targets, sheet["networks"], reviewed, published=issue.state.name == PUBLISHED_STATE),
         "print": prints,
         "reviewed": {"at": _iso(publication.reviewed_at), "by": _person(publication.reviewed_by)} if reviewed else None,
         "approval": approval,
