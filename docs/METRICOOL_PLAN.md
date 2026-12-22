@@ -582,8 +582,10 @@ de 24 horas antes no avisa: se ve en la página, pero no manda mail.
 
 **2. Preparar. Construida en la rama.** Ficha, copy final, controles, nota de la marca, huella de lo aprobado y estado Aprobado.
 
-**3. Programar. Construida en la rama.** Probada contra un Metricool simulado, no contra el real: antes del piloto
-hay que probar en la cuenta propia la subida de un archivo grande por partes y un envío completo. Para ponerla en
+**3. Programar. Construida en la rama.** Probada contra un Metricool simulado y, el 22/12/2026, una vez contra
+el real en la cuenta propia: un reel de 20 MB subido en 2 partes, programado con portada, leído de vuelta igual,
+vigilado y cancelado, sin que saliera. Falta ver salir una publicación de verdad y probar las otras redes con el
+envío de Ops. Para ponerla en
 marcha: `METRICOOL_SEND=1` en el servidor, `python manage.py zil_seed_brand_content` para que las marcas que ya
 existen tengan el estado Aprobado, y un admin elige marca por marca «Programar desde Zil Ops». Flujo guiado, «Sale ya», historias en grupo, envío, lectura de vuelta, protección al editar y
 eliminar, frenar y pausar. Piloto con una marca propia, después dos clientes, una semana cada uno sin
