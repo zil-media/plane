@@ -60,6 +60,7 @@ class TestIssueLinkPartialUpdate:
         # Mock serializer behavior
         mock_serializer_instance = MagicMock()
         mock_serializer_instance.is_valid.return_value = True
+        mock_serializer_instance.validated_data = {"title": "Custom Renamed Title"}
         mock_serializer_instance.data = {
             "id": self.link_id,
             "title": "Custom Renamed Title",
@@ -90,6 +91,7 @@ class TestIssueLinkPartialUpdate:
     @patch("plane.app.views.issue.link.issue_activity")
     @patch("plane.app.views.issue.link.crawl_work_item_link_title")
     @patch("plane.app.views.issue.link.IssueLinkSerializer")
+    @patch("plane.app.views.issue.link.file_refusal", new=lambda *args, **kwargs: None)
     @patch("plane.app.views.issue.link.IssueLink.objects.get")
     def test_partial_update_triggers_crawl_when_url_changed(
         self, mock_get_link, mock_serializer_cls, mock_crawl, mock_activity, mock_base_host
@@ -105,6 +107,7 @@ class TestIssueLinkPartialUpdate:
 
         mock_serializer_instance = MagicMock()
         mock_serializer_instance.is_valid.return_value = True
+        mock_serializer_instance.validated_data = {"url": new_url}
         mock_serializer_instance.data = {
             "id": self.link_id,
             "title": "Old Title",
@@ -165,6 +168,7 @@ class TestIssueLinkDetailPatch:
 
         mock_serializer_instance = MagicMock()
         mock_serializer_instance.is_valid.return_value = True
+        mock_serializer_instance.validated_data = {"title": "Custom Renamed Title"}
         mock_serializer_instance.data = {"id": self.link_id, "url": initial_url}
         mock_serializer_cls.return_value = mock_serializer_instance
 
@@ -183,10 +187,9 @@ class TestIssueLinkDetailPatch:
     @patch("plane.api.views.issue.issue_activity")
     @patch("plane.api.views.issue.crawl_work_item_link_title")
     @patch("plane.api.views.issue.IssueLinkSerializer")
+    @patch("plane.api.views.issue.file_refusal", new=lambda *args, **kwargs: None)
     @patch("plane.api.views.issue.IssueLink.objects.get")
-    def test_patch_triggers_crawl_when_url_changed(
-        self, mock_get_link, mock_serializer_cls, mock_crawl, mock_activity
-    ):
+    def test_patch_triggers_crawl_when_url_changed(self, mock_get_link, mock_serializer_cls, mock_crawl, mock_activity):
         initial_url = "https://github.com/makeplane/plane"
         new_url = "https://github.com/makeplane/plane/pull/123"
         mock_instance = MagicMock()
@@ -196,6 +199,7 @@ class TestIssueLinkDetailPatch:
 
         mock_serializer_instance = MagicMock()
         mock_serializer_instance.is_valid.return_value = True
+        mock_serializer_instance.validated_data = {"url": new_url}
         mock_serializer_instance.data = {"id": self.link_id, "url": new_url}
         mock_serializer_cls.return_value = mock_serializer_instance
 
