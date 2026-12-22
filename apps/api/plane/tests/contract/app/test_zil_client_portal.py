@@ -2043,6 +2043,21 @@ class TestApproval:
         assert list(publication.flags) == ["client_undo"]
 
     @pytest.mark.django_db
+    def test_changes_asked_on_a_scheduled_post_reach_the_team_as_urgent(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        publication = ZilPublication.objects.create(issue_id=post.id, project_id=project.id, zil_brand_id=KFC)
+        ZilPublicationTarget.objects.create(
+            publication=publication, network="instagram", state="scheduled", publish_at=timezone.now()
+        )
+
+        sent = send_round(as_user(cliente), project, post, [{"text": "Cambiar la música"}])
+
+        assert sent.status_code == status.HTTP_201_CREATED, sent.data
+        publication.refresh_from_db()
+        assert list(publication.flags) == ["client_changes"]
+
+    @pytest.mark.django_db
     def test_only_posts_waiting_for_the_client_and_without_pending_changes(self, kfc, cliente):
         project = kfc.project
         designing = item(project, "En diseño", state_name="Diseño")

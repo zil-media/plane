@@ -3,7 +3,7 @@
 Plan para que el equipo de social media programe el mes de una marca desde Ops, sin copiar y pegar,
 y para que toda publicación programada quede vigilada hasta que esté en la red.
 
-Estado: **plan, nada construido**. En Metricool solo se escribieron publicaciones de prueba en una
+Estado: **etapas 1, 2 y 3 construidas en la rama, sin desplegar** (sección 9). En Metricool solo se escribieron publicaciones de prueba en una
 cuenta propia, ya borradas y sin que saliera ninguna (sección 9, etapa 0). Este repositorio es público, así que los casos van sin el nombre del cliente.
 
 El borrador lo revisaron dos agentes: uno en el papel de social media y otro buscando cómo hacerlo fallar.
@@ -92,7 +92,7 @@ Esto lo resuelve hoy la persona mientras pega, y nadie lo tiene escrito:
 | Saca «copy:», «link:» y el link de Drive           | Copy final separado, y bloqueo si quedó algo de eso (4.1, 5)     |
 | Nota un `@[creadora]` o un `[línea]` sin completar | Bloqueo                                                          |
 | Nota que el video no es el del copy                | Revisión con el video al lado, y segunda mirada (4.4)            |
-| Mira qué cuadro queda de portada                   | La revisión muestra el cuadro que va a usarse                    |
+| Mira qué cuadro queda de portada                   | Portada obligatoria: sin elegirla no se programa                 |
 | Sabe que el cliente pidió un cambio por WhatsApp   | Nota de la marca y pedidos abiertos, a la vista al revisar (3.6) |
 | Corre la hora si hay otra cosa ese día             | Aviso por cercanía con otra publicación                          |
 | No publica un chiste el día de una tragedia        | Pausar marca o pausar todo (3.5)                                 |
@@ -112,7 +112,7 @@ Botón **Programar** en el calendario de la marca y en Mis marcas. Base: `import
 «18 listas · 4 para corregir · 3 esperan al cliente».
 
 **Paso 2. Revisar de a una**, como el cliente revisa los guiones. A la izquierda la publicación como se va a
-ver en la red, con el video reproducible y su portada; a la derecha fecha, hora, redes y copy, todo editable
+ver en la red, con el video reproducible y su portada, que es obligatoria; a la derecha fecha, hora, redes y copy, todo editable
 ahí. Cada problema aparece al lado del campo que lo causa.
 
 - **«Está bien»** (⌘ Enter) acepta la publicación con sus avisos y pasa a la siguiente. No hay una casilla
@@ -326,10 +326,10 @@ Ops no tiene hoy avisos push al celular. El canal de la guardia es una decisión
 | `ZilPublication`: ficha y huella de lo aprobado                                                       | `db/models/zil_brand.py`                                                                                                                                                                   |
 | `ZilPublicationTarget`: uno por red, con `uuid` e id de Metricool, estado, link y copia de lo enviado | ídem                                                                                                                                                                                       |
 | `ZilPublicationEvent`: historial de quién hizo qué                                                    | ídem                                                                                                                                                                                       |
-| Cliente de la API: única puerta de escritura                                                          | `utils/zil_metricool.py`. **Hecha la lectura**; no tiene con qué escribir hasta la etapa 3                                                                                                 |
-| Vigilancia y avisos; después revisión, envío, comparación y cancelación                               | `utils/zil_publications.py`. **Hechas las dos primeras**                                                                                                                                   |
+| Cliente de la API: única puerta de escritura                                                          | `utils/zil_metricool.py`. **Hecha**, lectura y escritura. Sin `METRICOOL_SEND=1` no escribe                                                                                                |
+| Vigilancia y avisos; después revisión, envío, comparación y cancelación                               | `utils/zil_publications.py` (vigilancia), `zil_publication_sheet.py`, `zil_publication_rules.py`, `zil_publication_send.py` y `zil_publication_guard.py`. **Hechas**                       |
 | Tareas                                                                                                | `bgtasks/zil_publication_task.py`, registradas en `CELERY_IMPORTS`: una cada 5 minutos, que cada hora lee todo, y el resumen de las 9:00. **Hechas**                                       |
-| Cola propia, para no frenar mails                                                                     | Para la etapa 3: **un servicio nuevo** que la atienda. El worker actual arranca sin `-Q` y no la leería                                                                                    |
+| Cola propia, para no frenar mails                                                                     | Opcional: `PUBLICATIONS_QUEUE` y **un servicio nuevo** que la atienda. Sin la variable usa la cola común                                                                                   |
 | Vigía externo                                                                                         | La vigilancia anota cuándo terminó bien (`ZilJobBeat`) y las páginas avisan si se atrasa. **Falta** que Zil Workspace, que es otro repositorio, lea esa marca y avise si Ops entero se cae |
 | Clave                                                                                                 | `METRICOOL_KEY` y `METRICOOL_USER_ID`, variables de entorno del servidor. Nunca llegan al navegador ni a los logs. Sin ellas, la integración queda apagada                                 |
 
@@ -358,29 +358,29 @@ fueran a salir. El control tiene que estar entero en Ops.
 
 **Bloquea** = va a fallar o va a salir mal. **Avisa** = se ve al lado del campo y se acepta con «Está bien».
 
-| Control                                                                         | Efecto                                                                   |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Marca sin cuenta vinculada, red sin conectar, o @ distinto del vinculado        | Bloquea                                                                  |
-| Sin fecha, sin hora, o fecha pasada                                             | Bloquea                                                                  |
-| Sin red o sin formato, o dos formatos                                           | Bloquea                                                                  |
-| Sin copy, salvo historias                                                       | Bloquea                                                                  |
-| Sin archivo, link vacío, o Drive que no abre                                    | Bloquea                                                                  |
-| Quedó «copy:», «link:», un link de Drive, `[algo]`, `@[algo]` o parte del guion | Bloquea                                                                  |
-| Copy más largo que lo que acepta la red                                         | Bloquea                                                                  |
-| Video fuera de duración, peso o formato de la red                               | Bloquea; se convierte solo si no pierde calidad visible                  |
-| Carrusel de más de 10, o de un solo archivo                                     | Bloquea                                                                  |
-| TikTok que no permite «público» en esa cuenta                                   | Bloquea y explica                                                        |
-| Mismo archivo o mismo copy ya programado o publicado en esa @cuenta             | Bloquea, salvo «Es una repetición a propósito». En historias, solo avisa |
-| Cambió después de la aprobación                                                 | Ver 4.3                                                                  |
-| Más de 5 hashtags en Instagram (pasó en 23)                                     | Avisa: las fuentes no coinciden (12)                                     |
-| Otro post o reel de la misma cuenta a menos de 1 hora (13 casos en Instagram)   | Avisa. No cuenta historias ni la misma pieza en otra red                 |
-| El copy termina en una palabra cortada o deja un paréntesis abierto             | Avisa                                                                    |
-| Una mención que no existe                                                       | Avisa, si la etapa 0 confirma que se puede consultar                     |
-| Reel sin portada elegida                                                        | Muestra el cuadro que va a usarse                                        |
-| Video horizontal en reel o historia                                             | Avisa                                                                    |
-| Segunda mirada (4.4)                                                            | Avisa                                                                    |
-| Feriado o madrugada                                                             | Dato junto a la fecha                                                    |
-| Imagen PNG (267 casos)                                                          | Convierte a JPG                                                          |
+| Control                                                                         | Efecto                                                                                   |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Marca sin cuenta vinculada, red sin conectar, o @ distinto del vinculado        | Bloquea                                                                                  |
+| Sin fecha, sin hora, o fecha pasada                                             | Bloquea                                                                                  |
+| Sin red o sin formato, o dos formatos                                           | Bloquea                                                                                  |
+| Sin copy, salvo historias                                                       | Bloquea                                                                                  |
+| Sin archivo, link vacío, o Drive que no abre                                    | Bloquea                                                                                  |
+| Quedó «copy:», «link:», un link de Drive, `[algo]`, `@[algo]` o parte del guion | Bloquea                                                                                  |
+| Copy más largo que lo que acepta la red                                         | Bloquea                                                                                  |
+| Video fuera de duración, peso o formato de la red                               | Bloquea; se convierte solo si no pierde calidad visible                                  |
+| Carrusel de más de 10, o de un solo archivo                                     | Bloquea                                                                                  |
+| TikTok que no permite «público» en esa cuenta                                   | Bloquea y explica                                                                        |
+| Mismo archivo o mismo copy ya programado o publicado en esa @cuenta             | Bloquea, salvo «Es una repetición a propósito». En historias, solo avisa                 |
+| Cambió después de la aprobación                                                 | Ver 4.3                                                                                  |
+| Más de 5 hashtags en Instagram (pasó en 23)                                     | Avisa: las fuentes no coinciden (12)                                                     |
+| Otro post o reel de la misma cuenta a menos de 1 hora (13 casos en Instagram)   | Avisa. No cuenta historias ni la misma pieza en otra red                                 |
+| El copy termina en una palabra cortada o deja un paréntesis abierto             | Avisa                                                                                    |
+| Una mención que no existe                                                       | Avisa, si la etapa 0 confirma que se puede consultar                                     |
+| Reel sin portada elegida                                                        | Bloquea. Se elige un cuadro del video o se sube una imagen; TikTok usa siempre un cuadro |
+| Video horizontal en reel o historia                                             | Avisa                                                                                    |
+| Segunda mirada (4.4)                                                            | Avisa                                                                                    |
+| Feriado o madrugada                                                             | Dato junto a la fecha                                                                    |
+| Imagen PNG (267 casos)                                                          | Convierte a JPG                                                                          |
 
 ---
 
@@ -457,7 +457,7 @@ fueran a salir. El control tiene que estar entero en Ops.
 | 55  | Historia con encuesta, link o música, o que comparte un reel | No se puede automatizar: «Publicar a mano», con aviso y tilde al terminar                                     |
 | 56  | Nadie la publicó a mano                                      | Avisa a los 30 minutos y sube al Responsable                                                                  |
 | 57  | Se descubre un error ya publicado                            | Desde Metricool no se corrige: da el link, guía y registra                                                    |
-| 58  | La red saca el posteo por derechos o normas                  | Control a las 24 h, salvo historias, que vencen solas                                                         |
+| 58  | La red saca el posteo por derechos o normas                  | No se detecta solo: la API de Metricool lo sigue dando por publicado                                          |
 | 59  | La otra cuenta no aceptó la colaboración, o salió sin música | Lo pregunta en ese mismo control                                                                              |
 | 60  | Falla de noche o en fin de semana                            | A la guardia                                                                                                  |
 
@@ -580,9 +580,12 @@ Construida el 21/12/2026 en la rama `feat/metricool`, sin desplegar. Pasando dic
 servidor, desplegar, y que un admin vincule cada marca desde la pestaña Marca. Al vincular, lo que falló más
 de 24 horas antes no avisa: se ve en la página, pero no manda mail.
 
-**2. Preparar.** Ficha, copy final, controles, nota de la marca, huella de lo aprobado y estado Aprobado.
+**2. Preparar. Construida en la rama.** Ficha, copy final, controles, nota de la marca, huella de lo aprobado y estado Aprobado.
 
-**3. Programar.** Flujo guiado, «Sale ya», historias en grupo, envío, lectura de vuelta, protección al editar y
+**3. Programar. Construida en la rama.** Probada contra un Metricool simulado, no contra el real: antes del piloto
+hay que probar en la cuenta propia la subida de un archivo grande por partes y un envío completo. Para ponerla en
+marcha: `METRICOOL_SEND=1` en el servidor, `python manage.py zil_seed_brand_content` para que las marcas que ya
+existen tengan el estado Aprobado, y un admin elige marca por marca «Programar desde Zil Ops». Flujo guiado, «Sale ya», historias en grupo, envío, lectura de vuelta, protección al editar y
 eliminar, frenar y pausar. Piloto con una marca propia, después dos clientes, una semana cada uno sin
 diferencias, y el resto.
 
