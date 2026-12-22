@@ -17,3 +17,6 @@ AGENT_CAPTURE_SERVER_ERRORS = False
 INSTALLED_APPS.append(  # noqa
     "plane.tests"
 )
+
+# Nearly every test creates a user, and the production hasher is slow on purpose
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
