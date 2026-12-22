@@ -865,6 +865,9 @@
     "undo_scheduled": "È già programmata. Abbiamo avvisato il team che desidera modificarla.",
     "status": {
       "approved": "Approvata"
+    },
+    "changes_closed": {
+      "published": "Questo post è già stato pubblicato."
     }
   }
 }

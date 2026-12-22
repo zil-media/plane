@@ -865,6 +865,9 @@
     "undo_scheduled": "Bài đã được lên lịch. Chúng tôi đã báo cho đội ngũ rằng bạn muốn thay đổi.",
     "status": {
       "approved": "Đã phê duyệt"
+    },
+    "changes_closed": {
+      "published": "Bài đăng này đã được đăng."
     }
   }
 }

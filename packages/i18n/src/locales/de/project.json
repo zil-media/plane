@@ -865,6 +865,9 @@
     "undo_scheduled": "Der Beitrag ist bereits geplant. Wir haben dem Team mitgeteilt, dass Sie ihn ändern möchten.",
     "status": {
       "approved": "Freigegeben"
+    },
+    "changes_closed": {
+      "published": "Dieser Beitrag ist bereits veröffentlicht."
     }
   }
 }

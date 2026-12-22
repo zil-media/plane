@@ -865,6 +865,9 @@
     "undo_scheduled": "Este deja programată. Am anunțat echipa că doriți să o modificați.",
     "status": {
       "approved": "Aprobată"
+    },
+    "changes_closed": {
+      "published": "Această postare este deja publicată."
     }
   }
 }

@@ -865,6 +865,9 @@
     "undo_scheduled": "内容已排期。我们已告知团队您希望进行更改。",
     "status": {
       "approved": "已批准"
+    },
+    "changes_closed": {
+      "published": "该内容已发布。"
     }
   }
 }

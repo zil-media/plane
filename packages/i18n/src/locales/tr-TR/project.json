@@ -865,6 +865,9 @@
     "undo_scheduled": "Zaten planlandı. Değiştirmek istediğinizi ekibe bildirdik.",
     "status": {
       "approved": "Onaylandı"
+    },
+    "changes_closed": {
+      "published": "Bu gönderi zaten yayınlandı."
     }
   }
 }

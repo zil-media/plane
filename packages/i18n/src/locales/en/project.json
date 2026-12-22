@@ -1126,7 +1126,8 @@
     "changes_closed": {
       "not_started": "You'll be able to ask for changes once this post is ready for review.",
       "expired": "The time to ask for changes on this post is over.",
-      "rounds_used": "You've used all the rounds of changes for this post."
+      "rounds_used": "You've used all the rounds of changes for this post.",
+      "published": "This post is already published."
     },
     "drafts_title": "Your changes, not sent",
     "change_placeholder": "Write a change",

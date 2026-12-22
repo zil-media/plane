@@ -865,6 +865,9 @@
     "undo_scheduled": "Sudah terjadwal. Kami sudah memberi tahu tim bahwa Anda ingin mengubahnya.",
     "status": {
       "approved": "Disetujui"
+    },
+    "changes_closed": {
+      "published": "Postingan ini sudah dipublikasikan."
     }
   }
 }

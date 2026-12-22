@@ -2043,6 +2043,23 @@ class TestApproval:
         assert list(publication.flags) == ["client_undo"]
 
     @pytest.mark.django_db
+    def test_what_is_scheduled_or_out_isnt_to_review_and_what_is_out_takes_no_changes(self, kfc, cliente):
+        project = kfc.project
+        waiting = item(project, "Carrusel", state_name="Aprobación cliente")
+        scheduled = item(project, "Reel", state_name="Programado")
+        out = item(project, "Post", state_name="Publicado")
+        client, base = as_user(cliente), f"/api/public/portal/{project.id}/posts/"
+
+        listed = client.get(base).json()["to_review"]
+        reviews = {i.name: client.get(f"{base}{i.id}/").json()["review"] for i in (waiting, scheduled, out)}
+        refused = client.post(f"{base}{out.id}/drafts/", {"text": "Otra música"}, format="json")
+
+        assert [post["id"] for post in listed] == [str(waiting.id)]
+        assert (reviews["Carrusel"]["open"], reviews["Reel"]["open"]) == (True, True)
+        assert (reviews["Post"]["open"], reviews["Post"]["reason"]) == (False, "published")
+        assert refused.status_code == 409 and refused.json()["review"]["reason"] == "published"
+
+    @pytest.mark.django_db
     def test_changes_asked_on_a_scheduled_post_reach_the_team_as_urgent(self, kfc, cliente):
         project = kfc.project
         post = item(project, "Reel", state_name="Aprobación cliente")

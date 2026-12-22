@@ -865,6 +865,9 @@
     "undo_scheduled": "Elle est déjà programmée. Nous avons informé l’équipe que vous souhaitez la modifier.",
     "status": {
       "approved": "Approuvée"
+    },
+    "changes_closed": {
+      "published": "Cette publication est déjà en ligne."
     }
   }
 }

@@ -59,9 +59,10 @@ from plane.utils.zil_client_portal import (
     portal_for,
     portal_unit,
     STATUS_REVIEW,
+    STATUS_SCHEDULED,
     can_undo_approval,
     review_for,
-    review_status,
+    post_review_status,
     simple_status,
     state_after_review,
     use_invite,
@@ -317,11 +318,12 @@ class PortalPostsEndpoint(PortalBaseEndpoint):
         # by day, then by hour (the ones without an hour last), as they go out
         by_time = ("target_date", F("target_time").asc(nulls_last=True), "sequence_id")
         dated = list(dated.order_by(*by_time)[:MAX_POSTS])
-        # waiting for the client: published, with its window for changes still open
+        # waiting for the client: published to them, with its window for changes still open and not
+        # scheduled yet (they can still ask for changes on a scheduled one, from the calendar)
         waiting = []
         for issue in issues.select_related("zil_review").order_by(*by_time)[:MAX_POSTS]:
-            state = review_status(portal, issue.zil_review)
-            if state["open"]:
+            state = post_review_status(portal, issue, issue.zil_review)
+            if state["open"] and simple_status(issue.state) != STATUS_SCHEDULED:
                 waiting.append((issue, state))
         waiting = waiting[:50]
         ids = {issue.id for issue in dated} | {issue.id for issue, _ in waiting}
@@ -352,7 +354,7 @@ class PortalPostEndpoint(PortalBaseEndpoint):
         review = review_for(issue)
         return Response(
             {
-                **_post(issue, labels, attachments, review_status(portal, review)),
+                **_post(issue, labels, attachments, post_review_status(portal, issue, review)),
                 **_approval(issue, review, request.user, is_client),
                 "description_html": issue.description_html or "<p></p>",
                 # the text exactly as it goes out, once the team prepared it (null until then)
@@ -491,8 +493,8 @@ class PortalRoundBaseEndpoint(PortalBaseEndpoint):
         return portal, project, issue, review
 
     @staticmethod
-    def _closed(portal, review):
-        state = review_status(portal, review)
+    def _closed(portal, issue, review):
+        state = post_review_status(portal, issue, review)
         if state["open"]:
             return None
         return Response({"error": "Changes are closed", "review": state}, status=status.HTTP_409_CONFLICT)
@@ -514,7 +516,7 @@ class PortalDraftsEndpoint(PortalRoundBaseEndpoint):
         if isinstance(context, Response):
             return context
         portal, project, issue, review = context
-        closed = self._closed(portal, review)
+        closed = self._closed(portal, issue, review)
         if closed:
             return closed
         cleaned = _clean_change(request)
@@ -548,7 +550,7 @@ class PortalDraftEndpoint(PortalRoundBaseEndpoint):
         draft = ZilChangeDraft.objects.filter(pk=draft_id, issue_id=issue.id, actor=request.user).first()
         if draft is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        return self._closed(portal, review) or draft
+        return self._closed(portal, issue, review) or draft
 
     def patch(self, request, project_id, issue_id, draft_id):
         draft = self._mine(request, project_id, issue_id, draft_id)
@@ -590,7 +592,7 @@ class PortalSendChangesEndpoint(PortalRoundBaseEndpoint):
         with transaction.atomic():
             # one round at a time, even from two tabs
             review = ZilPostReview.objects.select_for_update().filter(issue_id=issue.id).first()
-            closed = self._closed(portal, review)
+            closed = self._closed(portal, issue, review)
             if closed:
                 return closed
             drafts = list(ZilChangeDraft.objects.filter(issue_id=issue.id, actor=request.user))
@@ -653,7 +655,7 @@ class PortalSendChangesEndpoint(PortalRoundBaseEndpoint):
         return Response(
             {
                 "comments": [_comment(c, set(), request.user) for c in comments],
-                "review": review_status(portal, review),
+                "review": post_review_status(portal, issue, review),
             },
             status=status.HTTP_201_CREATED,
         )

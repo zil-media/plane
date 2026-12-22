@@ -1126,7 +1126,8 @@
     "changes_closed": {
       "not_started": "Vas a poder pedir cambios cuando esta publicación esté para revisar.",
       "expired": "Terminó el tiempo para pedir cambios en esta publicación.",
-      "rounds_used": "Ya usaste todas las rondas de cambios de esta publicación."
+      "rounds_used": "Ya usaste todas las rondas de cambios de esta publicación.",
+      "published": "Esta publicación ya salió."
     },
     "drafts_title": "Tus cambios sin enviar",
     "change_placeholder": "Escribí un cambio",

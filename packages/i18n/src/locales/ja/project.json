@@ -865,6 +865,9 @@
     "undo_scheduled": "すでに予約されています。変更をご希望であることをチームに伝えました。",
     "status": {
       "approved": "承認済み"
+    },
+    "changes_closed": {
+      "published": "この投稿はすでに公開されています。"
     }
   }
 }

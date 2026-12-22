@@ -865,6 +865,9 @@
     "undo_scheduled": "이미 예약되었습니다. 변경을 원하신다고 팀에 알렸습니다.",
     "status": {
       "approved": "승인됨"
+    },
+    "changes_closed": {
+      "published": "이 게시물은 이미 게시되었습니다."
     }
   }
 }

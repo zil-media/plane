@@ -49,7 +49,7 @@ export type TZilPortalReview = {
   deadline: string | null;
   open: boolean;
   /** why it is closed */
-  reason: "not_started" | "expired" | "rounds_used" | null;
+  reason: "not_started" | "expired" | "rounds_used" | "published" | null;
 };
 
 /** A change the client is writing, not sent to the team yet. */

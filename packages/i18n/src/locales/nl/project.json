@@ -788,6 +788,9 @@
     "undo_scheduled": "Het is al ingepland. We hebben het team laten weten dat u het wilt wijzigen.",
     "status": {
       "approved": "Goedgekeurd"
+    },
+    "changes_closed": {
+      "published": "Dit bericht is al gepubliceerd."
     }
   }
 }

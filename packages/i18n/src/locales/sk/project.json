@@ -865,6 +865,9 @@
     "undo_scheduled": "Už je naplánované. Dali sme tímu vedieť, že to chcete zmeniť.",
     "status": {
       "approved": "Schválené"
+    },
+    "changes_closed": {
+      "published": "Tento príspevok už bol zverejnený."
     }
   }
 }

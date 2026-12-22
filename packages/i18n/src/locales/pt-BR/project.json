@@ -865,6 +865,9 @@
     "undo_scheduled": "Ela já está agendada. Avisamos a equipe que você quer alterá-la.",
     "status": {
       "approved": "Aprovada"
+    },
+    "changes_closed": {
+      "published": "Esta publicação já foi publicada."
     }
   }
 }

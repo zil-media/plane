@@ -1119,6 +1119,15 @@ def review_status(portal, review, now=None):
     }
 
 
+def post_review_status(portal, issue, review):
+    """review_status() of a post: once it is out there is nothing left to change, whatever time its
+    window had ("published")."""
+    status = review_status(portal, review)
+    if status["open"] and simple_status(issue.state) == STATUS_PUBLISHED:
+        return {**status, "open": False, "reason": "published"}
+    return status
+
+
 def notify_team_of_client_round(issue, comments, author, round_number):
     """A client sent a round of changes: one notice and one email for all of them."""
     from plane.utils.agent_pipeline import notify

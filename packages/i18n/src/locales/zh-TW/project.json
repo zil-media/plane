@@ -865,6 +865,9 @@
     "undo_scheduled": "內容已排程。我們已告知團隊您希望進行變更。",
     "status": {
       "approved": "已核准"
+    },
+    "changes_closed": {
+      "published": "此內容已發布。"
     }
   }
 }

@@ -865,6 +865,9 @@
     "undo_scheduled": "Publikacja jest już zaplanowana. Przekazaliśmy zespołowi prośbę o jej zmianę.",
     "status": {
       "approved": "Zaakceptowana"
+    },
+    "changes_closed": {
+      "published": "Ta publikacja jest już opublikowana."
     }
   }
 }
