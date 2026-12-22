@@ -25,13 +25,15 @@ from plane.db.models import (
     ZilMetricoolAccount,
     ZilMetricoolPost,
     ZilPublicationAlert,
+    ZilPublicationTarget,
 )
 from plane.utils.zil_cm_board import brand_board, month_bounds
-from plane.utils.zil_metricool import MetricoolError, list_accounts, metricool_enabled
+from plane.utils.zil_metricool import MetricoolError, list_accounts, metricool_enabled, sending_enabled
 from plane.utils.zil_publications import (
     NETWORK_NAMES,
     STALE,
     TZ,
+    AccountInUse,
     last_beat,
     link_account,
     network_state,
@@ -54,7 +56,7 @@ def _person(user):
     return {"id": str(user.id), "name": user.display_name or user.first_name or user.email} if user else None
 
 
-def serialize_post(post, now):
+def serialize_post(post, now, issues=None):
     return {
         "id": str(post.id),
         "publish_at": _iso(post.publish_at),
@@ -62,6 +64,9 @@ def serialize_post(post, now):
         "kind": post.kind,
         "files": post.files,
         "thumbnail": post.thumbnail,
+        # the item it was scheduled from, or None when someone loaded it straight in Metricool
+        "issue_id": (issues or {}).get(post.post_uuid),
+        "paused": post.paused,
         "networks": [
             {
                 "network": row["network"],
@@ -107,6 +112,14 @@ def serialize_alert(alert, now):
         else None,
         "metricool_url": f"{PLANNER_URL}{alert.account.blog_id}" if alert.account else None,
         "client_message": client_message(alert),
+        # the post scheduled from Ops it is about
+        "publication": {
+            "issue_id": str(alert.publication.issue_id),
+            "title": alert.publication.title,
+            "target": alert.key.split(":")[1] if alert.network else None,
+        }
+        if alert.publication
+        else None,
     }
 
 
@@ -118,7 +131,9 @@ def _due(alert):
 
 def open_alerts(accounts):
     """The open alerts of these accounts, plus Metricool's own."""
-    alerts = ZilPublicationAlert.objects.filter(resolved_at__isnull=True).select_related("account", "post", "taken_by")
+    alerts = ZilPublicationAlert.objects.filter(resolved_at__isnull=True).select_related(
+        "account", "post", "publication", "taken_by"
+    )
     return sorted([a for a in alerts if a.account is None or a.account_id in accounts], key=_due)
 
 
@@ -137,6 +152,9 @@ def serialize_account(account):
         "handles": account.handles,
         "checked_at": _iso(account.checked_at),
         "url": f"{PLANNER_URL}{account.blog_id}",
+        "from_ops": account.from_ops,
+        "paused_at": _iso(account.paused_at),
+        "paused_by": _person(account.paused_by),
     }
 
 
@@ -209,6 +227,8 @@ class ZilProjectMetricoolEndpoint(BaseAPIView):
             return Response({"error": "Already another brand's", "code": "taken"}, status=status.HTTP_409_CONFLICT)
         try:
             account = link_account(mapping.zil_brand_id, blog_id, profile)
+        except AccountInUse:
+            return Response({"error": "Posts still scheduled", "code": "in_use"}, status=status.HTTP_409_CONFLICT)
         except IntegrityError:
             return Response({"error": "Already another brand's", "code": "taken"}, status=status.HTTP_409_CONFLICT)
         watch_publications.delay()
@@ -221,7 +241,10 @@ class ZilProjectMetricoolEndpoint(BaseAPIView):
         mapping = brand_mapping(slug, project_id)
         if mapping is None:
             return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
-        unlink_account(mapping.zil_brand_id)
+        try:
+            unlink_account(mapping.zil_brand_id)
+        except AccountInUse:
+            return Response({"error": "Posts still scheduled", "code": "in_use"}, status=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -243,13 +266,20 @@ class ZilProjectPublicationsEndpoint(BaseAPIView):
         posts = ZilMetricoolPost.objects.filter(
             account=account, removed_at__isnull=True, publish_at__gte=first, publish_at__lt=last
         ).order_by("publish_at")
+        issues = {
+            uuid: str(issue_id)
+            for uuid, issue_id in ZilPublicationTarget.objects.filter(account=account)
+            .exclude(post_uuid="")
+            .values_list("post_uuid", "publication__issue_id")
+        }
         return Response(
             {
                 "enabled": metricool_enabled(),
+                "sending": sending_enabled(),
                 "account": serialize_account(account) if account else None,
                 "watch": watch_health(now, account),
                 "alerts": [serialize_alert(a, now) for a in open_alerts({account.pk})] if account else [],
-                "posts": [serialize_post(post, now) for post in posts] if account else [],
+                "posts": [serialize_post(post, now, issues) for post in posts] if account else [],
             },
             status=status.HTTP_200_OK,
         )
@@ -267,7 +297,7 @@ class ZilPublicationAlertEndpoint(BaseAPIView):
             and ZilPublicationAlert.objects.filter(
                 pk=alert_id, account__zil_brand_id=mapping.zil_brand_id, resolved_at__isnull=True
             )
-            .select_related("account", "post", "taken_by")
+            .select_related("account", "post", "publication", "taken_by")
             .first()
         )
         if not alert:

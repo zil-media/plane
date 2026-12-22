@@ -62,7 +62,9 @@ logger = logging.getLogger("plane.api")
 
 VISIBLE_LABEL = "Visible al cliente"
 REVIEW_STATE = "Aprobación cliente"
+APPROVED_STATE = "Aprobado"
 SCHEDULED_STATE = "Programado"
+PUBLISHED_STATE = "Publicado"
 CLIENT_FOLDER = "Cliente"
 # marks the folder the seed made (Page.external_source), so a team's own "Cliente" folder is never adopted
 CLIENT_FOLDER_SOURCE = "zil_client_portal"
@@ -81,8 +83,10 @@ CONTENT_STATES = [
     # the team looks at the cut before the client does
     {"name": "Revisión interna", "color": "#D97706", "group": "started", "sequence": 112500},
     {"name": REVIEW_STATE, "color": "#F59E0B", "group": "started", "sequence": 115000},
+    # the client said yes; it isn't scheduled yet
+    {"name": APPROVED_STATE, "color": "#0D9488", "group": "started", "sequence": 117500},
     {"name": SCHEDULED_STATE, "color": "#26B5CE", "group": "started", "sequence": 120000},
-    {"name": "Publicado", "color": "#22C55E", "group": "completed", "sequence": 125000},
+    {"name": PUBLISHED_STATE, "color": "#22C55E", "group": "completed", "sequence": 125000},
 ]
 NETWORK_LABELS = [
     {"name": "Instagram", "color": "#E1306C"},
@@ -100,9 +104,10 @@ FORMAT_LABELS = [
 CONTENT_LABELS = [*NETWORK_LABELS, *FORMAT_LABELS, {"name": VISIBLE_LABEL, "color": "#16A34A"}]
 NETWORKS = {label["name"].lower() for label in NETWORK_LABELS}
 
-# the four statuses the client reads instead of Ops' state names (the portal translates them)
+# the statuses the client reads instead of Ops' state names (the portal translates them)
 STATUS_PREPARING = "preparing"
 STATUS_REVIEW = "review"
+STATUS_APPROVED = "approved"
 STATUS_SCHEDULED = "scheduled"
 STATUS_PUBLISHED = "published"
 
@@ -344,7 +349,7 @@ def _visible_ids(project_id):
 
 
 def simple_status(state):
-    """One of the four statuses the client reads (a code: the portal shows it in their language)."""
+    """One of the statuses the client reads (a code: the portal shows it in their language)."""
     if state is None:
         return STATUS_PREPARING
     name = (state.name or "").strip().lower()
@@ -352,6 +357,8 @@ def simple_status(state):
         return STATUS_PUBLISHED
     if name == SCHEDULED_STATE.lower():
         return STATUS_SCHEDULED
+    if name == APPROVED_STATE.lower():
+        return STATUS_APPROVED
     if name == REVIEW_STATE.lower():
         return STATUS_REVIEW
     return STATUS_PREPARING
@@ -361,16 +368,33 @@ def simple_status(state):
 UNDO_APPROVAL_MINUTES = 10
 
 
+def _state_named(project_id, name):
+    return State.objects.filter(project_id=project_id, name__iexact=name).first()
+
+
 def state_after_review(project):
-    """Where a post the client approves goes: "Programado", else the state after "Aprobación cliente"
-    in the project's order (a workspace whose client states come from a model project), else None."""
-    scheduled = State.objects.filter(project=project, name__iexact=SCHEDULED_STATE).first()
-    if scheduled is not None:
-        return scheduled
+    """Where a post the client approves goes: "Aprobado", else "Programado" (a brand without the first),
+    else the state after "Aprobación cliente" in the project's order (a workspace whose client states
+    come from a model project), else None."""
+    found = _state_named(project.id, APPROVED_STATE) or _state_named(project.id, SCHEDULED_STATE)
+    if found is not None:
+        return found
     review = State.objects.filter(project=project, name__iexact=REVIEW_STATE).first()
     if review is None:
         return None
     return State.objects.filter(project=project, sequence__gt=review.sequence).order_by("sequence").first()
+
+
+def publication_state(project_id, stage, current):
+    """The state a post goes to as its publication moves on, or None to leave it where it is. Back to
+    "Aprobado" only from "Programado" or "Publicado": a post still being made stays there."""
+    if stage == "published":
+        found = _state_named(project_id, PUBLISHED_STATE)
+        return found or State.objects.filter(project_id=project_id, group="completed").order_by("sequence").first()
+    if stage == "scheduled":
+        return _state_named(project_id, SCHEDULED_STATE)
+    advanced = current.group == "completed" or current.name.strip().lower() == SCHEDULED_STATE.lower()
+    return _state_named(project_id, APPROVED_STATE) if advanced else None
 
 
 def can_undo_approval(review, user, now=None):
@@ -937,6 +961,27 @@ def send_to_client(portal, issue, user):
         fresh = publish_posts(portal, [locked.id], user)
     after = {"state_id": str(review.id), "label_ids": sorted({*before["label_ids"], str(visible.id)})}
     return bool(fresh), before, after
+
+
+def ask_again(portal, issue, user):
+    """Send the client a post they had approved and that changed since: their approval is dropped, the
+    window for changes opens again (the rounds they used still count) and they get the email. False when
+    the project has no "Aprobación cliente" state."""
+    from plane.utils.zil_publication_send import move_item
+    from plane.utils.zil_publication_sheet import drop_approval
+
+    state = review_state_of(portal.project)
+    if state is None:
+        return False
+    with transaction.atomic():
+        ZilPostReview.objects.filter(issue_id=issue.id).update(
+            approved_at=None, approved_by=None, approved_from=None, started_at=timezone.now(), updated_at=timezone.now()
+        )
+        drop_approval(issue.id)
+        move_item(issue, user, state_id=state.id)
+    if portal.enabled:
+        notify_clients_published(portal.project, [issue], portal)
+    return True
 
 
 def notify_clients_reply(issue, comment):

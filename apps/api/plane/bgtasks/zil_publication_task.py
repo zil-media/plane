@@ -31,3 +31,49 @@ def send_publications_summary():
     except Exception as e:
         log_exception(e)
         return 0
+
+
+# These four write in Metricool. They aren't retried: one that stops halfway is settled by the watch,
+# which looks for what may exist there instead of sending it again.
+
+
+@shared_task
+def send_publication(target_id):
+    from plane.utils.zil_publication_send import send
+
+    try:
+        send(target_id)
+    except Exception as e:
+        log_exception(e)
+
+
+@shared_task
+def apply_publication_edit(publication_id, over=False):
+    from plane.utils.zil_publication_send import apply_edit
+
+    try:
+        apply_edit(publication_id, over)
+    except Exception as e:
+        log_exception(e)
+
+
+@shared_task
+def stop_brand(account_id, user_id):
+    from plane.db.models import User, ZilMetricoolAccount
+    from plane.utils.zil_publication_send import pause_brand
+
+    try:
+        pause_brand(ZilMetricoolAccount.objects.get(pk=account_id), User.objects.filter(pk=user_id).first())
+    except Exception as e:
+        log_exception(e)
+
+
+@shared_task
+def restart_brand(account_id, user_id):
+    from plane.db.models import User, ZilMetricoolAccount
+    from plane.utils.zil_publication_send import resume_brand
+
+    try:
+        resume_brand(ZilMetricoolAccount.objects.get(pk=account_id), User.objects.filter(pk=user_id).first())
+    except Exception as e:
+        log_exception(e)

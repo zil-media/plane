@@ -43,6 +43,7 @@ from plane.utils.paginator import GroupedOffsetPaginator, SubGroupedOffsetPagina
 from plane.app.permissions import allow_permission, ROLE
 from plane.utils.error_codes import ERROR_CODES
 from plane.utils.host import base_host
+from plane.utils.zil_publication_guard import ARCHIVE, refusal
 
 # Module imports
 from .. import BaseViewSet, BaseAPIView
@@ -261,6 +262,9 @@ class IssueArchiveViewSet(BaseViewSet):
                 {"error": "Can only archive completed or cancelled state group issue"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        held = refusal([issue.id], ARCHIVE)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         issue_activity.delay(
             type="issue.activity.updated",
             requested_data=json.dumps({"archived_at": str(timezone.now().date()), "automation": False}),
@@ -315,6 +319,9 @@ class BulkArchiveIssuesEndpoint(BaseAPIView):
         issues = Issue.objects.filter(workspace__slug=slug, project_id=project_id, pk__in=issue_ids).select_related(
             "state"
         )
+        held = refusal([issue.id for issue in issues], ARCHIVE)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         bulk_archive_issues = []
         for issue in issues:
             if issue.state.group not in ["completed", "cancelled"]:

@@ -13,6 +13,7 @@ modules, sub-items, relations, activity or internal comments.
 
 # Python imports
 import json
+import logging
 import re
 from datetime import date
 
@@ -70,8 +71,13 @@ from plane.utils.zil_client_portal import (
 from plane.utils.zil_portal_activity import MAX_DURATION, clean_ranges, record_post_view, record_visit, record_watch
 from plane.utils.zil_drive import check_link, drive_id, drive_ids_in, drive_media, open_stream, streamable
 from plane.utils.zil_scripts import approved_script_of
+from plane.utils.zil_publication_guard import STATE, held
+from plane.utils.zil_publication_sheet import client_copy, drop_approval, record_approval
+from plane.utils.zil_publication_watch import flag
 
 from .base import BaseAPIView
+
+logger = logging.getLogger("plane.api")
 
 MAX_POSTS = 500
 MAX_COMMENTS = 500
@@ -349,6 +355,8 @@ class PortalPostEndpoint(PortalBaseEndpoint):
                 **_post(issue, labels, attachments, review_status(portal, review)),
                 **_approval(issue, review, request.user, is_client),
                 "description_html": issue.description_html or "<p></p>",
+                # the text exactly as it goes out, once the team prepared it (null until then)
+                "copy": client_copy(issue),
                 # the script the client approved for this post, as they read it (null when there is none)
                 "script": approved_script_of(issue),
                 "media": _post_media(project.id, issue, rows),
@@ -621,6 +629,8 @@ class PortalSendChangesEndpoint(PortalRoundBaseEndpoint):
                     )
                 comments.append(comment)
             ZilChangeDraft.objects.filter(pk__in=[d.pk for d in drafts]).delete(soft=False)
+        # one already scheduled is still going out as it was: the team hears it as urgent
+        flag(issue.id, "client_changes")
         ids = [str(c.id) for c in comments]
         for index, comment in enumerate(comments):
             issue_activity.delay(
@@ -712,6 +722,11 @@ class PortalApproveEndpoint(PortalRoundBaseEndpoint):
             review.approved_from_id = issue.state_id
             review.save(update_fields=["approved_at", "approved_by", "approved_from", "updated_at"])
             self._move(request, project, issue, to_state)
+        try:
+            record_approval(issue)
+        except Exception:
+            # the approval stands; without a copy of what was approved, the team is asked to check it
+            logger.exception("approved post not recorded", extra={"issue": str(issue.id)})
         return self._answer(issue, review, request.user)
 
     def delete(self, request, project_id, issue_id):
@@ -733,12 +748,20 @@ class PortalApproveEndpoint(PortalRoundBaseEndpoint):
                 or simple_status(issue.state) == STATUS_REVIEW
             ):
                 return Response({"error": "Can't undo", "code": "cannot_undo"}, status=status.HTTP_409_CONFLICT)
+            if held([issue.id], STATE):
+                # it is on its way: the team hears that the client wants it back
+                flag(issue.id, "client_undo")
+                return Response({"error": "Already scheduled", "code": "scheduled"}, status=status.HTTP_409_CONFLICT)
+            if issue.state_id != getattr(state_after_review(project), "id", None):
+                # the team moved it on since
+                return Response({"error": "Can't undo", "code": "cannot_undo"}, status=status.HTTP_409_CONFLICT)
             back = review.approved_from
             review.approved_at = None
             review.approved_by = None
             review.approved_from = None
             review.save(update_fields=["approved_at", "approved_by", "approved_from", "updated_at"])
             self._move(request, project, issue, back)
+            drop_approval(issue.id)
         return self._answer(issue, review, request.user)
 
 

@@ -41,6 +41,8 @@ DRIVE_URL = re.compile(r"https://drive\.google\.com/[^\s\"'<>]+")
 META_SECONDS = 60 * 60
 FAILED_SECONDS = 2 * 60
 BROKEN_SECONDS = 10 * 60
+# short: a file replaced under the same link has to be noticed
+DETAILS_SECONDS = 3 * 60
 # a token is reused until a minute before it expires
 TOKEN_MARGIN = 60
 
@@ -244,6 +246,54 @@ def folder_items(folder_id, email):
             log.warning("Drive folder listing failed for %s", folder_id, exc_info=True)
     cache.set(cache_key, items, ttl)
     return items
+
+
+def file_details(file_id, email, fresh=False):
+    """What a Drive file is, as `email` sees it: {name, type, size, hash, width, height, seconds}, or
+    None when it can't be read now. Its hash changes when someone replaces the file under the same link."""
+    email = str(email or "").strip().lower()
+    cache_key = f"zil_drive_details:{email}:{file_id}"
+    cached = None if fresh else cache.get(cache_key)
+    if cached is not None:
+        return cached
+    token = drive_token(email)
+    if not token:
+        return None
+    try:
+        response = requests.get(
+            f"{API}{file_id}",
+            params={
+                "fields": "name,mimeType,size,md5Checksum,trashed,"
+                "videoMediaMetadata(width,height,durationMillis),imageMediaMetadata(width,height,rotation)",
+                "supportsAllDrives": "true",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=6,
+        )
+        if response.status_code != 200:
+            log.info("Drive file %s has no details: %s", file_id, response.status_code)
+            return None
+        body = response.json()
+        if body.get("trashed"):
+            return None
+        video, image = body.get("videoMediaMetadata") or {}, body.get("imageMediaMetadata") or {}
+        width, height = (video or image).get("width"), (video or image).get("height")
+        if (image.get("rotation") or 0) % 2:
+            width, height = height, width
+        details = {
+            "name": str(body.get("name") or ""),
+            "type": str(body.get("mimeType") or "").lower(),
+            "size": int(body.get("size") or 0),
+            "hash": str(body.get("md5Checksum") or ""),
+            "width": width,
+            "height": height,
+            "seconds": int(video["durationMillis"]) / 1000 if video.get("durationMillis") else None,
+        }
+    except (requests.RequestException, ValueError, AttributeError):
+        log.warning("Drive details failed for %s", file_id, exc_info=True)
+        return None
+    cache.set(cache_key, details, DETAILS_SECONDS)
+    return details
 
 
 def is_folder(source_id, email):

@@ -23,6 +23,7 @@ from plane.db.models import (
     ZilScript,
 )
 from plane.utils.zil_client_portal import (
+    STATUS_APPROVED,
     STATUS_PREPARING,
     STATUS_REVIEW,
     STATUS_SCHEDULED,
@@ -137,9 +138,9 @@ def brand_board(mapping, first, last, now=None):
         else:
             calendar["approved"] += 1
             is_story = any(label.name.strip().lower() == STORY for label in issue.labels.all())
-            if status == STATUS_SCHEDULED and issue.target_date >= today and not is_story:
+            if status in (STATUS_APPROVED, STATUS_SCHEDULED) and issue.target_date >= today and not is_story:
                 approved_days[issue.target_date] += 1
-        if status in (STATUS_REVIEW, STATUS_SCHEDULED) and issue.id not in with_media:
+        if status in (STATUS_REVIEW, STATUS_APPROVED, STATUS_SCHEDULED) and issue.id not in with_media:
             calendar["missing_media"] += 1
 
     account = ZilMetricoolAccount.objects.filter(zil_brand_id=mapping.zil_brand_id).first()

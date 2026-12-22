@@ -74,7 +74,7 @@ class FakeMetricool:
         ]
 
     def get_post(self, blog_id, post_id):
-        return next((post for post in self.posts[blog_id].values() if str(post["id"]) == post_id), None)
+        return next((post for post in self.posts[blog_id].values() if str(post["id"]) == str(post_id)), None)
 
     def deleted_uuids(self, blog_id):
         return self.deleted[blog_id]
@@ -100,6 +100,13 @@ class FakeMetricool:
         }
         self.posts[blog][uuid] = post
         return post
+
+
+@pytest.fixture(autouse=True)
+def own_cache(settings):
+    """The locks and what was read a minute ago are of one test only."""
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "zil"}}
+    cache.clear()
 
 
 @pytest.fixture
@@ -684,11 +691,11 @@ class TestBoard:
 @pytest.mark.unit
 class TestClient:
     def _answer(self, code, body=None):
-        response = mock.Mock(status_code=code)
+        response = mock.Mock(status_code=code, text="", content=b"x")
         response.json.return_value = body
-        return mock.patch("plane.utils.zil_metricool.requests.get", return_value=response)
+        return mock.patch("plane.utils.zil_metricool.requests.request", return_value=response)
 
-    @pytest.mark.parametrize("code,error", [(401, "auth"), (403, "auth"), (429, "down"), (500, "down")])
+    @pytest.mark.parametrize("code,error", [(401, "auth"), (403, "auth"), (429, "busy"), (500, "down")])
     def test_errors(self, code, error):
         with self._answer(code), pytest.raises(MetricoolError) as raised:
             zil_metricool.list_accounts()
@@ -703,11 +710,17 @@ class TestClient:
         with self._answer(404):
             assert zil_metricool.get_post("1", "2") is None
 
+    @pytest.mark.parametrize("code,error", [(400, "rejected"), (404, "not_found"), (429, "busy"), (502, "unknown")])
+    def test_a_write_without_a_clear_no_may_have_been_done(self, code, error):
+        with self._answer(code), pytest.raises(MetricoolError) as raised:
+            zil_metricool.replace_post("1", "2", {})
+        assert raised.value.code == error
+
     def test_the_key_is_not_in_the_error(self, monkeypatch):
         import requests
 
         monkeypatch.setenv("METRICOOL_KEY", "s3cret")
-        with mock.patch("plane.utils.zil_metricool.requests.get", side_effect=requests.ConnectionError("s3cret")):
+        with mock.patch("plane.utils.zil_metricool.requests.request", side_effect=requests.ConnectionError("s3cret")):
             with pytest.raises(MetricoolError) as raised:
                 zil_metricool.list_accounts()
         assert raised.value.__cause__ is None and "s3cret" not in str(raised.value)

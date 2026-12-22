@@ -76,7 +76,11 @@ def pieces(tanda):
 def move_issue(issue, state, actor_id, notification=False):
     """Move `issue` to `state` like a change in Ops (its activity, and whoever follows it hears it)."""
     from plane.bgtasks.issue_activities_task import issue_activity
+    from plane.utils.zil_publication_guard import STATE, held
 
+    if held([issue.id], STATE):
+        # it is in Metricool: its state follows its publication
+        return
     before = json.dumps({"state_id": str(issue.state_id)}, cls=DjangoJSONEncoder)
     issue.state = state
     issue.updated_by_id = actor_id

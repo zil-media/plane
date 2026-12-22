@@ -78,6 +78,7 @@ from plane.utils.order_queryset import order_issue_queryset
 from plane.utils.paginator import GroupedOffsetPaginator, SubGroupedOffsetPaginator
 from plane.utils.timezone_converter import user_timezone_converter
 from plane.utils.zil_deliverable_checklists import DELIVERABLE_LABEL_NAMES
+from plane.utils.zil_publication_guard import DELETE, MOVE, refusal
 
 from .. import BaseAPIView, BaseViewSet
 
@@ -766,6 +767,9 @@ class IssueViewSet(BaseViewSet):
     @allow_permission([ROLE.ADMIN], creator=True, model=Issue)
     def destroy(self, request, slug, project_id, pk=None):
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
+        held = refusal([issue.id], DELETE)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
 
         issue.delete()
         # delete the issue from recent visits
@@ -831,6 +835,9 @@ class BulkDeleteIssuesEndpoint(BaseAPIView):
         issues = Issue.issue_objects.filter(workspace__slug=slug, project_id=project_id, pk__in=issue_ids)
 
         total_issues = len(issues)
+        held = refusal([issue.id for issue in issues], DELETE)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
 
         # First, delete all related cycle issues
         CycleIssue.objects.filter(issue__in=issues).delete()
@@ -1186,6 +1193,16 @@ class IssueBulkUpdateDateEndpoint(BaseAPIView):
         # Fetch all relevant issues in a single query
         issues = list(Issue.objects.filter(id__in=issue_ids, workspace__slug=slug, project_id=project_id))
         issues_dict = {str(issue.id): issue for issue in issues}
+        moved = [
+            update["id"]
+            for update in updates
+            if update["id"] in issues_dict
+            and update.get("target_date")
+            and str(update["target_date"]) != str(issues_dict[update["id"]].target_date)
+        ]
+        held = refusal(moved, MOVE)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         issues_to_update = []
 
         for update in updates:

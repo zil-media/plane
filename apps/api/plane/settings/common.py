@@ -407,6 +407,12 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["application/json"]
+# Zil: sending posts to Metricool converts and uploads videos for minutes. With PUBLICATIONS_QUEUE set it
+# goes to a worker of its own (bin/docker-entrypoint-publications-worker.sh); without it, to the only one
+CELERY_TASK_ROUTES = {
+    f"plane.bgtasks.zil_publication_task.{name}": {"queue": os.environ.get("PUBLICATIONS_QUEUE") or "celery"}
+    for name in ("send_publication", "apply_publication_edit", "stop_brand", "restart_brand")
+}
 
 
 CELERY_IMPORTS = (

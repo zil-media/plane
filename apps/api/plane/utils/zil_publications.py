@@ -37,6 +37,7 @@ from plane.db.models import (
     ZilMetricoolAccount,
     ZilMetricoolPost,
     ZilPublicationAlert as Alert,
+    ZilPublicationTarget as Target,
 )
 from plane.utils import zil_metricool
 from plane.utils.zil_metricool import MetricoolError
@@ -141,6 +142,7 @@ def _parse(raw):
         "networks": networks,
         "thumbnail": raw.get("videoThumbnailUrl") or (images[0] if images else ""),
         "files": min(len(media), 32767),
+        "shape": zil_metricool.shape(raw),
     }
 
 
@@ -288,6 +290,22 @@ def _connection_problems(account, posts, handles, now):
     return out
 
 
+OURS = {
+    Alert.NOT_SENT,
+    Alert.SEND_UNCONFIRMED,
+    Alert.EDITED,
+    Alert.REMOVED,
+    Alert.RESTORED,
+    Alert.DIFFERENT,
+    Alert.ORPHAN,
+    Alert.CLIENT_CHANGES,
+    Alert.CLIENT_UNDO,
+    Alert.REASON,
+    Alert.BY_HAND,
+    Alert.COLLABORATION,
+    Alert.BRAND_STOPPED,
+}
+
 POST_PROBLEMS = {
     "failed": Alert.FAILED,
     "late": Alert.LATE,
@@ -317,6 +335,9 @@ def _problems(account, handles, now):
                 continue
             # a draft or a lost post matters from the day before; one to publish by hand, once it's late
             if state in ("draft", "unconfirmed") and post.publish_at > now + SOON:
+                continue
+            # stopped from Ops: whoever did it knows
+            if state == "draft" and post.paused:
                 continue
             if state == "manual" and now < post.publish_at + LATE:
                 continue
@@ -446,6 +467,85 @@ def _when(moment):
     return moment.astimezone(TZ).strftime("%d/%m a las %H:%M")
 
 
+SEND_CAUSES = {
+    "file_unreadable": "no se pudo leer el archivo",
+    "file_hdr": "el video es HDR y hay que exportarlo en SDR",
+    "file_convert": "no se pudo convertir el archivo",
+    "not_connected": "la red no está conectada",
+    "other_account": "en Metricool hay otra cuenta conectada",
+    "brand_paused": "la marca está pausada",
+    "past": "se pasó la hora mientras se cargaba",
+    "mismatch": "Metricool la guardó distinta y Ops la frenó",
+    "metricool_auth": "la clave de Metricool dejó de funcionar",
+    "metricool_down": "Metricool no respondía",
+    "metricool_busy": "Metricool recibió demasiados pedidos",
+    "metricool_rejected": "Metricool la rechazó",
+    "metricool_off": "la programación desde Ops está apagada",
+    "not_sent": "la carga se cortó antes de llegar a Metricool",
+}
+
+
+def _our_lines(alert):
+    """(what happened, what to do) of a post scheduled from Ops."""
+    if alert.kind == Alert.BRAND_STOPPED:
+        left = f" Todavía hay {alert.at_risk} sin frenar en Metricool." if alert.at_risk else ""
+        return (f"La marca está pausada: no sale nada.{left}", "Cuando corresponda, reanudala en Programación.")
+    network = NETWORK_NAMES.get(alert.network, alert.network)
+    title = f"«{alert.publication.title}»"
+    if alert.evidence and alert.network:
+        title = f"{title} ({network})"
+    return {
+        Alert.NOT_SENT: (
+            f"No quedó programada: {title}. Motivo: {SEND_CAUSES.get(alert.cause, 'un dato no pasó el control')}.",
+            "Corregila y programala de nuevo desde Ops.",
+        ),
+        Alert.SEND_UNCONFIRMED: (
+            f"No se sabe si quedó programada: {title}. Metricool no contestó y no aparece.",
+            "Fijate en Metricool antes de volver a cargarla, para que no salga dos veces.",
+        ),
+        Alert.EDITED: (
+            f"Alguien la cambió directo en Metricool: {title}.",
+            "Elegí en Ops si queda ese cambio o vuelve a lo que estaba.",
+        ),
+        Alert.REMOVED: (
+            f"Alguien la eliminó directo en Metricool: {title}. No va a salir.",
+            "Si fue a propósito, cancelala en Ops; si no, programala de nuevo.",
+        ),
+        Alert.RESTORED: (
+            f"Estaba cancelada y volvió a aparecer en Metricool: {title}. Va a salir.",
+            "Elegí en Ops si se queda o se cancela.",
+        ),
+        Alert.DIFFERENT: (
+            f"Lo programado en Metricool no coincide con Ops: {title}.",
+            "Abrila en Ops para mandar los cambios o descartarlos.",
+        ),
+        Alert.ORPHAN: (
+            f"Se eliminó, archivó o descartó en Ops y sigue programada en Metricool: {title}.",
+            "Cancelala o recuperá la tarea.",
+        ),
+        Alert.CLIENT_CHANGES: (
+            f"El cliente pidió cambios y ya está programada: {title}.",
+            "Pausala o corregila antes de que salga.",
+        ),
+        Alert.CLIENT_UNDO: (
+            f"El cliente quiso retirar su aprobación y ya está programada: {title}.",
+            "Pausala y hablalo con el cliente.",
+        ),
+        Alert.REASON: (
+            f"Se cambió después de que la aprobara el cliente: {title}.",
+            "Anotá en Ops quién autorizó el cambio.",
+        ),
+        Alert.BY_HAND: (
+            f"Hay que publicarla ahora a mano desde el celular: {title}.",
+            "Cuando esté publicada, marcala como hecha en Ops.",
+        ),
+        Alert.COLLABORATION: (
+            f"Salió hace un día con colaboración ({alert.detail}): {title}.",
+            "Fijate que la hayan aceptado: si no, no aparece en ese perfil.",
+        ),
+    }[alert.kind]
+
+
 def alert_lines(alert):
     """(what happened, what to do) for the email."""
     network = NETWORK_NAMES.get(alert.network, alert.network)
@@ -494,6 +594,8 @@ def alert_lines(alert):
             f"No aparece en Metricool ni figura como eliminada, en {network}: {post}.",
             "Revisá en Metricool si sigue programada.",
         )
+    if alert.kind in OURS:
+        return _our_lines(alert)
     if alert.cause == "auth":
         return (
             "La clave de Metricool dejó de funcionar o cambió el plan.",
@@ -545,7 +647,9 @@ def _tell(account, now):
     """Tell the brand's people of what they haven't heard yet. The posts that keep failing because of a
     connection everyone already heard about go in the list, not in another email."""
     untold = list(
-        Alert.objects.filter(account=account, resolved_at__isnull=True, told_at__isnull=True).select_related("post")
+        Alert.objects.filter(account=account, resolved_at__isnull=True, told_at__isnull=True).select_related(
+            "post", "publication"
+        )
     )
     if not untold:
         return
@@ -587,7 +691,7 @@ def escalate(now):
                 post__publish_at__lte=now + timedelta(minutes=30),
             )
         )
-        .select_related("account", "post")
+        .select_related("account", "post", "publication")
     ):
         waiting[alert.account].append(alert)
     for account, alerts in waiting.items():
@@ -653,8 +757,11 @@ def _read(account, full, now):
 
 
 def _apply(account, posts, window, full, handles, now):
+    from plane.utils import zil_publication_watch as ours
+
     _store(account, posts, window, full, now)
-    _reconcile(account, _problems(account, handles, now), now)
+    ours.settle(account, now)
+    _reconcile(account, {**_problems(account, handles, now), **ours.problems(account, now)}, now)
 
 
 def _unreadable(account, now):
@@ -684,6 +791,8 @@ def watch(now=None):
 
 
 def _watch(now):
+    from plane.utils.zil_publication_watch import needing
+
     accounts = list(ZilMetricoolAccount.objects.all())
     if not accounts:
         return 0
@@ -697,7 +806,7 @@ def _watch(now):
         ZilMetricoolPost.objects.filter(
             removed_at__isnull=True, publish_at__range=(now - NEAR_PAST, now + NEAR_FUTURE)
         ).values_list("account_id", flat=True)
-    )
+    ) | needing(now)
     due = []
     for account in accounts:
         full = account.checked_at is None or account.checked_at <= now - FULL_EVERY
@@ -747,7 +856,17 @@ def link_account(zil_brand_id, blog_id, profile, now=None):
     return account
 
 
+class AccountInUse(Exception):
+    """Something scheduled from Ops is still on its way in the account."""
+
+
+def account_in_use(zil_brand_id):
+    return Target.objects.filter(account__zil_brand_id=zil_brand_id, state__in=Target.LIVE).exists()
+
+
 def unlink_account(zil_brand_id):
+    if account_in_use(zil_brand_id):
+        raise AccountInUse()
     for account in ZilMetricoolAccount.objects.filter(zil_brand_id=zil_brand_id):
         account.delete(soft=False)
 
@@ -783,7 +902,9 @@ def send_summaries(now=None):
             ).order_by("publish_at")
         )
         alerts = list(
-            Alert.objects.filter(account=account, resolved_at__isnull=True).select_related("post").order_by("opened_at")
+            Alert.objects.filter(account=account, resolved_at__isnull=True)
+            .select_related("post", "publication")
+            .order_by("opened_at")
         )
         if not posts and not alerts:
             continue

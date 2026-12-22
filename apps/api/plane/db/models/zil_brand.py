@@ -85,6 +85,8 @@ class ZilBrandOps(BaseModel):
     # [{"name": "Fotos", "url": "https://drive.google.com/…"}], in the order people loaded them
     materials_links = models.JSONField(default=list, blank=True)
     finals_links = models.JSONField(default=list, blank=True)
+    # who approves, what to avoid, what is pending: read by whoever reviews a post before it is scheduled
+    note = models.TextField(blank=True, default="")
 
     class Meta:
         verbose_name = "Zil Brand Ops"
@@ -689,6 +691,13 @@ class ZilMetricoolAccount(BaseModel):
     checked_at = models.DateTimeField(null=True, blank=True)
     # the last day the past weeks were read again (links that arrive late)
     refreshed_on = models.DateField(null=True, blank=True)
+    # where the brand's posts are scheduled: from Ops, or still straight in Metricool
+    from_ops = models.BooleanField(default=False)
+    # "Pausar marca": nothing of the account goes out until a person resumes it
+    paused_at = models.DateTimeField(null=True, blank=True)
+    paused_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     class Meta:
         verbose_name = "Zil Metricool Account"
@@ -730,6 +739,10 @@ class ZilMetricoolPost(BaseModel):
     networks = models.JSONField(default=list)
     thumbnail = models.TextField(blank=True, default="")
     files = models.PositiveSmallIntegerField(default=0)
+    # what Ops compares to know whether someone changed it (plane.utils.zil_metricool.shape)
+    shape = models.JSONField(default=dict)
+    # stopped from Ops ("Pausar"), so being a draft is no surprise
+    paused = models.BooleanField(default=False)
     missing_since = models.DateTimeField(null=True, blank=True)
     removed_at = models.DateTimeField(null=True, blank=True)
 
@@ -769,11 +782,28 @@ class ZilPublicationAlert(BaseModel):
     MANUAL = "manual"
     UNCONFIRMED = "unconfirmed"
     SERVICE = "service"
+    # about a post scheduled from Ops (it has `publication`)
+    NOT_SENT = "not_sent"
+    SEND_UNCONFIRMED = "send_unconfirmed"
+    EDITED = "edited"
+    REMOVED = "removed"
+    RESTORED = "restored"
+    DIFFERENT = "different"
+    ORPHAN = "orphan"
+    CLIENT_CHANGES = "client_changes"
+    CLIENT_UNDO = "client_undo"
+    REASON = "reason"
+    BY_HAND = "by_hand"
+    COLLABORATION = "collaboration"
+    BRAND_STOPPED = "brand_stopped"
 
     account = models.ForeignKey(
         ZilMetricoolAccount, on_delete=models.CASCADE, null=True, blank=True, related_name="alerts"
     )
     post = models.ForeignKey(ZilMetricoolPost, on_delete=models.CASCADE, null=True, blank=True, related_name="alerts")
+    publication = models.ForeignKey(
+        "db.ZilPublication", on_delete=models.CASCADE, null=True, blank=True, related_name="alerts"
+    )
     kind = models.CharField(max_length=24)
     network = models.CharField(max_length=24, blank=True, default="")
     key = models.CharField(max_length=128)
@@ -828,3 +858,167 @@ class ZilJobBeat(BaseModel):
 
     def __str__(self):
         return f"{self.name} at {self.finished_at:%Y-%m-%d %H:%M}"
+
+
+class ZilPublication(BaseModel):
+    """The "ficha" of a post: exactly what goes out, apart from the work item's description.
+
+    It holds the item's and the project's ids as plain values on purpose: when an item is deleted by a
+    way nobody thought of, what was scheduled from it can still go out, and Ops must not lose its
+    trace. The date and time are the item's; each send keeps its own copy.
+    """
+
+    issue_id = models.UUIDField()
+    project_id = models.UUIDField(db_index=True)
+    zil_brand_id = models.CharField(max_length=24)
+    # the item's name when it was last saved here
+    title = models.CharField(max_length=255, blank=True, default="")
+    # "REEL", "POST", "CAROUSEL", "STORY", or "" while nobody chose one
+    kind = models.CharField(max_length=16, blank=True, default="")
+    networks = models.JSONField(default=list)
+    text = models.TextField(blank=True, default="")
+    # {"tiktok": "…"} only where a network has its own text
+    texts = models.JSONField(default=dict)
+    # in the order they go out: [{"key", "name", "type", "size", "hash", "width", "height", "seconds", "codec"}]
+    files = models.JSONField(default=list)
+    # {"ms": 1200} a frame of the video, {"file": {…}} an image, or both
+    cover = models.JSONField(default=dict)
+    # the chosen frame as the browser drew it (a small JPEG data URL), only to show it
+    cover_preview = models.TextField(blank=True, default="")
+    first_comment = models.TextField(blank=True, default="")
+    collaborators = models.JSONField(default=list)
+    # the video's title on YouTube, which has no post without one
+    video_title = models.CharField(max_length=100, blank=True, default="")
+    # a person publishes it from their phone (a story with a poll, a link or music), and why
+    by_hand = models.BooleanField(default=False)
+    by_hand_note = models.CharField(max_length=255, blank=True, default="")
+
+    # what it was filled from the first time, to show the before and after and to notice when the
+    # item's description or files changed since
+    source = models.JSONField(default=dict)
+
+    # the team's "Está bien": the print of what they looked at
+    reviewed_print = models.CharField(max_length=64, blank=True, default="")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # "Es una repetición a propósito", for exactly that print
+    repeat_print = models.CharField(max_length=64, blank=True, default="")
+
+    # what the client approved: its print and the fields themselves, to show what changed since
+    approved_print = models.CharField(max_length=64, blank=True, default="")
+    approved = models.JSONField(default=dict)
+    # {"who", "when", "reason", "print", "by"}: approved outside the portal, or changed after it with a reason
+    outside = models.JSONField(default=dict)
+
+    # an edit of something already scheduled, until Metricool has it: Ops changes only after
+    pending = models.JSONField(default=dict)
+    pending_at = models.DateTimeField(null=True, blank=True)
+    pending_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # {"client_changes": ISO, "client_undo": ISO, "reason": ISO}: waits for a person
+    flags = models.JSONField(default=dict)
+
+    class Meta:
+        verbose_name = "Zil Publication"
+        verbose_name_plural = "Zil Publications"
+        db_table = "zil_publications"
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["issue_id"], condition=models.Q(deleted_at__isnull=True), name="zil_publication_unique_issue"
+            )
+        ]
+        indexes = [models.Index(fields=["zil_brand_id"], name="zil_publication_brand_idx")]
+
+    def __str__(self):
+        return f"{self.title} ({self.issue_id})"
+
+
+class ZilPublicationTarget(BaseModel):
+    """One network of a publication: one post of its own in Metricool, so each one is corrected,
+    cancelled or tried again without touching the others.
+
+    `state` is what Ops did with it; whether it went out is read from Metricool's copy
+    (ZilMetricoolPost, by `post_uuid`).
+    """
+
+    SENDING = "sending"
+    SCHEDULED = "scheduled"
+    PAUSED = "paused"
+    BY_HAND = "by_hand"
+    UNCONFIRMED = "unconfirmed"
+    FAILED = "failed"
+    PUBLISHED = "published"
+    CANCELLED = "cancelled"
+    # it is, or may be, in Metricool waiting for its hour
+    LIVE = (SENDING, SCHEDULED, PAUSED, BY_HAND, UNCONFIRMED)
+
+    publication = models.ForeignKey(ZilPublication, on_delete=models.CASCADE, related_name="targets")
+    account = models.ForeignKey(
+        ZilMetricoolAccount, on_delete=models.SET_NULL, null=True, blank=True, related_name="targets"
+    )
+    network = models.CharField(max_length=24)
+    # the network's user it was meant for: another one there later stops the send
+    handle = models.CharField(max_length=255, blank=True, default="")
+    state = models.CharField(max_length=16, default=SENDING)
+    publish_at = models.DateTimeField()
+    # {file hash or key: address in Metricool}: saved before creating, so trying again never uploads twice
+    media = models.JSONField(default=dict)
+    # what Metricool read back once it matched
+    sent = models.JSONField(default=dict)
+    post_uuid = models.CharField(max_length=32, blank=True, default="", db_index=True)
+    post_id = models.CharField(max_length=32, blank=True, default="")
+    # why it isn't in, as a code, and the other side's words
+    cause = models.CharField(max_length=24, blank=True, default="")
+    detail = models.TextField(blank=True, default="")
+    # the last sign of life of the send, and when the post was asked for: from then on it may exist
+    touched_at = models.DateTimeField(null=True, blank=True)
+    created_there_at = models.DateTimeField(null=True, blank=True)
+    # how many times it was looked for after an answer that never came
+    searches = models.PositiveSmallIntegerField(default=0)
+    url = models.TextField(blank=True, default="")
+    published_at = models.DateTimeField(null=True, blank=True)
+    # who sent it: the item's moves to Programado and Publicado are theirs
+    scheduled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "Zil Publication Target"
+        verbose_name_plural = "Zil Publication Targets"
+        db_table = "zil_publication_targets"
+        ordering = ("created_at",)
+        constraints = [
+            # two people or two clicks are one send
+            models.UniqueConstraint(
+                fields=["publication", "network"],
+                condition=models.Q(deleted_at__isnull=True) & ~models.Q(state="cancelled"),
+                name="zil_publication_target_unique",
+            )
+        ]
+        indexes = [models.Index(fields=["network", "handle", "publish_at"], name="zil_target_handle_idx")]
+
+    def __str__(self):
+        return f"{self.network} of {self.publication_id}: {self.state}"
+
+
+class ZilPublicationEvent(BaseModel):
+    """Who did what to a publication, and what came of it. `actor` is empty when it was Ops itself."""
+
+    publication = models.ForeignKey(ZilPublication, on_delete=models.CASCADE, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    network = models.CharField(max_length=24, blank=True, default="")
+    kind = models.CharField(max_length=32)
+    data = models.JSONField(default=dict)
+
+    class Meta:
+        verbose_name = "Zil Publication Event"
+        verbose_name_plural = "Zil Publication Events"
+        db_table = "zil_publication_events"
+        ordering = ("created_at",)
+
+    def __str__(self):
+        return f"{self.kind} on {self.publication_id}"

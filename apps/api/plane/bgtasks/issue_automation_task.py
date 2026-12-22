@@ -19,6 +19,7 @@ from plane.bgtasks.issue_activities_task import issue_activity
 from plane.db.models import IntakeIssue, Issue, Project, State
 from plane.db.models.intake import IntakeIssueStatus
 from plane.utils.exception_logger import log_exception
+from plane.utils.zil_publication_guard import ARCHIVE, held
 
 logger = logging.getLogger("plane.worker")
 
@@ -56,6 +57,8 @@ def archive_old_issues():
                 | Q(issue_intake__status=2)
                 | Q(issue_intake__isnull=True)
             )
+            # Zil: what is scheduled in Metricool isn't stale, however long ago it was touched
+            issues = issues.exclude(pk__in=held(issues.values_list("id", flat=True), ARCHIVE))
 
             # Check if Issues
             if issues:
@@ -117,6 +120,8 @@ def close_old_issues():
                 | Q(issue_intake__status=2)
                 | Q(issue_intake__isnull=True)
             )
+            # Zil: what is scheduled in Metricool isn't stale, however long ago it was touched
+            issues = issues.exclude(pk__in=held(issues.values_list("id", flat=True), ARCHIVE))
 
             # Check if Issues
             if issues:

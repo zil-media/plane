@@ -38,6 +38,7 @@ from plane.db.models import (
     ZilScriptVerdict,
     ZilScriptVersion,
 )
+from plane.utils.zil_publication_guard import CODE, DELETE, MESSAGES, MOVE, STATE, held
 from plane.utils.zil_script_ai import carry_auto_title, fill_details, keep_filled_details, refresh_auto_title
 from plane.utils.zil_client_portal import (
     FORMAT_LABELS,
@@ -196,12 +197,18 @@ def _state_after_script(project):
     return State.objects.filter(project=project, sequence__gt=script.sequence).order_by("sequence").first()
 
 
-def _sync_labels(issue, content):
-    """The post's network and format labels follow the script's details (other labels are kept)."""
-    wanted = {content["details"]["network"], content["details"]["format"]} & (NETWORK_NAMES | FORMAT_NAMES)
+def _sync_labels(issue, content, before=None):
+    """The post's network and format labels follow the script's details. A script names one network; the
+    others the team put on the post are kept, and only the one it named before (`before`) goes."""
+    details, was = content["details"], ((before or {}).get("details") or {})
+    wanted = {details["network"], details["format"]} & (NETWORK_NAMES | FORMAT_NAMES)
+    gone = {was.get("network")} - wanted
+    if details["format"] in FORMAT_NAMES or was.get("format") in FORMAT_NAMES:
+        # a post has one format
+        gone |= FORMAT_NAMES - wanted
     managed = Label.objects.filter(project_id=issue.project_id, name__in=NETWORK_NAMES | FORMAT_NAMES)
     by_name = {label.name: label for label in managed}
-    IssueLabel.objects.filter(issue=issue, label__in=managed).exclude(label__name__in=wanted).delete(soft=False)
+    IssueLabel.objects.filter(issue=issue, label__in=managed, label__name__in=gone).delete(soft=False)
     have = set(IssueLabel.objects.filter(issue=issue, label__in=managed).values_list("label__name", flat=True))
     IssueLabel.objects.bulk_create(
         [
@@ -500,6 +507,8 @@ def delete_script(script):
     holds nothing else). Once the client has seen it, it stays: raises ScriptError."""
     if script.status != ZilScript.DRAFT or script.sent_at is not None:
         raise ScriptError("A script already sent to the client can't be deleted", code="already_sent")
+    if held([script.issue_id], DELETE):
+        raise ScriptError(MESSAGES[DELETE], code=CODE)
     with transaction.atomic():
         # the post goes to Ops' trash like any deleted work item; the script goes with it
         script.issue.delete()
@@ -562,6 +571,7 @@ def update_script(script, data, user, record=True):
     code = str(data.get("code") or script.code).strip()[:32]
     publish_date = data.get("publish_date")
     issue = script.issue
+    script_date = issue.target_date
     if publish_date in (None, ""):
         issue.target_date = None
     elif hasattr(publish_date, "isoformat"):
@@ -573,6 +583,9 @@ def update_script(script, data, user, record=True):
             issue.target_date = date.fromisoformat(str(publish_date))
         except ValueError as exc:
             raise ScriptError("Invalid publish date") from exc
+    if issue.target_date != script_date and held([issue.id], MOVE):
+        raise ScriptError(MESSAGES[MOVE], code=CODE)
+    before = script.content
     with transaction.atomic():
         script.content = content
         script.code = code
@@ -581,7 +594,7 @@ def update_script(script, data, user, record=True):
         issue.name = _issue_name(content, code, script.batch)
         issue.updated_by = user
         issue.save(update_fields=["name", "target_date", "updated_by", "updated_at"])
-        _sync_labels(issue, content)
+        _sync_labels(issue, content, before)
         if record:
             _record_edit(script, content, user)
     return script
@@ -660,6 +673,8 @@ def send_scripts(batch, script_ids, user):
             .select_related("issue")
         )
         guion = _state(project, SCRIPT_STATE)
+        # a post already in Metricool keeps its state, whatever happens to its script
+        scheduled = held([script.issue_id for script in scripts], STATE)
         for script in scripts:
             if str(script.id) not in ids or missing(script.content or {}, script.issue.target_date):
                 continue
@@ -677,7 +692,11 @@ def send_scripts(batch, script_ids, user):
                 updated_by=user,
             )
             # a script the client had approved or discarded goes back to them for this version
-            if script.status in (ZilScript.APPROVED, ZilScript.DISCARDED) and guion is not None:
+            if (
+                script.status in (ZilScript.APPROVED, ZilScript.DISCARDED)
+                and guion is not None
+                and script.issue_id not in scheduled
+            ):
                 script.issue.state = guion
                 script.issue.save(update_fields=["state", "updated_at"])
             script.version = number
@@ -1006,6 +1025,7 @@ def send_review(portal, batch, user):
                 raise ScriptError(f"Say why {script.code} doesn't work", code="reason_missing")
         approved_state = _state_after_script(project)
         discarded_state = _state(project, DISCARDED_STATE)
+        scheduled = held([script.issue_id for script in scripts], STATE)
         for script in scripts:
             verdict = verdicts.get(script.id)
             if verdict is None:
@@ -1030,7 +1050,7 @@ def send_review(portal, batch, user):
                 sent.save(update_fields=["feedback", "updated_at"])
             if verdict.decision == "approved":
                 script.status = ZilScript.APPROVED
-                if approved_state is not None:
+                if approved_state is not None and script.issue_id not in scheduled:
                     script.issue.state = approved_state
                     script.issue.save(update_fields=["state", "updated_at"])
                 comments.append(
@@ -1054,7 +1074,7 @@ def send_review(portal, batch, user):
                     comments.append(_comment(script, user, references))
             else:
                 script.status = ZilScript.DISCARDED
-                if discarded_state is not None:
+                if discarded_state is not None and script.issue_id not in scheduled:
                     script.issue.state = discarded_state
                     script.issue.save(update_fields=["state", "updated_at"])
                 comments.append(

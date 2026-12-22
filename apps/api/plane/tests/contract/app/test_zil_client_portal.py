@@ -44,6 +44,8 @@ from plane.db.models import (
     ZilCommentMoment,
     ZilPageComment,
     ZilPostReview,
+    ZilPublication,
+    ZilPublicationTarget,
     ZilPortalVisit,
     ZilPostView,
     ZilVideoWatch,
@@ -1983,7 +1985,7 @@ class TestApproval:
         return f"/api/public/portal/{project.id}/posts/{issue.id}/approve/"
 
     @pytest.mark.django_db
-    def test_the_client_approves_a_post_and_it_moves_to_scheduled(self, kfc, cliente):
+    def test_the_client_approves_a_post_and_it_moves_on(self, kfc, cliente):
         project = kfc.project
         post = item(project, "Reel", state_name="Aprobación cliente")
         detail = as_user(cliente).get(f"/api/public/portal/{project.id}/posts/{post.id}/").json()
@@ -1992,9 +1994,11 @@ class TestApproval:
 
         assert detail["can_approve"] is True and detail["can_undo_approval"] is False
         assert approved.status_code == 200
-        assert approved.json()["status"] == "scheduled" and approved.json()["can_undo_approval"] is True
+        assert approved.json()["status"] == "approved" and approved.json()["can_undo_approval"] is True
         post.refresh_from_db()
-        assert post.state.name == "Programado"
+        assert post.state.name == "Aprobado"
+        # what they approved is kept, to know if it changes before it goes out
+        assert ZilPublication.objects.get(issue_id=post.id).approved_print
         review = ZilPostReview.objects.get(issue=post)
         assert review.approved_by_id == cliente.id
 
@@ -2021,6 +2025,22 @@ class TestApproval:
         as_user(cliente).post(self._url(project, post))
         ZilPostReview.objects.filter(issue=post).update(approved_at=timezone.now() - timedelta(minutes=30))
         assert as_user(cliente).delete(self._url(project, post)).status_code == 409
+
+    @pytest.mark.django_db
+    def test_once_scheduled_undoing_tells_the_team_instead(self, kfc, cliente):
+        project = kfc.project
+        post = item(project, "Reel", state_name="Aprobación cliente")
+        as_user(cliente).post(self._url(project, post))
+        publication = ZilPublication.objects.get(issue_id=post.id)
+        ZilPublicationTarget.objects.create(
+            publication=publication, network="instagram", state="scheduled", publish_at=timezone.now()
+        )
+
+        undone = as_user(cliente).delete(self._url(project, post))
+
+        assert undone.status_code == 409 and undone.json()["code"] == "scheduled"
+        publication.refresh_from_db()
+        assert list(publication.flags) == ["client_undo"]
 
     @pytest.mark.django_db
     def test_only_posts_waiting_for_the_client_and_without_pending_changes(self, kfc, cliente):

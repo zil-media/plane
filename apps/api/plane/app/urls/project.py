@@ -39,6 +39,20 @@ from plane.app.views.project.zil_publications import (
     ZilProjectPublicationsEndpoint,
     ZilPublicationAlertEndpoint,
 )
+from plane.app.views.project.zil_publication_sheets import (
+    ZilPublicationActionEndpoint,
+    ZilPublicationLinkEndpoint,
+    ZilPublicationMediaEndpoint,
+    ZilPublicationMoveEndpoint,
+    ZilPublicationPauseAllEndpoint,
+    ZilPublicationPlanEndpoint,
+    ZilPublicationReviewEndpoint,
+    ZilPublicationSendEndpoint,
+    ZilPublicationSettingsEndpoint,
+    ZilPublicationSheetEndpoint,
+    ZilPublicationStatesEndpoint,
+    ZilPublicationStoriesEndpoint,
+)
 from plane.app.views.project.zil_shoot import ZilIssueShootEndpoint
 from plane.app.views.project.zil_scripts import (
     ZilScriptBatchDetailEndpoint,
@@ -138,6 +152,31 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-publications/alerts/<uuid:alert_id>/",
         ZilPublicationAlertEndpoint.as_view(),
         name="zil-publication-alert",
+    ),
+    path(
+        "workspaces/<str:slug>/zil-publications/pause/",
+        ZilPublicationPauseAllEndpoint.as_view(),
+        name="zil-publications-pause-all",
+    ),
+    *(
+        path(
+            f"workspaces/<str:slug>/projects/<uuid:project_id>/zil-publications/{route}/",
+            view.as_view(),
+            name=f"zil-publications-{name}",
+        )
+        for route, view, name in (
+            ("plan", ZilPublicationPlanEndpoint, "plan"),
+            ("send", ZilPublicationSendEndpoint, "send"),
+            ("stories", ZilPublicationStoriesEndpoint, "stories"),
+            ("states", ZilPublicationStatesEndpoint, "states"),
+            ("move", ZilPublicationMoveEndpoint, "move"),
+            ("link", ZilPublicationLinkEndpoint, "link"),
+            ("settings", ZilPublicationSettingsEndpoint, "settings"),
+            ("posts/<uuid:issue_id>", ZilPublicationSheetEndpoint, "sheet"),
+            ("posts/<uuid:issue_id>/review", ZilPublicationReviewEndpoint, "review"),
+            ("posts/<uuid:issue_id>/action", ZilPublicationActionEndpoint, "action"),
+            ("posts/<uuid:issue_id>/media", ZilPublicationMediaEndpoint, "media"),
+        )
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/",

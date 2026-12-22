@@ -206,6 +206,13 @@ class IssueCreateSerializer(BaseSerializer):
         if review_error:
             raise serializers.ValidationError({"state_id": review_error})
 
+        # Zil: what is scheduled in Metricool changes through its publication, never by itself
+        from plane.utils.zil_publication_guard import change_refusal
+
+        held = change_refusal(self.instance, attrs)
+        if held:
+            raise serializers.ValidationError(held)
+
         # Check parent issue is from workspace as it can be cross workspace
         if (
             attrs.get("parent")
