@@ -770,6 +770,7 @@
       "problem_text_unsure": "文字是从较长的描述中提取的。请确认只保留了要发布的部分。",
       "problem_item_text": "工作项的文字之后有改动。",
       "problem_item_files": "工作项的文件之后有改动。",
+      "problem_item_labels": "工作项的标签之后有改动。",
       "problem_repeated": "与 {network} 上的“{title}”（{at}）相同。",
       "problem_near": "{network} 上有另一条帖子在几乎相同的时间发布：{at}。",
       "problem_no_date": "未设置日期。",

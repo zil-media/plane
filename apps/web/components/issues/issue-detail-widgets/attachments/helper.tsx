@@ -5,9 +5,12 @@
  */
 
 import { useMemo } from "react";
+import { useTranslation } from "@plane/i18n";
 import { setPromiseToast, setToast } from "@plane/blocks/toast";
 import type { TIssueServiceType } from "@plane/types";
 import { EIssueServiceType } from "@plane/types";
+// helpers
+import { scheduledIssues } from "@/helpers/zil-scheduled-change";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 // types
@@ -33,6 +36,7 @@ export const useAttachmentOperations = (
   issueId: string,
   issueServiceType: TIssueServiceType = EIssueServiceType.ISSUES
 ): TAttachmentHelpers => {
+  const { t } = useTranslation();
   const {
     attachment: { createAttachment, removeAttachment, getAttachmentsUploadStatusByIssueId },
   } = useIssueDetail(issueServiceType);
@@ -65,16 +69,18 @@ export const useAttachmentOperations = (
             type: "success",
             title: "Attachment removed",
           });
-        } catch (_error) {
+        } catch (error) {
           setToast({
-            message: "The Attachment could not be removed",
+            message: scheduledIssues(error, [issueId])
+              ? t("zil_brand.publish.why_cancel_first")
+              : "The Attachment could not be removed",
             type: "error",
             title: "Attachment not removed",
           });
         }
       },
     }),
-    [workspaceSlug, projectId, issueId, createAttachment, removeAttachment]
+    [workspaceSlug, projectId, issueId, createAttachment, removeAttachment, t]
   );
   const attachmentsUploadStatus = getAttachmentsUploadStatusByIssueId(issueId);
 

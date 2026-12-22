@@ -770,6 +770,7 @@
       "problem_text_unsure": "Textul a fost extras dintr-o descriere mai lungă. Verificați că a rămas doar ce trebuie să apară.",
       "problem_item_text": "Textul activității s-a modificat între timp.",
       "problem_item_files": "Fișierele activității s-au modificat între timp.",
+      "problem_item_labels": "Etichetele activității s-au modificat între timp.",
       "problem_repeated": "Este la fel ca „{title}” pe {network}, {at}.",
       "problem_near": "O altă postare apare pe {network} aproape la aceeași oră: {at}.",
       "problem_no_date": "Nu are dată.",

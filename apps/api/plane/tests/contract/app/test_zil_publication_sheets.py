@@ -1145,3 +1145,239 @@ class TestEndpoints:
     def test_who_reads_the_drive_file_never_reaches_the_browser(self, client, url, reel, files):
         files[reel.id] = [{**VIDEO, "by": "alguien@zil.test"}]
         assert "alguien@zil.test" not in client.get(f"{url}/zil-publications/posts/{reel.id}/").content.decode()
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestAtTheSameTime:
+    """Two people, or a person and the worker, on the same post."""
+
+    @pytest.fixture
+    def base(self, brand, cm, session_client):
+        session_client.force_authenticate(user=cm)
+        return f"/api/workspaces/{brand.workspace.slug}/projects/{brand.project_id}"
+
+    @pytest.fixture
+    def both(self, brand, files, cm, tasks):
+        issue = make(brand.project, files, "Reel", "Instagram", "TikTok")
+        approve(issue, brand)
+        send.schedule([issue], brand, cm)
+        tasks.run()
+        assert Target.objects.filter(state=Target.SCHEDULED).count() == 2
+        return issue
+
+    def act(self, client, base, issue, action, **data):
+        url = f"{base}/zil-publications/posts/{issue.id}/action/"
+        return client.post(url, {"action": action, **data}, format="json")
+
+    def test_cancelling_waits_for_the_change_on_its_way(self, base, session_client, both, files, tasks, writes, cm):
+        files[both.id] = [{**VIDEO, "key": "drive:new", "hash": "hash-new"}]
+        sheet = {**sheets.as_sheet(ZilPublication.objects.get(), both), "files": files[both.id]}
+        assert send.edit(ZilPublication.objects.get(), sheet, cm)["pending"]
+        answer = self.act(session_client, base, both, "cancel")
+        assert (answer.status_code, answer.json()["code"]) == (409, "being_edited")
+        tasks.run()
+        assert self.act(session_client, base, both, "cancel").status_code == 200
+        tasks.run()
+        assert writes.posts["1"] == {}
+
+    def test_a_change_never_brings_back_a_cancelled_network(self, both, files, tasks, writes, cm):
+        files[both.id] = [{**VIDEO, "key": "drive:new", "hash": "hash-new"}]
+        sheet = {**sheets.as_sheet(ZilPublication.objects.get(), both), "files": files[both.id]}
+        send.edit(ZilPublication.objects.get(), sheet, cm)
+        send.cancel(Target.objects.get(network="instagram"), cm)
+        tasks.run()
+        (left,) = writes.posts["1"].values()
+        assert left["providers"][0]["network"] == "tiktok"
+
+    @pytest.mark.parametrize("change", ["text", "date"])
+    def test_what_changes_after_programar_doesnt_go_in_unseen(self, change, reel, brand, cm, tasks, writes):
+        send.schedule([reel], brand, cm)
+        if change == "text":
+            ZilPublication.objects.update(text="Lo que nadie revisó", source={"own": ["text"]})
+        else:
+            Issue.objects.filter(pk=reel.pk).update(target_date=day(20))
+        tasks.run()
+        target = Target.objects.get()
+        assert (target.state, target.cause, writes.posts["1"]) == (Target.FAILED, "changed_meanwhile", {})
+
+    def test_a_change_on_the_same_post_waits_its_turn(self, reel, monkeypatch):
+        monkeypatch.setattr(send, "ITS_TURN", 0)
+        publication = ZilPublication.objects.get()
+        with send.alone(publication.pk):
+            with pytest.raises(send.SendError, match="being_edited"), send.alone(publication.pk, wait=0):
+                pass
+        with send.alone(publication.pk, wait=0):
+            pass
+
+    def test_what_was_seen_is_compared_once_it_is_ones_turn(self, client_put, reel, brand, monkeypatch, writes):
+        """The other person's correction lands while this one waits: it isn't written over."""
+        from contextlib import contextmanager
+
+        seen, alone = sheets.full_print(sheets.as_sheet(ZilPublication.objects.get(), reel)), send.alone
+
+        @contextmanager
+        def after_another(publication_id):
+            ZilPublication.objects.update(text="La corrección de otra persona")
+            with alone(publication_id):
+                yield
+
+        monkeypatch.setattr(send, "alone", after_another)
+        assert client_put({"first_comment": "hola", "seen": seen})["code"] == "changed_meanwhile"
+        assert ZilPublication.objects.get().text == "La corrección de otra persona"
+
+    def test_an_old_screen_doesnt_cancel_what_was_put_back(self, base, session_client, both, tasks, writes, cm):
+        old = Target.objects.get(network="instagram")
+        self.act(session_client, base, both, "cancel", target=str(old.pk))
+        url = f"{base}/zil-publications/posts/{both.id}/"
+        session_client.put(url, {"networks": ["instagram", "tiktok"]}, format="json")
+        tasks.run()
+        assert len(writes.posts["1"]) == 2
+        answer = self.act(session_client, base, both, "cancel", target=str(old.pk)).json()
+        assert answer["results"]["instagram"]["error"] == "changed_meanwhile"
+        assert set(ZilPublication.objects.get().networks) == {"instagram", "tiktok"}
+
+    def test_a_post_of_metricool_is_of_one_item(self, scheduled, brand, files):
+        from django.db import IntegrityError, transaction
+
+        other = make(brand.project, files, name="Otra")
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Target.objects.create(
+                publication=sheets.sheet_of(other, brand),
+                account=scheduled.account,
+                network="instagram",
+                publish_at=scheduled.publish_at,
+                post_uuid=scheduled.post_uuid,
+            )
+
+    def test_pausing_doesnt_hide_what_was_changed_there(self, scheduled, writes, cm, mails):
+        only(writes)["media"] = ["https://static.metricool.com/otra.mp4"]
+        watch(timezone.now() + timedelta(hours=1))
+        assert kinds() == ["edited"]
+        send.pause(scheduled, cm)
+        send.resume(Target.objects.get(), cm)
+        watch(timezone.now() + timedelta(hours=2))
+        assert kinds() == ["edited"]
+
+    def test_a_brand_paused_while_a_change_goes_stops_it_after(self, both, files, account, tasks, writes, cm, mails):
+        files[both.id] = [{**VIDEO, "key": "drive:new", "hash": "hash-new"}]
+        sheet = {**sheets.as_sheet(ZilPublication.objects.get(), both), "files": files[both.id]}
+        send.edit(ZilPublication.objects.get(), sheet, cm)
+        send.pause_brand(account, cm)
+        tasks.run()
+        assert [post["draft"] for post in writes.posts["1"].values()] == [True, True]
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestGuard:
+    """What is scheduled isn't changed behind Metricool's back by any other door."""
+
+    @pytest.fixture
+    def base(self, brand, session_client, create_user):
+        session_client.force_authenticate(user=create_user)
+        return f"/api/workspaces/{brand.workspace.slug}/projects/{brand.project_id}"
+
+    def test_the_item_it_hangs_from(self, base, session_client, scheduled, reel, brand, files):
+        above, top = make(brand.project, files, name="Tanda"), make(brand.project, files, name="Mes")
+        Issue.objects.filter(pk=reel.pk).update(parent=above)
+        Issue.objects.filter(pk=above.pk).update(parent=top)
+        answer = session_client.delete(f"{base}/issues/{top.id}/")
+        assert (answer.status_code, answer.json()["issues"]) == (409, [str(reel.id)])
+        assert Issue.objects.filter(pk=reel.pk).exists()
+
+    def test_the_intake(self, base, session_client, scheduled, reel, brand):
+        from plane.db.models import Intake, IntakeIssue
+
+        same = {"project_id": brand.project_id, "workspace_id": brand.workspace_id}
+        intake = Intake.objects.create(name="Intake", **same)
+        IntakeIssue.objects.create(intake=intake, issue=reel, status=-1, **same)
+        assert session_client.delete(f"{base}/inbox-issues/{reel.id}/").status_code == 409
+        assert Issue.objects.filter(pk=reel.pk).exists()
+
+    def test_its_files(self, base, session_client, scheduled, reel, brand, create_user):
+        from plane.db.models import FileAsset
+
+        def attach(pk=None):
+            return FileAsset.objects.create(
+                **({"id": pk} if pk else {}),
+                asset="a.mp4",
+                size=1,
+                issue=reel,
+                project_id=brand.project_id,
+                workspace_id=brand.workspace_id,
+                created_by=create_user,
+                entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+                is_uploaded=True,
+            )
+
+        used, other = attach(VIDEO["key"].split(":")[1]), attach()
+        url = f"/api/assets/v2/workspaces/{brand.workspace.slug}/projects/{brand.project_id}/issues/{reel.id}"
+        assert session_client.delete(f"{url}/attachments/{used.id}/").status_code == 409
+        assert session_client.delete(f"{url}/attachments/{other.id}/").status_code == 204
+        used.refresh_from_db()
+        assert used.is_deleted is False
+
+    def test_its_drive_link(self, base, session_client, scheduled, reel, brand, monkeypatch):
+        from plane.db.models import IssueLink
+
+        link = IssueLink.objects.create(
+            issue=reel, project_id=brand.project_id, workspace_id=brand.workspace_id, url="https://drive.google.com/x"
+        )
+        monkeypatch.setattr(zil_publication_media, "link_keys", lambda link: {VIDEO["key"]})
+        url = f"{base}/issues/{reel.id}/issue-links/{link.id}/"
+        assert session_client.delete(url).status_code == 409
+        assert session_client.patch(url, {"url": "https://kfc.com"}, format="json").status_code == 409
+        monkeypatch.setattr(zil_publication_media, "link_keys", lambda link: set())
+        assert session_client.delete(url).status_code == 204
+
+    def test_leaving_it_without_a_state(self, scheduled, reel):
+        reel.refresh_from_db()
+        assert change_refusal(reel, {"state": None}) is not None
+        assert change_refusal(reel, {"state": reel.state}) is None
+
+    def test_what_changed_in_the_item_is_told(self, base, session_client, scheduled, reel, brand):
+        def told():
+            url = f"{base}/zil-publications/posts/{reel.id}/"
+            return [row["code"] for row in session_client.get(url).json()["problems"]]
+
+        assert told() == []
+        Issue.objects.filter(pk=reel.pk).update(description_html="<p>Otro texto</p>")
+        IssueLabel.objects.create(
+            issue=reel,
+            label=Label.objects.get(project=brand.project, name="TikTok"),
+            project=brand.project,
+            workspace=brand.workspace,
+        )
+        assert told() == ["item_text", "item_labels"]
+        assert only_text() == COPY
+
+    @pytest.mark.parametrize(
+        "path,body",
+        [
+            ("posts/{id}/", [1]),
+            ("posts/{id}/", "x"),
+            ("posts/{id}/", {"networks": [{}]}),
+            ("posts/{id}/", {"files": [["a"]]}),
+            ("posts/{id}/", {"cover": {"file": [1]}}),
+            ("posts/{id}/", {"cover_preview": 5}),
+            ("posts/{id}/", {"collaborators": 5}),
+            ("posts/{id}/", {"follow": [{}]}),
+            ("posts/{id}/", {"date": "0001-01-01"}),
+            ("posts/{id}/", {"kind": []}),
+        ],
+    )
+    def test_what_makes_no_sense_is_refused(self, base, session_client, reel, path, body):
+        answer = session_client.put(f"{base}/zil-publications/{path.format(id=reel.id)}", body, format="json")
+        assert (answer.status_code, answer.json()["code"]) == (400, "invalid")
+
+    def test_characters_the_database_doesnt_take_are_left_out(self, base, session_client, reel):
+        url = f"{base}/zil-publications/posts/{reel.id}/"
+        body = r'{"text": "Ho\u0000la \ud83d", "outside": {"who": "A\u0000na", "reason": "mail"}}'
+        assert session_client.put(url, body, content_type="application/json").status_code == 200
+        publication = ZilPublication.objects.get()
+        assert (publication.text, publication.outside["who"]) == ("Hola ", "Ana")
+
+
+def only_text():
+    return ZilPublication.objects.get().text

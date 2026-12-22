@@ -770,6 +770,7 @@
       "problem_text_unsure": "Il testo è stato estratto da una descrizione più lunga. Verifichi che resti solo quello che verrà pubblicato.",
       "problem_item_text": "Il testo dell’elemento di lavoro è cambiato nel frattempo.",
       "problem_item_files": "I file dell’elemento di lavoro sono cambiati nel frattempo.",
+      "problem_item_labels": "Le etichette dell’elemento di lavoro sono cambiate nel frattempo.",
       "problem_repeated": "È uguale a «{title}» su {network}, {at}.",
       "problem_near": "Un’altra pubblicazione esce su {network} quasi alla stessa ora: {at}.",
       "problem_no_date": "Non ha una data.",

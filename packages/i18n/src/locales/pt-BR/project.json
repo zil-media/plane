@@ -770,6 +770,7 @@
       "problem_text_unsure": "O texto foi tirado de uma descrição mais longa. Confira se ficou só o que vai ser publicado.",
       "problem_item_text": "O texto do item de trabalho mudou depois.",
       "problem_item_files": "Os arquivos do item de trabalho mudaram depois.",
+      "problem_item_labels": "As etiquetas do item de trabalho mudaram depois.",
       "problem_repeated": "É igual a \"{title}\" no {network}, {at}.",
       "problem_near": "Outra publicação sai no {network} quase no mesmo horário: {at}.",
       "problem_no_date": "Não tem data.",

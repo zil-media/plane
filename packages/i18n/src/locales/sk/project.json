@@ -770,6 +770,7 @@
       "problem_text_unsure": "Text bol vybratý z dlhšieho popisu. Overte, že zostalo len to, čo má vyjsť.",
       "problem_item_text": "Text pracovnej položky sa medzitým zmenil.",
       "problem_item_files": "Súbory pracovnej položky sa medzitým zmenili.",
+      "problem_item_labels": "Štítky pracovnej položky sa medzitým zmenili.",
       "problem_repeated": "Je to rovnaké ako „{title}“ na {network}, {at}.",
       "problem_near": "Iný príspevok vychádza na {network} takmer v rovnakom čase: {at}.",
       "problem_no_date": "Chýba dátum.",

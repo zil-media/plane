@@ -770,6 +770,7 @@
       "problem_text_unsure": "Nội dung được tách từ một mô tả dài hơn. Hãy kiểm tra chỉ còn phần sẽ đăng.",
       "problem_item_text": "Nội dung của mục công việc đã thay đổi sau đó.",
       "problem_item_files": "Tệp của mục công việc đã thay đổi sau đó.",
+      "problem_item_labels": "Nhãn của mục công việc đã thay đổi sau đó.",
       "problem_repeated": "Giống với \"{title}\" trên {network}, {at}.",
       "problem_near": "Có bài khác đăng trên {network} gần cùng giờ: {at}.",
       "problem_no_date": "Chưa có ngày.",

@@ -22,6 +22,7 @@ from plane.db.models import Issue, IssueLink
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.bgtasks.work_item_link_task import crawl_work_item_link_title
 from plane.utils.host import base_host
+from plane.utils.zil_publication_guard import file_refusal
 
 
 class IssueLinkViewSet(BaseViewSet):
@@ -86,6 +87,10 @@ class IssueLinkViewSet(BaseViewSet):
 
         serializer = IssueLinkSerializer(issue_link, data=request.data, partial=True)
         if serializer.is_valid():
+            if serializer.validated_data.get("url", previous_url) != previous_url:
+                held = file_refusal(issue_id, link=issue_link)
+                if held:
+                    return Response(held, status=status.HTTP_409_CONFLICT)
             serializer.save()
             updated_url = serializer.data.get("url")
             if updated_url and updated_url != previous_url:
@@ -110,6 +115,9 @@ class IssueLinkViewSet(BaseViewSet):
 
     def destroy(self, request, slug, project_id, issue_id, pk):
         issue_link = IssueLink.objects.get(workspace__slug=slug, project_id=project_id, issue_id=issue_id, pk=pk)
+        held = file_refusal(issue_id, link=issue_link)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         current_instance = json.dumps(IssueLinkSerializer(issue_link).data, cls=DjangoJSONEncoder)
         issue_activity.delay(
             type="link.activity.deleted",

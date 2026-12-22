@@ -78,7 +78,7 @@ from plane.utils.order_queryset import order_issue_queryset
 from plane.utils.paginator import GroupedOffsetPaginator, SubGroupedOffsetPaginator
 from plane.utils.timezone_converter import user_timezone_converter
 from plane.utils.zil_deliverable_checklists import DELIVERABLE_LABEL_NAMES
-from plane.utils.zil_publication_guard import DELETE, MOVE, refusal
+from plane.utils.zil_publication_guard import DELETE, MOVE, family, refusal
 
 from .. import BaseAPIView, BaseViewSet
 
@@ -767,7 +767,7 @@ class IssueViewSet(BaseViewSet):
     @allow_permission([ROLE.ADMIN], creator=True, model=Issue)
     def destroy(self, request, slug, project_id, pk=None):
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
-        held = refusal([issue.id], DELETE)
+        held = refusal(family(issue.id), DELETE)
         if held:
             return Response(held, status=status.HTTP_409_CONFLICT)
 
@@ -798,21 +798,11 @@ class ProjectUserDisplayPropertyEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def patch(self, request, slug, project_id):
         try:
-            issue_property = ProjectUserProperty.objects.get(
-                user=request.user, 
-                project_id=project_id
-            )
+            issue_property = ProjectUserProperty.objects.get(user=request.user, project_id=project_id)
         except ProjectUserProperty.DoesNotExist:
-            issue_property = ProjectUserProperty.objects.create(
-                user=request.user, 
-                project_id=project_id
-            )
+            issue_property = ProjectUserProperty.objects.create(user=request.user, project_id=project_id)
 
-        serializer = ProjectUserPropertySerializer(
-            issue_property, 
-            data=request.data,
-            partial=True
-        )
+        serializer = ProjectUserPropertySerializer(issue_property, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -1186,6 +1176,8 @@ class IssueBulkUpdateDateEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id):
         updates = request.data.get("updates", [])
+        if not isinstance(updates, list) or any(not isinstance(row, dict) or "id" not in row for row in updates):
+            return Response({"error": "updates must be a list of work items"}, status=status.HTTP_400_BAD_REQUEST)
 
         issue_ids = [update["id"] for update in updates]
         epoch = int(timezone.now().timestamp())

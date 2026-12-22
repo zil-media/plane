@@ -912,6 +912,7 @@
       "problem_text_unsure": "The text was taken out of a longer description. Check that only what goes out is left.",
       "problem_item_text": "The text of the work item changed since.",
       "problem_item_files": "The files of the work item changed since.",
+      "problem_item_labels": "The labels of the work item changed since.",
       "problem_repeated": "It is the same as “{title}” on {network}, {at}.",
       "problem_near": "Another post goes out on {network} at almost the same time: {at}.",
       "problem_no_date": "It has no date.",

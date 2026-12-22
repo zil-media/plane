@@ -93,7 +93,7 @@ from .base import BaseAPIView
 from plane.utils.host import base_host
 from plane.utils.serializers import writable_data
 from plane.utils.issue_relation_mapper import get_actual_relation
-from plane.utils.zil_publication_guard import DELETE, refusal
+from plane.utils.zil_publication_guard import DELETE, family, file_refusal, refusal
 from plane.bgtasks.webhook_task import model_activity
 from plane.app.permissions import ROLE
 from plane.utils.openapi import (
@@ -932,7 +932,7 @@ class IssueDetailAPIEndpoint(BaseAPIView):
                 {"error": "Only admin or creator can delete the work item"},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        held = refusal([issue.id], DELETE)
+        held = refusal(family(issue.id), DELETE)
         if held:
             return Response(held, status=status.HTTP_409_CONFLICT)
         current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
@@ -1419,6 +1419,10 @@ class IssueLinkDetailAPIEndpoint(BaseAPIView):
         previous_url = issue_link.url
         serializer = IssueLinkSerializer(issue_link, data=request.data, partial=True)
         if serializer.is_valid():
+            if serializer.validated_data.get("url", previous_url) != previous_url:
+                held = file_refusal(issue_id, link=issue_link)
+                if held:
+                    return Response(held, status=status.HTTP_409_CONFLICT)
             serializer.save()
             updated_url = serializer.data.get("url")
             if updated_url and updated_url != previous_url:
@@ -1455,6 +1459,9 @@ class IssueLinkDetailAPIEndpoint(BaseAPIView):
         Records deletion activity for audit purposes.
         """
         issue_link = IssueLink.objects.get(workspace__slug=slug, project_id=project_id, issue_id=issue_id, pk=pk)
+        held = file_refusal(issue_id, link=issue_link)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         current_instance = json.dumps(IssueLinkSerializer(issue_link).data, cls=DjangoJSONEncoder)
         issue_activity.delay(
             type="link.activity.deleted",
@@ -2257,6 +2264,9 @@ class IssueAttachmentDetailAPIEndpoint(BaseAPIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        held = file_refusal(issue_id, asset_id=pk)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         issue_attachment.is_deleted = True
         issue_attachment.deleted_at = timezone.now()
         issue_attachment.save()

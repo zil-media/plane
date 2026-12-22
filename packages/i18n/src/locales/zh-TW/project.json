@@ -770,6 +770,7 @@
       "problem_text_unsure": "文字是從較長的說明中擷取的。請確認只保留了要發布的部分。",
       "problem_item_text": "工作事項的文字之後有變動。",
       "problem_item_files": "工作事項的檔案之後有變動。",
+      "problem_item_labels": "工作事項的標籤之後有變動。",
       "problem_repeated": "與 {network} 上的「{title}」（{at}）相同。",
       "problem_near": "{network} 上有另一則貼文在幾乎相同的時間發布：{at}。",
       "problem_no_date": "未設定日期。",

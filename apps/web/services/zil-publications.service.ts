@@ -240,7 +240,7 @@ export type TZilSheet = {
   state: TZilTargetState | null;
   /** a change on its way to Metricool */
   pending: boolean;
-  item_changes: ("text" | "files")[];
+  item_changes: ("text" | "files" | "labels")[];
 };
 
 export type TZilPublicationEvent = {

@@ -23,7 +23,7 @@ from bs4 import BeautifulSoup, NavigableString
 
 # Django imports
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Q
 
 # Module imports
@@ -58,6 +58,8 @@ NETWORK_LABEL_NAMES = {
 # how far back the same text or file counts as a repetition
 REPEAT = timedelta(days=180)
 SHORT_TEXT = 20
+# where in the ficha what changed in the item is told
+ITEM_FIELDS = {"text": "text", "files": "files", "labels": "networks"}
 
 COPY_LABEL = re.compile(
     r"^\s*(?:copy|copie|caption|texto)(?:\s+(?:final|del post|para redes))?(?:\s*:|\s+[-–—](?=\s))?\s*", re.I
@@ -211,7 +213,8 @@ def _follow(publication, issue, fresh=False, arriving=()):
     `arriving`: the files the request being answered puts in their place itself."""
     own, source = set(publication.source.get("own") or []), dict(publication.source)
     text, files = _item_text(issue), media.item_files(issue, fresh=fresh)
-    seen = {"text": text["text"], "files": _file_ids(files)}
+    networks, kind = _item_labels(issue)
+    seen = {"text": text["text"], "files": _file_ids(files), "labels": [*networks, kind]}
     if not _live(publication):
         if "text" not in own:
             publication.text = text["text"]
@@ -223,11 +226,12 @@ def _follow(publication, issue, fresh=False, arriving=()):
             if before and before != [file["key"] for file in publication.files]:
                 # the frame was of another video
                 publication.cover, publication.cover_preview = {}, ""
-        networks, kind = _item_labels(issue)
         if "networks" not in own:
             publication.networks = networks
         if "kind" not in own:
             publication.kind = kind
+        if not own & {"networks", "kind"}:
+            source["seen_labels"] = seen["labels"]
         publication.title = issue.name[:255]
     source["item"] = seen
     publication.source = source
@@ -257,7 +261,13 @@ def item_changes(publication):
         and item.get("files") != _file_ids(publication.files)
     ):
         out.append("files")
+    if "seen_labels" in source and item.get("labels") != source["seen_labels"]:
+        out.append("labels")
     return out
+
+
+def item_warnings(publication):
+    return [_problem(f"item_{field}", WARN, ITEM_FIELDS[field]) for field in item_changes(publication)]
 
 
 def mapping_of(project_id):
@@ -294,8 +304,13 @@ def sheet_of(issue, mapping=None, fresh=False, arriving=()):
     before = {name: getattr(publication, name) for name in FOLLOWED}
     _follow(publication, issue, fresh, arriving)
     if any(getattr(publication, name) != value for name, value in before.items()):
-        # only these: someone may be saving another field right now
-        publication.save(update_fields=[*FOLLOWED, "updated_at"])
+        with transaction.atomic():
+            now = ZilPublication.objects.select_for_update().get(pk=publication.pk)
+            if now.updated_at == publication.updated_at:
+                publication.save(update_fields=[*FOLLOWED, "updated_at"])
+                return publication
+        # someone saved the ficha while the item was being read: theirs stays
+        return sheet_of(issue, mapping, fresh, arriving)
     return publication
 
 
@@ -339,6 +354,13 @@ def sync_labels(issue, networks, kind, user=None):
                 workspace_id=issue.workspace_id,
                 created_by=user,
             )
+    publication = ZilPublication.objects.filter(issue_id=issue.id).first()
+    if publication is not None:
+        # from here on, labels that say something else were changed by someone in the item
+        networks, kind = _item_labels(issue)
+        source = {**publication.source, "seen_labels": [*networks, kind]}
+        source["item"] = {**(source.get("item") or {}), "labels": source["seen_labels"]}
+        ZilPublication.objects.filter(pk=publication.pk).update(source=source)
 
 
 # ---------------------------------------------------------------------------
@@ -643,7 +665,7 @@ def problems(publication, sheet, context, issue, now, approval=None):
         out.append(_problem("approval_unknown", WARN, "approval"))
     if publication.source.get("sure") is False and "text" not in (publication.source.get("own") or []):
         out.append(_problem("text_unsure", BLOCK, "text"))
-    out += [_problem(f"item_{field}", WARN, field) for field in item_changes(publication)]
+    out += item_warnings(publication)
     if moment is not None and context.account is not None and not sheet["by_hand"]:
         out += _around(publication, sheet, context.account, moment, full_print(sheet))
     order = {BLOCK: 0, WARN: 1, NOTE: 2}

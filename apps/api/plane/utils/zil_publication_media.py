@@ -223,21 +223,32 @@ def item_files(issue, fresh=False):
     written = [i for i in zil_drive.drive_ids_in(issue.description_html) if i not in {row[0] for row in sources}]
     sources += [(source_id, "Drive", readers(issue)) for source_id in written]
     for source_id, title, emails in sources:
-        file = _drive_file(source_id, emails, fresh)
-        if file is None:
-            found.append({"key": f"drive:{source_id}", "name": title, "type": "", "broken": True})
-        elif file["type"] == zil_drive.FOLDER_TYPE:
-            inside = zil_drive.folder_items(source_id, file["by"])
-            rows = [_drive_file(row["id"], [file["by"]], fresh) for row in inside]
-            found += [row for row in rows if row]
-            if not inside:
-                found.append({"key": f"drive:{source_id}", "name": file["name"], "type": "", "broken": True})
-        elif file["type"].startswith(MEDIA_TYPES):
-            found.append(file)
+        found += _of_drive(source_id, title, emails, fresh)
     unique = {}
     for file in found:
         unique.setdefault(file["key"], file)
     return list(unique.values())
+
+
+def _of_drive(source_id, title, emails, fresh=False):
+    """The files behind a Drive link: itself, or the ones of the folder."""
+    file = _drive_file(source_id, emails, fresh)
+    if file is None:
+        return [{"key": f"drive:{source_id}", "name": title, "type": "", "broken": True}]
+    if file["type"] == zil_drive.FOLDER_TYPE:
+        inside = zil_drive.folder_items(source_id, file["by"])
+        if not inside:
+            return [{"key": f"drive:{source_id}", "name": file["name"], "type": "", "broken": True}]
+        return [row for row in (_drive_file(row["id"], [file["by"]], fresh) for row in inside) if row]
+    return [file] if file["type"].startswith(MEDIA_TYPES) else []
+
+
+def link_keys(link):
+    """The keys of the files a link of an item brings."""
+    source_id = zil_drive.drive_id(link.url)
+    if not source_id:
+        return set()
+    return {file["key"] for file in _of_drive(source_id, link.title or "Drive", readers(link.issue, link))}
 
 
 def look_again(issue, file, fresh=False):

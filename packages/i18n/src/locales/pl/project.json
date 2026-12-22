@@ -770,6 +770,7 @@
       "problem_text_unsure": "Tekst wyjęto z dłuższego opisu. Należy sprawdzić, czy zostało tylko to, co ma się ukazać.",
       "problem_item_text": "Tekst elementu pracy od tego czasu się zmienił.",
       "problem_item_files": "Pliki elementu pracy od tego czasu się zmieniły.",
+      "problem_item_labels": "Etykiety elementu pracy od tego czasu się zmieniły.",
       "problem_repeated": "Taka sama jak „{title}” w {network}, {at}.",
       "problem_near": "Inny post ukazuje się w {network} prawie o tej samej porze: {at}.",
       "problem_no_date": "Brak daty.",

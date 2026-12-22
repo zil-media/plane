@@ -770,6 +770,7 @@
       "problem_text_unsure": "テキストは長い説明文から抜き出されています。公開する部分だけが残っているか確認してください。",
       "problem_item_text": "作業項目のテキストがその後変更されています。",
       "problem_item_files": "作業項目のファイルがその後変更されています。",
+      "problem_item_labels": "作業項目のラベルがその後変更されています。",
       "problem_repeated": "{network} の「{title}」（{at}）と同じ内容です。",
       "problem_near": "{network} でほぼ同じ時刻に別の投稿が公開されます：{at}。",
       "problem_no_date": "日付が設定されていません。",

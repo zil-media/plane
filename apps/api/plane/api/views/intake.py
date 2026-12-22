@@ -31,6 +31,7 @@ from plane.db.models import Intake, IntakeIssue, Issue, Project, ProjectMember, 
 from plane.utils.host import base_host
 from plane.utils.serializers import writable_data
 from plane.utils.content_validator import validate_html_content
+from plane.utils.zil_publication_guard import DELETE, family, refusal
 from .base import BaseAPIView
 from .issue import is_restricted_guest
 from plane.db.models.intake import SourceType
@@ -541,6 +542,9 @@ class IntakeIssueDetailAPIEndpoint(BaseAPIView):
         # Check the issue status
         if intake_issue.status in [-2, -1, 0, 2]:
             # Delete the issue also
+            held = refusal(family(issue.id), DELETE)
+            if held:
+                return Response(held, status=status.HTTP_409_CONFLICT)
             issue.delete()
 
         intake_issue.delete()

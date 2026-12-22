@@ -13,7 +13,8 @@ import { setToast } from "@plane/blocks/toast";
 import type { TIssue } from "@plane/types";
 // ui
 import { ConfirmDialog } from "@plane/blocks/dialog";
-// constants
+// helpers
+import { ZilStillScheduled } from "@/helpers/zil-scheduled-change";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
 
@@ -54,6 +55,7 @@ export const DeleteInboxIssueModal = observer(function DeleteInboxIssueModal({
         });
       })
       .catch((errors) => {
+        if (errors instanceof ZilStillScheduled) return;
         const isPermissionError = errors?.error === "Only admin or creator can delete the work item";
         const currentError = isPermissionError
           ? PROJECT_ERROR_MESSAGES.permissionError

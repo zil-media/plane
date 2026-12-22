@@ -18,11 +18,14 @@ import copy
 import logging
 import mimetypes
 import tempfile
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
+from time import monotonic, sleep
+from uuid import uuid4
 
 # Django imports
 from django.core.cache import cache
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -53,6 +56,8 @@ QUEUED = timedelta(hours=1)
 BETWEEN_LOOKS = timedelta(minutes=4)
 LOOKS = 2
 LOCK_SECONDS = 15 * 60
+# how long a change waits for the one before it on the same post: Metricool takes a few seconds
+ITS_TURN = 10
 # what a post is looked for around: someone may have moved it meanwhile
 AROUND = timedelta(days=2)
 FAR = timedelta(days=400)
@@ -156,59 +161,88 @@ def _mismatch(expected, found):
 
 
 # ---------------------------------------------------------------------------
+# One at a time
+# ---------------------------------------------------------------------------
+
+
+@contextmanager
+def alone(publication_id, wait=ITS_TURN):
+    """Change a publication with nobody else changing it: two people saving, or one cancelling what the
+    other is correcting, go one after the other. What the second one saw is checked once inside."""
+    key, mine, until = f"zil-publication:{publication_id}", uuid4().hex, monotonic() + wait
+    while not cache.add(key, mine, timeout=LOCK_SECONDS):
+        if monotonic() >= until:
+            raise SendError("being_edited")
+        sleep(0.1)
+    try:
+        if ZilPublication.objects.filter(pk=publication_id, pending_at__isnull=False).exists():
+            # the worker is taking a change to Metricool
+            raise SendError("being_edited")
+        yield
+    finally:
+        if cache.get(key) == mine:
+            cache.delete(key)
+
+
+# ---------------------------------------------------------------------------
 # Scheduling
 # ---------------------------------------------------------------------------
 
 
 def schedule(issues, mapping, user, now=None):
-    """Send what was reviewed. Each item is checked again here: only one whose "Está bien" is for
-    exactly what it is now goes. Returns {issue id: {"error": code, "problems": […]} | {"networks": […]}}."""
-    from plane.bgtasks.zil_publication_task import send_publication
-
+    """Send what was reviewed. Returns {issue id: {"error": code, "problems": […]} | {"networks": […]}}."""
     now = now or timezone.now()
     context, out = sheets.Context(mapping), {}
     for issue in issues:
         publication = sheets.sheet_of(issue, mapping, fresh=True)
-        sheet = sheets.as_sheet(publication, issue)
-        if not sheet["by_hand"] and not zil_metricool.sending_enabled():
-            out[issue.id] = {"error": "off"}
-            continue
-        if publication.reviewed_print != sheets.full_print(sheet):
-            out[issue.id] = {"error": "not_reviewed"}
-            continue
-        stops = sheets.blocked(sheets.problems(publication, sheet, context, issue, now))
-        if stops:
-            out[issue.id] = {"error": "blocked", "problems": stops}
-            continue
-        moment = sheets.publish_at(sheet)
         try:
-            # a failed one is tried again as a new send, once what it left in Metricool is gone
-            for failed in publication.targets.filter(state=Target.FAILED, network__in=sheet["networks"]):
-                cancel(failed, user, settle=False)
-        except (SendError, MetricoolError) as exc:
-            out[issue.id] = {"error": exc.code if isinstance(exc, SendError) else f"metricool_{exc.code}"}
-            continue
-        with transaction.atomic():
-            locked = ZilPublication.objects.select_for_update().get(pk=publication.pk)
-            taken = set(locked.targets.exclude(state=Target.CANCELLED).values_list("network", flat=True))
-            fresh = [network for network in sheet["networks"] if network not in taken]
-            for network in fresh:
-                target = Target.objects.create(
-                    publication=locked,
-                    account=context.account,
-                    network=network,
-                    handle=context.account.handles.get(network) or "",
-                    state=Target.BY_HAND if sheet["by_hand"] else Target.SENDING,
-                    publish_at=moment,
-                    touched_at=now,
-                    scheduled_by=user,
-                )
-                note(locked, "by_hand" if sheet["by_hand"] else "sent", user, network, at=moment.isoformat())
-                if not sheet["by_hand"]:
-                    _enqueue(send_publication, str(target.pk))
-        out[issue.id] = {"networks": fresh}
-        settle_item(publication)
+            with alone(publication.pk):
+                out[issue.id] = schedule_one(issue, publication, context, user, now)
+        except SendError as exc:
+            out[issue.id] = {"error": exc.code}
+        except MetricoolError as exc:
+            out[issue.id] = {"error": f"metricool_{exc.code}"}
     return out
+
+
+def schedule_one(issue, publication, context, user, now):
+    """Each item is checked again here: only one whose "Está bien" is for exactly what it is now goes."""
+    from plane.bgtasks.zil_publication_task import send_publication
+
+    publication.refresh_from_db()
+    issue.refresh_from_db()
+    sheet = sheets.as_sheet(publication, issue)
+    if not sheet["by_hand"] and not zil_metricool.sending_enabled():
+        return {"error": "off"}
+    if publication.reviewed_print != sheets.full_print(sheet):
+        return {"error": "not_reviewed"}
+    stops = sheets.blocked(sheets.problems(publication, sheet, context, issue, now))
+    if stops:
+        return {"error": "blocked", "problems": stops}
+    moment = sheets.publish_at(sheet)
+    # a failed one is tried again as a new send, once what it left in Metricool is gone
+    for failed in publication.targets.filter(state=Target.FAILED, network__in=sheet["networks"]):
+        cancel(failed, user, settle=False)
+    with transaction.atomic():
+        locked = ZilPublication.objects.select_for_update().get(pk=publication.pk)
+        taken = set(locked.targets.exclude(state=Target.CANCELLED).values_list("network", flat=True))
+        fresh = [network for network in sheet["networks"] if network not in taken]
+        for network in fresh:
+            target = Target.objects.create(
+                publication=locked,
+                account=context.account,
+                network=network,
+                handle=context.account.handles.get(network) or "",
+                state=Target.BY_HAND if sheet["by_hand"] else Target.SENDING,
+                publish_at=moment,
+                touched_at=now,
+                scheduled_by=user,
+            )
+            note(locked, "by_hand" if sheet["by_hand"] else "sent", user, network, at=moment.isoformat())
+            if not sheet["by_hand"]:
+                _enqueue(send_publication, str(target.pk))
+    settle_item(publication)
+    return {"networks": fresh}
 
 
 def _alive(target):
@@ -217,10 +251,15 @@ def _alive(target):
 
 def _fail(target, code, detail=""):
     """The send stopped before anything could exist in Metricool, or what exists was stopped."""
-    Target.objects.filter(pk=target.pk).update(
-        state=Target.FAILED, cause=code, detail=str(detail)[:1000], updated_at=timezone.now()
+    failed = (
+        Target.objects.filter(pk=target.pk)
+        .exclude(state=Target.CANCELLED)
+        .update(state=Target.FAILED, cause=code, detail=str(detail)[:1000], updated_at=timezone.now())
     )
     target.refresh_from_db()
+    if not failed:
+        # someone cancelled it meanwhile, and cancelled it stays
+        return target
     note(target.publication, "failed", network=target.network, cause=code, detail=str(detail)[:300])
     return target
 
@@ -331,6 +370,7 @@ def _settle_created(target, raw, expected):
     target.refresh_from_db()
     note(target.publication, "scheduled", network=target.network, at=target.publish_at.isoformat())
     settle_item(target.publication)
+    _stop_with_brand([target])
     return target
 
 
@@ -366,12 +406,32 @@ def send(target_id):
         cache.delete(lock)
 
 
+def _stop_with_brand(targets):
+    """The brand was paused while these were on their way in: they stop too."""
+    for target in targets:
+        target.refresh_from_db()
+        target.account.refresh_from_db()
+        if target.state != Target.SCHEDULED or target.account.paused_at is None:
+            continue
+        try:
+            pause(target, target.account.paused_by)
+        except (SendError, MetricoolError) as exc:
+            # the open alert of a stopped brand counts what still goes out
+            logger.warning("post not paused", extra={"post": target.post_uuid, "code": exc.code})
+
+
 def _send(target):
     account, publication = target.account, target.publication
     try:
         issue = Issue.all_objects.filter(pk=publication.issue_id).first()
-        if account is None or issue is None:
+        if account is None:
             raise SendError("no_account")
+        if issue is None or issue.deleted_at is not None:
+            raise SendError("not_sent")
+        sheet = sheets.as_sheet(publication, issue)
+        if publication.reviewed_print != sheets.full_print(sheet) or sheets.publish_at(sheet) != target.publish_at:
+            # it changed between "Programar" and here: only what someone reviewed goes in
+            raise SendError("changed_meanwhile")
         account.refresh_from_db()
         stops = sheets.blocked(
             sheets.account_problems(
@@ -380,7 +440,6 @@ def _send(target):
         )
         if stops:
             raise SendError(stops[0]["code"], data=stops[0]["data"])
-        sheet = sheets.as_sheet(publication, issue)
         addresses, cover = _upload(target, sheet, account)
         if target.publish_at <= timezone.now():
             raise SendError("past")
@@ -521,6 +580,11 @@ def _find_uuid(target):
     return next((raw for raw in rows if str(raw["uuid"]) == target.post_uuid), None)
 
 
+def is_there(target):
+    """Whether Metricool still has the post of a network."""
+    return _find_uuid(target) is not None
+
+
 def _status(raw, network):
     return next((str(row.get("status")) for row in raw["providers"] if row["network"] == network), "")
 
@@ -639,8 +703,10 @@ def edit(publication, sheet, user, over=False, later=False):
     if states & {Target.SENDING, Target.UNCONFIRMED}:
         raise SendError("sending")
     now = timezone.now()
+    # only what this change adds goes in as new: a network that isn't in any more was cancelled
+    added = [network for network in sheet["networks"] if network not in publication.networks]
     taken = ZilPublication.objects.filter(pk=publication.pk, pending_at__isnull=True).update(
-        pending=_pack(sheet), pending_at=now, pending_by=user
+        pending={**_pack(sheet), "added": added}, pending_at=now, pending_by=user
     )
     if not taken:
         raise SendError("being_edited")
@@ -657,6 +723,7 @@ def apply_edit(publication_id, over=False):
     if not publication.pending:
         return {}
     sheet, user = _unpack(publication.pending), publication.pending_by
+    added = sheet.pop("added")
     moment, results = sheets.publish_at(sheet), {}
     try:
         for target in publication.targets.filter(state__in=(Target.SCHEDULED, Target.PAUSED)).select_related(
@@ -685,7 +752,8 @@ def apply_edit(publication_id, over=False):
         else:
             note(publication, "edit_failed", user, network, cause=result["error"], detail=result["detail"])
     if done:
-        _send_added(publication, sheet, moment, user)
+        _send_added(publication, added, moment, user)
+    _stop_with_brand(publication.targets.filter(state=Target.SCHEDULED).select_related("account", "publication"))
     return results
 
 
@@ -715,13 +783,13 @@ def _save_edit(publication, sheet, user):
         sheets.sync_labels(issue, sheet["networks"], sheet["kind"], user)
 
 
-def _send_added(publication, sheet, moment, user):
+def _send_added(publication, added, moment, user):
     """The networks added to something scheduled go in as a send of their own."""
     from plane.bgtasks.zil_publication_task import send_publication
 
     have = set(publication.targets.exclude(state=Target.CANCELLED).values_list("network", flat=True))
     account = ZilMetricoolAccount.objects.filter(zil_brand_id=publication.zil_brand_id).first()
-    for network in sheet["networks"]:
+    for network in added:
         if network in have or account is None:
             continue
         target = Target.objects.create(
@@ -756,6 +824,14 @@ def out_of_step(target, sheet):
 # ---------------------------------------------------------------------------
 
 
+def _as_left(target, before, after):
+    """What is kept as sent once Ops stops a post or lets it go: how Metricool has it now, but what
+    someone had changed there is still told as a change."""
+    before, after = shape(before), shape(after)
+    theirs = [name for name in differences(as_read(target.sent), before) if name != "draft"]
+    return {**target.sent, **after, **{name: target.sent.get(name) for name in theirs}}
+
+
 def pause(target, user=None):
     """Stop it from going out, keeping it there. Asked until its hour: it may go out all the same."""
     raw = _find_uuid(target)
@@ -765,7 +841,7 @@ def pause(target, user=None):
     found = raw if raw.get("draft") else _stop_there(target.account, raw)
     _keep_copy(target.account, found)
     ZilMetricoolPost.objects.filter(account=target.account, post_uuid=target.post_uuid).update(paused=True)
-    sent = {**target.sent, **shape(found)}
+    sent = _as_left(target, raw, found)
     Target.objects.filter(pk=target.pk).update(
         state=Target.PAUSED, post_id=str(found["id"]), sent=sent, updated_at=timezone.now()
     )
@@ -795,7 +871,7 @@ def resume(target, user=None):
     Target.objects.filter(pk=target.pk).update(
         state=Target.SCHEDULED,
         post_id=str(found["id"]),
-        sent={**target.sent, **shape(found)},
+        sent=_as_left(target, raw, found),
         updated_at=timezone.now(),
     )
     target.refresh_from_db()
@@ -838,7 +914,11 @@ def cancel(target, user=None, settle=True):
                 raise
         if _find_uuid(target) is not None:
             raise SendError("not_cancelled")
-    if target.post_uuid not in zil_metricool.deleted_uuids(target.account.blog_id):
+    known = ZilMetricoolPost.objects.filter(
+        account=target.account, post_uuid=target.post_uuid, removed_at__isnull=False
+    ).exists()
+    # Metricool lists only the last ones deleted; the watch may have seen an older one there
+    if not known and target.post_uuid not in zil_metricool.deleted_uuids(target.account.blog_id):
         raise SendError("not_cancelled")
     ZilMetricoolPost.objects.filter(account=target.account, post_uuid=target.post_uuid).update(
         removed_at=timezone.now(), missing_since=None
@@ -873,7 +953,8 @@ def pause_brand(account, user):
         target = ours.get(post.post_uuid)
         try:
             if target is not None and target.state == Target.SCHEDULED:
-                pause(target, user)
+                with alone(target.publication_id):
+                    pause(target, user)
             else:
                 _pause_theirs(account, post)
             stopped += 1
@@ -921,7 +1002,8 @@ def resume_brand(account, user):
             continue
         try:
             if post.post_uuid in ours:
-                resume(ours[post.post_uuid], user)
+                with alone(ours[post.post_uuid].publication_id):
+                    resume(ours[post.post_uuid], user)
             else:
                 raw = _find_post(account, post)
                 if raw is None:
@@ -1029,8 +1111,20 @@ def adopt(post, issue, mapping, user):
     if len(found["networks"]) != 1:
         # one post for several networks can't be corrected one by one
         raise SendError("several_networks")
-    network = found["networks"][0]
     publication = sheets.sheet_of(issue, mapping)
+    with alone(publication.pk):
+        publication.refresh_from_db()
+        try:
+            return _adopt(post, issue, publication, raw, user)
+        except IntegrityError:
+            # someone tied it to another item at the same time
+            raise SendError("taken") from None
+
+
+@transaction.atomic
+def _adopt(post, issue, publication, raw, user):
+    account, found = post.account, shape(raw)
+    network = found["networks"][0]
     if publication.targets.exclude(state=Target.CANCELLED).filter(network=network).exists():
         raise SendError("has_network")
     kinds = {"REEL": "REEL", "STORY": "STORY", "POST": "CAROUSEL" if len(found["media"]) > 1 else "POST"}

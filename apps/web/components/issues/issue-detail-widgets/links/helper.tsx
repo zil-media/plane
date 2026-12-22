@@ -9,6 +9,8 @@ import { useMemo } from "react";
 import { useTranslation } from "@plane/i18n";
 import { setToast } from "@plane/blocks/toast";
 import type { TIssueLink, TIssueServiceType } from "@plane/types";
+// helpers
+import { scheduledIssues } from "@/helpers/zil-scheduled-change";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 // local imports
@@ -55,7 +57,9 @@ export const useLinkOperations = (
           });
         } catch (error: any) {
           setToast({
-            message: error?.data?.error ?? t("links.toasts.not_updated.message"),
+            message: scheduledIssues(error, [issueId])
+              ? t("zil_brand.publish.why_cancel_first")
+              : (error?.data?.error ?? t("links.toasts.not_updated.message")),
             type: "error",
             title: t("links.toasts.not_updated.title"),
           });
@@ -71,9 +75,11 @@ export const useLinkOperations = (
             type: "success",
             title: t("links.toasts.removed.title"),
           });
-        } catch {
+        } catch (error) {
           setToast({
-            message: t("links.toasts.not_removed.message"),
+            message: scheduledIssues(error, [issueId])
+              ? t("zil_brand.publish.why_cancel_first")
+              : t("links.toasts.not_removed.message"),
             type: "error",
             title: t("links.toasts.not_removed.title"),
           });

@@ -25,6 +25,12 @@ import { Problems } from "./sheet-parts";
 
 const KINDS: TZilSheetKind[] = ["REEL", "POST", "CAROUSEL", "STORY"];
 const KNOWN_FIELDS = ["date", "time", "networks", "kind", "text", "files", "cover", "approval"];
+/** What the item says now, taken again instead of what was written here. */
+const FOLLOW: Record<string, ("text" | "files" | "networks" | "kind")[]> = {
+  item_text: ["text"],
+  item_files: ["files"],
+  item_labels: ["networks", "kind"],
+};
 const MORE_FIELDS = ["first_comment", "collaborators"];
 
 function Label({ children }: { children: React.ReactNode }) {
@@ -264,11 +270,9 @@ export function SheetEditor({ draft, view }: Props) {
       return quick(t("zil_brand.publish.repeat_ok"), () => void draft.save({ repeat: true }).catch(() => undefined));
     if (problem.code === "text_unsure")
       return quick(t("zil_brand.publish.text_ok"), () => draft.change({ text: view.text }));
-    if ((problem.code === "item_text" || problem.code === "item_files") && !draft.live)
-      return quick(
-        t("zil_brand.publish.follow"),
-        () => void draft.save({ follow: [problem.code === "item_text" ? "text" : "files"] }).catch(() => undefined)
-      );
+    const follow = FOLLOW[problem.code];
+    if (follow && !draft.live)
+      return quick(t("zil_brand.publish.follow"), () => void draft.save({ follow }).catch(() => undefined));
     return null;
   };
   const writeText = (text: string) =>

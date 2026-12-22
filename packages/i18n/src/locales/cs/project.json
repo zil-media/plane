@@ -770,6 +770,7 @@
       "problem_text_unsure": "Text byl vyňat z delšího popisu. Ověřte, že zůstalo jen to, co má vyjít.",
       "problem_item_text": "Text pracovní položky se mezitím změnil.",
       "problem_item_files": "Soubory pracovní položky se mezitím změnily.",
+      "problem_item_labels": "Štítky pracovní položky se mezitím změnily.",
       "problem_repeated": "Je to stejné jako „{title}“ na {network}, {at}.",
       "problem_near": "Jiný příspěvek vychází na {network} téměř ve stejnou dobu: {at}.",
       "problem_no_date": "Chybí datum.",

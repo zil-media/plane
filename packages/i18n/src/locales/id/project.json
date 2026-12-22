@@ -770,6 +770,7 @@
       "problem_text_unsure": "Teks diambil dari deskripsi yang lebih panjang. Pastikan hanya tersisa yang akan terbit.",
       "problem_item_text": "Teks item kerja sudah berubah sejak itu.",
       "problem_item_files": "Berkas item kerja sudah berubah sejak itu.",
+      "problem_item_labels": "Label item kerja sudah berubah sejak itu.",
       "problem_repeated": "Sama dengan \"{title}\" di {network}, {at}.",
       "problem_near": "Ada publikasi lain di {network} pada waktu hampir bersamaan: {at}.",
       "problem_no_date": "Belum ada tanggal.",

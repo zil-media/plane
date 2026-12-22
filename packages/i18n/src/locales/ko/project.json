@@ -770,6 +770,7 @@
       "problem_text_unsure": "텍스트는 더 긴 설명에서 추출했습니다. 게시할 내용만 남아 있는지 확인해 주세요.",
       "problem_item_text": "이후 작업 항목의 텍스트가 변경되었습니다.",
       "problem_item_files": "이후 작업 항목의 파일이 변경되었습니다.",
+      "problem_item_labels": "이후 작업 항목의 라벨이 변경되었습니다.",
       "problem_repeated": "{network}의 \"{title}\" 게시물({at})과 동일합니다.",
       "problem_near": "{network}에 거의 같은 시간에 다른 게시물이 게시됩니다: {at}.",
       "problem_no_date": "날짜가 없습니다.",

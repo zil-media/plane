@@ -20,6 +20,7 @@ import type {
 import { EInboxIssueCurrentTab, EInboxIssueStatus } from "@plane/types";
 import { getCustomDates } from "@plane/utils";
 // helpers
+import { changeScheduled, ZilStillScheduled } from "@/helpers/zil-scheduled-change";
 // services
 import { InboxIssueService } from "@/services/inbox";
 // root store
@@ -497,7 +498,8 @@ export class ProjectInboxStore implements IProjectInboxStore {
     const wasPending = currentIssue?.status === EInboxIssueStatus.PENDING;
     try {
       if (!currentIssue) return;
-      await this.inboxIssueService.destroy(workspaceSlug, projectId, inboxIssueId).then(() => {
+      const deleted = await changeScheduled(workspaceSlug, projectId, [inboxIssueId], { kind: "delete" }, async () => {
+        await this.inboxIssueService.destroy(workspaceSlug, projectId, inboxIssueId);
         runInAction(() => {
           set(
             this,
@@ -517,6 +519,7 @@ export class ProjectInboxStore implements IProjectInboxStore {
           }
         });
       });
+      if (!deleted) throw new ZilStillScheduled();
     } catch (error) {
       console.error("Error removing the intake issue");
       throw error;

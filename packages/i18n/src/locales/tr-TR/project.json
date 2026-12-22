@@ -770,6 +770,7 @@
       "problem_text_unsure": "Metin daha uzun bir açıklamadan alındı. Yalnızca yayınlanacak kısmın kaldığını kontrol edin.",
       "problem_item_text": "İş öğesinin metni o zamandan beri değişti.",
       "problem_item_files": "İş öğesinin dosyaları o zamandan beri değişti.",
+      "problem_item_labels": "İş öğesinin etiketleri o zamandan beri değişti.",
       "problem_repeated": "{network} üzerindeki \"{title}\" ile aynı, {at}.",
       "problem_near": "{network} üzerinde neredeyse aynı saatte başka bir gönderi yayınlanıyor: {at}.",
       "problem_no_date": "Tarihi yok.",

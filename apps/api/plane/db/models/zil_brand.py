@@ -997,7 +997,13 @@ class ZilPublicationTarget(BaseModel):
                 fields=["publication", "network"],
                 condition=models.Q(deleted_at__isnull=True) & ~models.Q(state="cancelled"),
                 name="zil_publication_target_unique",
-            )
+            ),
+            # and a post of Metricool is of one item only
+            models.UniqueConstraint(
+                fields=["post_uuid"],
+                condition=models.Q(deleted_at__isnull=True) & ~models.Q(state="cancelled") & ~models.Q(post_uuid=""),
+                name="zil_publication_target_unique_post",
+            ),
         ]
         indexes = [models.Index(fields=["network", "handle", "publish_at"], name="zil_target_handle_idx")]
 

@@ -693,6 +693,7 @@
       "problem_text_unsure": "De tekst is uit een langere beschrijving gehaald. Controleer of alleen overblijft wat verschijnt.",
       "problem_item_text": "De tekst van het werkitem is sindsdien gewijzigd.",
       "problem_item_files": "De bestanden van het werkitem zijn sindsdien gewijzigd.",
+      "problem_item_labels": "De labels van het werkitem zijn sindsdien gewijzigd.",
       "problem_repeated": "Het is hetzelfde als ‘{title}’ op {network}, {at}.",
       "problem_near": "Op {network} verschijnt bijna tegelijk een ander bericht: {at}.",
       "problem_no_date": "Het heeft geen datum.",

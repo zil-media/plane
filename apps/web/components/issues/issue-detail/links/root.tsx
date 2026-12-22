@@ -8,9 +8,12 @@ import { useCallback, useMemo, useState } from "react";
 
 import { AddOutline } from "@makeplane/propel/icons";
 // plane imports
+import { useTranslation } from "@plane/i18n";
 import { setToast } from "@plane/blocks/toast";
 import type { TIssueLink } from "@plane/types";
 import { EIssueServiceType } from "@plane/types";
+// helpers
+import { scheduledIssues } from "@/helpers/zil-scheduled-change";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 // local imports
@@ -34,6 +37,7 @@ export function IssueLinkRoot(props: TIssueLinkRoot) {
   // props
   const { workspaceSlug, projectId, issueId, disabled = false } = props;
   // hooks
+  const { t } = useTranslation();
   const { toggleIssueLinkModal: toggleIssueLinkModalStore, createLink, updateLink, removeLink } = useIssueDetail();
   // state
   const [isIssueLinkModal, setIsIssueLinkModal] = useState(false);
@@ -78,7 +82,9 @@ export function IssueLinkRoot(props: TIssueLinkRoot) {
           toggleIssueLinkModal(false);
         } catch (error) {
           setToast({
-            message: "The link could not be updated",
+            message: scheduledIssues(error, [issueId])
+              ? t("zil_brand.publish.why_cancel_first")
+              : "The link could not be updated",
             type: "error",
             title: "Link not updated",
           });
@@ -95,16 +101,18 @@ export function IssueLinkRoot(props: TIssueLinkRoot) {
             title: "Link removed",
           });
           toggleIssueLinkModal(false);
-        } catch {
+        } catch (error) {
           setToast({
-            message: "The link could not be removed",
+            message: scheduledIssues(error, [issueId])
+              ? t("zil_brand.publish.why_cancel_first")
+              : "The link could not be removed",
             type: "error",
             title: "Link not removed",
           });
         }
       },
     }),
-    [workspaceSlug, projectId, issueId, createLink, updateLink, removeLink, toggleIssueLinkModal]
+    [workspaceSlug, projectId, issueId, createLink, updateLink, removeLink, toggleIssueLinkModal, t]
   );
 
   const handleOnClose = () => {

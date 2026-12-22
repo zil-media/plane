@@ -912,6 +912,7 @@
       "problem_text_unsure": "El texto se sacó de una descripción más larga. Fijate que quede solo lo que sale.",
       "problem_item_text": "El texto del elemento cambió después.",
       "problem_item_files": "Los archivos del elemento cambiaron después.",
+      "problem_item_labels": "Las etiquetas del elemento cambiaron después.",
       "problem_repeated": "Es igual a «{title}» en {network}, {at}.",
       "problem_near": "Sale otra en {network} casi a la misma hora: {at}.",
       "problem_no_date": "No tiene fecha.",

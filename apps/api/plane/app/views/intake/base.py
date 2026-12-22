@@ -52,6 +52,7 @@ from plane.utils.timezone_converter import user_timezone_converter
 from plane.utils.global_paginator import paginate
 from plane.utils.host import base_host
 from plane.utils.serializers import writable_data
+from plane.utils.zil_publication_guard import DELETE, family, refusal
 from plane.db.models.intake import SourceType
 
 
@@ -565,6 +566,9 @@ class IntakeIssueViewSet(BaseViewSet):
         if intake_issue.status in [-2, -1, 0, 2]:
             # Delete the issue also
             issue = Issue.objects.filter(workspace__slug=slug, project_id=project_id, pk=pk).first()
+            held = refusal(family(issue.id), DELETE)
+            if held:
+                return Response(held, status=status.HTTP_409_CONFLICT)
             issue.delete()
 
         intake_issue.delete()

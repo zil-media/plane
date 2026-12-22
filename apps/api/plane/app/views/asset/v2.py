@@ -36,6 +36,7 @@ from plane.settings.storage import S3Storage
 from plane.app.permissions import allow_permission, ROLE
 from plane.utils.cache import invalidate_cache_directly
 from plane.utils.path_validator import sanitize_filename
+from plane.utils.zil_publication_guard import file_refusal
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.throttles.asset import AssetRateThrottle
 
@@ -563,6 +564,9 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 {"error": "You don't have the required permissions."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        held = file_refusal(asset.issue_id, asset_id=asset.id)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         asset.is_deleted = True
         asset.deleted_at = timezone.now()
         # get the entity and save the asset id for the request field
@@ -809,6 +813,9 @@ class ProjectAssetEndpoint(BaseAPIView):
                 {"error": "You don't have the required permissions."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        held = file_refusal(asset.issue_id, asset_id=asset.id)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         # Check deleted assets
         asset.is_deleted = True
         asset.deleted_at = timezone.now()

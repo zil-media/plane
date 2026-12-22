@@ -770,6 +770,7 @@
       "problem_text_unsure": "Der Text stammt aus einer längeren Beschreibung. Prüfen Sie, ob nur noch das enthalten ist, was veröffentlicht wird.",
       "problem_item_text": "Der Text des Arbeitselements wurde seitdem geändert.",
       "problem_item_files": "Die Dateien des Arbeitselements wurden seitdem geändert.",
+      "problem_item_labels": "Die Labels des Arbeitselements wurden seitdem geändert.",
       "problem_repeated": "Entspricht „{title}“ auf {network}, {at}.",
       "problem_near": "Ein anderer Beitrag erscheint auf {network} fast zur selben Zeit: {at}.",
       "problem_no_date": "Kein Datum angegeben.",

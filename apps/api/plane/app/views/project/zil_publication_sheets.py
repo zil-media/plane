@@ -10,6 +10,7 @@ plane.utils.zil_publication_send; here they are only asked for and shown.
 
 # Python imports
 import re
+from collections.abc import Mapping
 from datetime import date, time, timedelta
 
 # Django imports
@@ -163,7 +164,10 @@ def serialize_sheet(publication, issue, context, now, full=True):
     live = [target for target in targets if target.state in (*Target.LIVE, Target.PUBLISHED)]
     # what is wrong with something already in is told by its alerts, not as a check to pass
     pending = set(sheet["networks"]) - {target.network for target in live}
-    found = sheets.problems(publication, sheet, context, issue, now, approval) if pending or not live else []
+    if pending or not live:
+        found = sheets.problems(publication, sheet, context, issue, now, approval)
+    else:
+        found = sheets.item_warnings(publication)
     changed = sheets.item_changes(publication)
     prints = sheets.full_print(sheet)
     reviewed = publication.reviewed_print == prints
@@ -276,9 +280,12 @@ def _clean_date(value):
     if value in (None, ""):
         return None
     try:
-        return date.fromisoformat(str(value))
+        day = date.fromisoformat(str(value))
     except ValueError:
         raise _bad("date") from None
+    if not 2000 <= day.year < 2100:
+        raise _bad("date")
+    return day
 
 
 def _clean_time(value):
@@ -292,13 +299,27 @@ def _clean_time(value):
 def _clean_text(value, field, limit=MAX_TEXT):
     if not isinstance(value, str) or len(value) > limit:
         raise _bad(field)
-    # the database doesn't take the null character, and nobody writes it on purpose
-    return value.replace("\r\n", "\n").replace("\x00", "")
+    return _plain(value.replace("\r\n", "\n"))
+
+
+def _plain(value):
+    """Without the null character nor half a character: the database takes neither, and nobody writes them
+    on purpose."""
+    return str(value).replace("\x00", "").encode("utf-8", "ignore").decode()
+
+
+def _names(value, known, field):
+    """A list of names out of the known ones."""
+    if not isinstance(value, list) or any(not isinstance(name, str) or name not in known for name in value):
+        raise _bad(field)
+    return value
 
 
 def _clean_files(value, publication, issue):
     """The files by key, in the order they go out: only the item's, or the ficha's own."""
-    if not isinstance(value, list) or len(value) > MAX_ITEMS or len(set(map(str, value))) != len(value):
+    if not isinstance(value, list) or len(value) > MAX_ITEMS or any(not isinstance(key, str) for key in value):
+        raise _bad("files")
+    if len(set(value)) != len(value):
         raise _bad("files")
     # the ficha's own first: one that is scheduled keeps the file that was reviewed
     known = {file["key"]: file for file in [*media.item_files(issue), *publication.files]}
@@ -315,6 +336,8 @@ def _clean_cover(value, publication, issue):
         if isinstance(ms, bool) or not isinstance(ms, (int, float)) or not 0 <= ms <= 24 * 3600 * 1000:
             raise _bad("cover")
         out["ms"] = int(ms)
+    if key and not isinstance(key, str):
+        raise _bad("cover")
     if key:
         have = publication.cover.get("file") or {}
         if have.get("key") == key:
@@ -361,9 +384,8 @@ def _clean(data, publication, issue):
             raise _bad("texts")
         out["texts"] = {name: _clean_text(text, "texts") for name, text in texts.items() if text is not None}
     if "networks" in data:
-        if not isinstance(data["networks"], list) or not set(data["networks"]) <= set(NETWORKS):
-            raise _bad("networks")
-        out["networks"] = [network for network in NETWORKS if network in data["networks"]]
+        chosen = _names(data["networks"], NETWORKS, "networks")
+        out["networks"] = [network for network in NETWORKS if network in chosen]
     if "kind" in data:
         if data["kind"] not in (*KINDS, ""):
             raise _bad("kind")
@@ -379,12 +401,14 @@ def _clean(data, publication, issue):
             out["files"] = [file for file in chosen if file["key"] != cover_file]
     if "cover_preview" in data:
         preview = data["cover_preview"] or ""
-        if preview and (len(preview) > MAX_PREVIEW or not PREVIEW.fullmatch(preview)):
+        if not isinstance(preview, str) or (preview and (len(preview) > MAX_PREVIEW or not PREVIEW.fullmatch(preview))):
             raise _bad("cover_preview")
         out["cover_preview"] = preview
     if "first_comment" in data:
         out["first_comment"] = _clean_text(data["first_comment"], "first_comment")
     if "collaborators" in data:
+        if not isinstance(data["collaborators"] or [], list):
+            raise _bad("collaborators")
         names = [str(name).strip().lstrip("@").lower() for name in data["collaborators"] or []]
         if any(not USERNAME.fullmatch(name) for name in names) or len(names) > 10:
             raise _bad("collaborators")
@@ -404,7 +428,7 @@ def _clean_outside(value, sheet, user, now):
     """Who said yes and how, for a post approved outside the portal or changed after it."""
     if not isinstance(value, dict):
         raise _bad("outside")
-    who, reason = (str(value.get(name) or "").strip()[:255] for name in ("who", "reason"))
+    who, reason = (_plain(value.get(name) or "").strip()[:255] for name in ("who", "reason"))
     if not who or not reason:
         raise _bad("outside")
     return {
@@ -495,6 +519,11 @@ def _save_live(publication, issue, context, sheet, fields, data, user, now):
 
 
 class PublicationBase(BaseAPIView):
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if not isinstance(request.data, Mapping):
+            raise _bad("body")
+
     def mapping(self, slug, project_id):
         mapping = brand_mapping(slug, project_id)
         if mapping is None or not metricool_enabled():
@@ -605,20 +634,21 @@ class ZilPublicationSheetEndpoint(PublicationBase):
     def put(self, request, slug, project_id, issue_id):
         mapping, issue = self.mapping(slug, project_id), self.issue(project_id, issue_id)
         publication = sheets.sheet_of(issue, mapping, arriving=_named_files(request.data))
-        context = sheets.Context(mapping)
-        follow = request.data.get("follow")
-        if follow is not None:
-            self._follow(publication, issue, follow)
-            result = None
-        else:
-            result = save_sheet(publication, issue, context, request.data, request.user, timezone.now())
+        context, result = sheets.Context(mapping), None
+        with send.alone(publication.pk):
+            # as whoever was before left it: what this person had in front is compared with that
+            publication.refresh_from_db()
+            issue.refresh_from_db()
+            if request.data.get("follow") is not None:
+                self._follow(publication, issue, request.data["follow"])
+            else:
+                result = save_sheet(publication, issue, context, request.data, request.user, timezone.now())
         return self._answer(publication, issue, context, result)
 
     @staticmethod
     def _follow(publication, issue, names):
         """Take the item's text or files again, dropping what was changed here."""
-        if not isinstance(names, list) or not set(names) <= {"text", "files", "networks", "kind"}:
-            raise _bad("follow")
+        _names(names, ("text", "files", "networks", "kind"), "follow")
         if publication.targets.filter(state__in=Target.LIVE).exists():
             raise Refused("cancel_first")
         own = [name for name in publication.source.get("own") or [] if name not in names]
@@ -667,7 +697,10 @@ class ZilPublicationSendEndpoint(PublicationBase):
     def post(self, request, slug, project_id):
         mapping = self.mapping(slug, project_id)
         issues = self.issues(project_id, request.data.get("issues"))
-        looked = {str(issue_id) for issue_id in request.data.get("looked") or []}
+        looked = request.data.get("looked") or []
+        if not isinstance(looked, list):
+            raise _bad("looked")
+        looked = {str(issue_id) for issue_id in looked}
         doubtful = set(
             Target.objects.filter(
                 publication__issue_id__in=[issue.id for issue in issues],
@@ -705,6 +738,10 @@ class ZilPublicationActionEndpoint(PublicationBase):
             return Response({"results": {}}, status=status.HTTP_200_OK)
         if action == "ask_client":
             return self._ask_client(publication, project_id, issue_id, request.user)
+        with send.alone(publication.pk):
+            return Response({"results": self._act(action, publication, mapping, request)}, status=status.HTTP_200_OK)
+
+    def _act(self, action, publication, mapping, request):
         targets = publication.targets.select_related("account", "publication").order_by("created_at")
         if request.data.get("target"):
             targets = targets.filter(pk=request.data["target"])
@@ -722,7 +759,7 @@ class ZilPublicationActionEndpoint(PublicationBase):
         if action == "cancel":
             self._stay_cancelled(publication, [name for name, result in results.items() if "ok" in result], request)
         self._refresh_alerts(publication)
-        return Response({"results": results}, status=status.HTTP_200_OK)
+        return results
 
     @staticmethod
     def _stay_cancelled(publication, cancelled, request):
@@ -732,6 +769,8 @@ class ZilPublicationActionEndpoint(PublicationBase):
             return
         publication.refresh_from_db()
         issue = Issue.objects.filter(pk=publication.issue_id).first()
+        # one put back meanwhile is still in, and stays in the post
+        cancelled = set(cancelled) - {target.network for target in _targets(publication)}
         left = [network for network in publication.networks if network not in cancelled]
         if not request.data.get("target") or not left or issue is None or not _targets(publication):
             publication.reviewed_print, publication.reviewed_at, publication.reviewed_by = "", None, None
@@ -782,6 +821,11 @@ class ZilPublicationActionEndpoint(PublicationBase):
 
     @staticmethod
     def _cancel(target, mapping, request):
+        if target.state == Target.CANCELLED:
+            again = target.publication.targets.filter(network=target.network, state__in=Target.LIVE).exists()
+            if again and not (target.post_uuid and send.is_there(target)):
+                # an old screen: this one was cancelled already, and the network was put back since
+                raise send.SendError("changed_meanwhile")
         send.cancel(target, request.user)
 
     @staticmethod
@@ -811,14 +855,15 @@ class ZilPublicationActionEndpoint(PublicationBase):
         if target.publication.targets.filter(network=target.network, state=Target.SCHEDULED).exists():
             return
         issue = self.issue(target.publication.project_id, target.publication.issue_id)
-        result = send.schedule([issue], mapping, request.user)[issue.id]
+        publication = sheets.sheet_of(issue, mapping, fresh=True)
+        result = send.schedule_one(issue, publication, sheets.Context(mapping), request.user, timezone.now())
         if "error" in result:
             raise send.SendError(result["error"], data={"problems": result.get("problems", [])})
 
     @staticmethod
     def _done(target, mapping, request):
         """Someone published it from their phone."""
-        url = str(request.data.get("url") or "").strip()
+        url = _plain(request.data.get("url") or "").strip()
         if url and not re.match(r"^https://[^\s]+$", url):
             raise _bad("url")
         if target.state != Target.BY_HAND:
@@ -933,14 +978,16 @@ class ZilPublicationStoriesEndpoint(PublicationBase):
         networks, stories = request.data.get("networks"), request.data.get("stories")
         if day is None:
             raise _bad("date")
-        if not isinstance(networks, list) or not networks or not set(networks) <= {"instagram", "facebook"}:
+        if not _names(networks, ("instagram", "facebook"), "networks"):
             raise _bad("networks")
         if not isinstance(stories, list) or not 0 < len(stories) <= STORY_SERIES * 2:
             raise _bad("stories")
         rows = []
         for story in stories:
-            hour = _clean_time((story or {}).get("time"))
-            name = str((story or {}).get("name") or "").strip()[:255]
+            if not isinstance(story, dict):
+                raise _bad("stories")
+            hour = _clean_time(story.get("time"))
+            name = _plain(story.get("name") or "").strip()[:255]
             if hour is None or not name:
                 raise _bad("stories")
             rows.append((name, hour))
@@ -1006,30 +1053,32 @@ class ZilPublicationMoveEndpoint(PublicationBase):
         context, now, results = sheets.Context(mapping), timezone.now(), {}
         for issue in issues:
             publication = sheets.sheet_of(issue, mapping)
-            sheet = sheets.as_sheet(publication, issue)
-            if sheet["date"] is None:
-                results[str(issue.id)] = {"error": "no_date"}
-                continue
-            sheet["date"] = sheet["date"] + timedelta(days=days)
-            live = publication.targets.filter(state__in=Target.LIVE)
-            if not live.exists():
-                if publication.targets.filter(state=Target.PUBLISHED).exists():
-                    results[str(issue.id)] = {"error": "already_out"}
-                    continue
-                send.move_item(issue, request.user, target_date=sheet["date"])
-                results[str(issue.id)] = {"ok": True}
-                continue
-            found = sheets.problems(publication, sheet, context, issue, now)
-            stops = [row for row in sheets.blocked(found) if row["field"] != "approval"]
-            if stops:
-                results[str(issue.id)] = {"error": "blocked", "problems": stops}
-                continue
             try:
-                send.edit(publication, sheet, request.user, later=True)
-                results[str(issue.id)] = {"pending": True}
+                with send.alone(publication.pk):
+                    publication.refresh_from_db()
+                    issue.refresh_from_db()
+                    results[str(issue.id)] = self._move(publication, issue, days, context, request.user, now)
             except send.SendError as exc:
                 results[str(issue.id)] = {"error": exc.code}
         return Response({"results": results}, status=status.HTTP_200_OK)
+
+    @staticmethod
+    def _move(publication, issue, days, context, user, now):
+        sheet = sheets.as_sheet(publication, issue)
+        if sheet["date"] is None:
+            return {"error": "no_date"}
+        sheet["date"] = sheet["date"] + timedelta(days=days)
+        if not publication.targets.filter(state__in=Target.LIVE).exists():
+            if publication.targets.filter(state=Target.PUBLISHED).exists():
+                return {"error": "already_out"}
+            send.move_item(issue, user, target_date=sheet["date"])
+            return {"ok": True}
+        found = sheets.problems(publication, sheet, context, issue, now)
+        stops = [row for row in sheets.blocked(found) if row["field"] != "approval"]
+        if stops:
+            return {"error": "blocked", "problems": stops}
+        send.edit(publication, sheet, user, later=True)
+        return {"pending": True}
 
 
 class ZilPublicationLinkEndpoint(PublicationBase):
