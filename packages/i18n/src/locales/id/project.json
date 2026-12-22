@@ -736,6 +736,7 @@
       "move": "Pindahkan tanggal",
       "move_days": "Hari (negatif untuk memajukan)",
       "move_count": "Pindahkan {count}",
+      "move_approved": "{count} sudah disetujui: dengan tanggal baru, minta persetujuan lagi.",
       "move_there": "{count, plural, other{# juga berubah di Metricool.}}",
       "moved": "Tanggal dipindahkan",
       "link": "Tautkan",

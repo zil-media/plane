@@ -736,6 +736,7 @@
       "move": "Tarihleri taşı",
       "move_days": "Gün (geriye almak için negatif)",
       "move_count": "{count} tanesini taşı",
+      "move_approved": "{count} tanesi zaten onaylı: yeni tarihle yeniden onay istemek gerekir.",
       "move_there": "{count, plural, one{# tanesi Metricool'da da değişir.} other{# tanesi Metricool'da da değişir.}}",
       "moved": "Tarihler taşındı",
       "link": "Bağla",

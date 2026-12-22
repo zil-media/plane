@@ -36,6 +36,10 @@ export function MoveModal({ workspaceSlug, projectId, posts, onClose }: Props) {
   const [stayed, setStayed] = useState<Record<string, TZilMoveResult>>({});
   const movable = posts.filter((post) => post.issue.date && post.state !== "published");
   const amount = Number(days);
+  // the client says yes to the day too
+  const approved = movable.filter(
+    (post) => chosen.includes(post.issue.id) && ["approved", "outside"].includes(post.approval.status)
+  ).length;
   const inMetricool = movable.filter((post) => chosen.includes(post.issue.id) && isLive(post)).length;
 
   const move = async () => {
@@ -117,7 +121,12 @@ export function MoveModal({ workspaceSlug, projectId, posts, onClose }: Props) {
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-subtle p-4">
             <span className="mr-auto text-12 text-tertiary">
-              {inMetricool > 0 && t("zil_brand.publish.move_there", { count: inMetricool })}
+              {[
+                approved > 0 && t("zil_brand.publish.move_approved", { count: approved }),
+                inMetricool > 0 && t("zil_brand.publish.move_there", { count: inMetricool }),
+              ]
+                .filter(Boolean)
+                .join(" ")}
             </span>
             <Button variant="secondary" size="lg" stretch="auto" label={t("cancel")} onClick={onClose} />
             <Button

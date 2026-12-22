@@ -14,6 +14,7 @@ stops a post or is worth a look, used by the review, by the send and by every ed
 import hashlib
 import json
 import re
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -24,7 +25,7 @@ from bs4 import BeautifulSoup, NavigableString
 # Django imports
 from django.core.cache import cache
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 # Module imports
 from plane.db.models import (
@@ -479,6 +480,30 @@ def client_files(issue_ids):
         if "files" in (publication.source.get("own") or []) or _live(publication):
             out[publication.issue_id] = publication.files
     return out
+
+
+# someone deleted it in Metricool: Ops still has it as scheduled, and it isn't going out
+GONE = Exists(
+    ZilMetricoolPost.objects.filter(
+        account=OuterRef("account"), post_uuid=OuterRef("post_uuid"), removed_at__isnull=False
+    )
+)
+
+
+def removed(target):
+    return target.gone and target.state in (Target.SCHEDULED, Target.PAUSED)
+
+
+def dropped(issue_ids):
+    """{issue id} of the posts nothing of which is going out any more: every network of them was deleted
+    in Metricool. The item stays in "Programado" until someone of the team decides."""
+    left = defaultdict(list)
+    targets = Target.objects.filter(
+        publication__issue_id__in=issue_ids, state__in=(*Target.LIVE, Target.PUBLISHED)
+    ).select_related("publication")
+    for target in targets.annotate(gone=GONE):
+        left[target.publication.issue_id].append(removed(target))
+    return {issue_id for issue_id, gone in left.items() if all(gone)}
 
 
 def drop_approval(issue_id):

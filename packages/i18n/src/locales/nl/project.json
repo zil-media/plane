@@ -659,6 +659,7 @@
       "move": "Datums verschuiven",
       "move_days": "Dagen (negatief om terug te gaan)",
       "move_count": "{count} verschuiven",
+      "move_approved": "{count, plural, one{# is al goedgekeurd: vraag met de nieuwe datum opnieuw goedkeuring.} other{# zijn al goedgekeurd: vraag met de nieuwe datum opnieuw goedkeuring.}}",
       "move_there": "{count, plural, one{# wordt ook in Metricool gewijzigd.} other{# worden ook in Metricool gewijzigd.}}",
       "moved": "Datums verschoven",
       "link": "Koppelen",

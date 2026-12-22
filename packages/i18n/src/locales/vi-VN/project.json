@@ -736,6 +736,7 @@
       "move": "Dời ngày",
       "move_days": "Số ngày (số âm để lùi lại)",
       "move_count": "Dời {count}",
+      "move_approved": "{count} bài đã được duyệt: với ngày mới, cần xin duyệt lại.",
       "move_there": "{count, plural, other{# bài cũng thay đổi trong Metricool.}}",
       "moved": "Đã dời ngày",
       "link": "Liên kết",

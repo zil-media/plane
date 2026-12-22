@@ -65,6 +65,7 @@ from plane.utils.zil_client_portal import (
     can_undo_approval,
     review_for,
     post_review_status,
+    publication_state,
     simple_status,
     state_after_review,
     use_invite,
@@ -76,7 +77,7 @@ from plane.utils.zil_drive import check_link, drive_id, drive_ids_in, drive_medi
 from plane.utils.zil_scripts import approved_script_of
 from plane.utils.zil_publication_guard import STATE, held
 from plane.utils.zil_publication_media import of_metricool
-from plane.utils.zil_publication_sheet import client_copy, client_files, drop_approval, record_approval
+from plane.utils.zil_publication_sheet import client_copy, client_files, drop_approval, dropped, record_approval
 from plane.utils.zil_publication_watch import flag
 
 from .base import BaseAPIView
@@ -280,7 +281,16 @@ def _labels(issue_ids):
     return out
 
 
-def _post(issue, labels, media, review=None):
+def _shown_state(issue, gone):
+    """The item's state, or "Aprobado" for one in "Programado" that isn't going out any more: the client
+    never reads as scheduled what somebody deleted in Metricool."""
+    if issue.id in gone and simple_status(issue.state) == STATUS_SCHEDULED:
+        return publication_state(issue.project_id, "approved", issue.state)
+    return issue.state
+
+
+def _post(issue, labels, media, gone, review=None):
+    state = _shown_state(issue, gone)
     network = next((label["name"] for label in labels if label["name"].lower() in NETWORKS), None)
     return {
         "id": str(issue.id),
@@ -288,8 +298,8 @@ def _post(issue, labels, media, review=None):
         "publish_date": issue.target_date.isoformat() if issue.target_date else None,
         # the hour it goes out (Ops' due time), "HH:MM"; None when the team set none
         "publish_time": issue.target_time.strftime("%H:%M") if issue.target_time else None,
-        "status": simple_status(issue.state),
-        "status_color": issue.state.color if issue.state else None,
+        "status": simple_status(state),
+        "status_color": state.color if state else None,
         "network": network,
         "labels": labels,
         "thumbnail": media[0] if media else None,
@@ -369,10 +379,11 @@ class PortalPostsEndpoint(PortalBaseEndpoint):
         ids = {issue.id for issue in dated} | {issue.id for issue, _ in waiting}
         labels = _labels(ids)
         media = _covers(project.id, ids)
+        gone = dropped(ids)
         return Response(
             {
-                "posts": [_post(i, labels.get(i.id, []), media.get(i.id, [])) for i in dated],
-                "to_review": [_post(i, labels.get(i.id, []), media.get(i.id, []), state) for i, state in waiting],
+                "posts": [_post(i, labels.get(i.id, []), media.get(i.id, []), gone) for i in dated],
+                "to_review": [_post(i, labels.get(i.id, []), media.get(i.id, []), gone, state) for i, state in waiting],
             }
         )
 
@@ -398,6 +409,7 @@ class PortalPostEndpoint(PortalBaseEndpoint):
                     issue,
                     labels,
                     [entry for entry in media if entry["kind"] == "file"],
+                    dropped([issue.id]),
                     post_review_status(portal, issue, review),
                 ),
                 **_approval(issue, review, request.user, is_client),

@@ -1145,6 +1145,49 @@ class TestEndpoints:
         assert client.get(f"{base}/states/").json()[str(reel.id)]["removed"] == ["instagram"]
         assert client.get(f"{base}/posts/{reel.id}/").json()["targets"][0]["removed"] is True
 
+    def test_the_client_isnt_told_it_is_scheduled_once_deleted_there(self, client, url, brand, scheduled, reel):
+        portal, _ = ZilClientPortal.objects.get_or_create(project=brand.project)
+        ZilClientPortal.objects.filter(pk=portal.pk).update(enabled=True)
+        label, _ = Label.objects.get_or_create(
+            project=brand.project, name="Visible al cliente", defaults={"workspace_id": brand.workspace_id}
+        )
+        IssueLabel.objects.get_or_create(
+            issue=reel, label=label, defaults={"project": brand.project, "workspace_id": brand.workspace_id}
+        )
+        ZilPostReview.objects.get_or_create(
+            issue=reel, defaults={"project": brand.project, "started_at": timezone.now()}
+        )
+        base = f"/api/public/portal/{brand.project_id}/posts/"
+
+        def shown():
+            found = client.get(base).json()["posts"][0]
+            one = client.get(f"{base}{reel.id}/").json()
+            assert (one["status"], one["status_color"]) == (found["status"], found["status_color"])
+            return found["status"], found["status_color"]
+
+        colors = dict(State.objects.filter(project=brand.project).values_list("name", "color"))
+        assert shown() == ("scheduled", colors["Programado"])
+        copy = ZilMetricoolPost.objects.filter(post_uuid=scheduled.post_uuid)
+        copy.update(removed_at=timezone.now())
+        assert shown() == ("approved", colors["Aprobado"])
+        # restored there: it goes out again
+        copy.update(removed_at=None)
+        assert shown() == ("scheduled", colors["Programado"])
+
+    def test_one_network_deleted_there_leaves_the_other_scheduled(self, brand, files, cm, tasks, writes):
+        issue = make(brand.project, files, "Reel", "Instagram", "TikTok")
+        approve(issue, brand)
+        send.schedule([issue], brand, cm)
+        tasks.run()
+        copies = ZilMetricoolPost.objects.filter(
+            post_uuid__in=Target.objects.filter(publication__issue_id=issue.id).values("post_uuid")
+        )
+        assert copies.count() == 2
+        copies.filter(pk=copies.first().pk).update(removed_at=timezone.now())
+        assert sheets.dropped([issue.id]) == set()
+        copies.update(removed_at=timezone.now())
+        assert sheets.dropped([issue.id]) == {issue.id}
+
     def test_a_picture_comes_whole_and_a_video_in_pieces(self, client, url, reel, files, monkeypatch):
         files[reel.id] = [VIDEO, picture("foto", key="asset:00000000-0000-0000-0000-000000000002")]
         asked = []

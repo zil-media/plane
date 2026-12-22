@@ -736,6 +736,7 @@
       "move": "날짜 이동",
       "move_days": "일수 (앞당기려면 음수)",
       "move_count": "{count}개 이동",
+      "move_approved": "{count}개는 이미 승인되었습니다. 새 날짜로 다시 승인을 요청해야 합니다.",
       "move_there": "{count, plural, other{#개는 Metricool에서도 변경됩니다.}}",
       "moved": "날짜를 변경했습니다",
       "link": "연결",

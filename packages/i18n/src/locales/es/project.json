@@ -878,6 +878,7 @@
       "move": "Mover fechas",
       "move_days": "Días (negativo para adelantar)",
       "move_count": "Mover {count}",
+      "move_approved": "{count, plural, one{# ya está aprobada: con la fecha nueva hay que volver a pedir la aprobación.} other{# ya están aprobadas: con la fecha nueva hay que volver a pedir la aprobación.}}",
       "move_there": "{count, plural, one{# también cambia en Metricool.} other{# también cambian en Metricool.}}",
       "moved": "Fechas cambiadas",
       "link": "Vincular",

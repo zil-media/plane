@@ -736,6 +736,7 @@
       "move": "Mută datele",
       "move_days": "Zile (număr negativ pentru mutare înapoi)",
       "move_count": "Mută {count}",
+      "move_approved": "Deja aprobate: {count}. Cu noua dată, trebuie cerută din nou aprobarea.",
       "move_there": "{count, plural, one{# se modifică și în Metricool.} few{# se modifică și în Metricool.} other{# se modifică și în Metricool.}}",
       "moved": "Datele au fost mutate",
       "link": "Asociază",

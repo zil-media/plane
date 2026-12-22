@@ -736,6 +736,7 @@
       "move": "移动日期",
       "move_days": "天数（负数表示提前）",
       "move_count": "移动 {count} 条",
+      "move_approved": "{count} 条已获批准：更改日期后需要重新申请批准。",
       "move_there": "{count, plural, other{有 # 条也会在 Metricool 中更改。}}",
       "moved": "日期已更改",
       "link": "关联",

@@ -736,6 +736,7 @@
       "move": "Přesunout data",
       "move_days": "Dny (záporné číslo posune zpět)",
       "move_count": "Přesunout {count}",
+      "move_approved": "Již schváleno: {count}. S novým datem je třeba znovu požádat o schválení.",
       "move_there": "{count, plural, one{# se změní i v Metricool.} few{# se změní i v Metricool.} many{# se změní i v Metricool.} other{# se změní i v Metricool.}}",
       "moved": "Data přesunuta",
       "link": "Propojit",

@@ -736,6 +736,7 @@
       "move": "Daten verschieben",
       "move_days": "Tage (negativ für früher)",
       "move_count": "{count} verschieben",
+      "move_approved": "{count, plural, one{# ist bereits freigegeben: Mit dem neuen Datum muss die Freigabe erneut eingeholt werden.} other{# sind bereits freigegeben: Mit dem neuen Datum muss die Freigabe erneut eingeholt werden.}}",
       "move_there": "{count, plural, one{# wird auch in Metricool geändert.} other{# werden auch in Metricool geändert.}}",
       "moved": "Daten geändert",
       "link": "Verknüpfen",

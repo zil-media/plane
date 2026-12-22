@@ -736,6 +736,7 @@
       "move": "Sposta date",
       "move_days": "Giorni (negativo per anticipare)",
       "move_count": "Sposta {count}",
+      "move_approved": "{count, plural, one{# è già approvato: con la nuova data va chiesta di nuovo l’approvazione.} other{# sono già approvati: con la nuova data va chiesta di nuovo l’approvazione.}}",
       "move_there": "{count, plural, one{# cambia anche in Metricool.} other{# cambiano anche in Metricool.}}",
       "moved": "Date modificate",
       "link": "Collega",

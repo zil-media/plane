@@ -736,6 +736,7 @@
       "move": "Перенести дати",
       "move_days": "Дні (від’ємне число — раніше)",
       "move_count": "Перенести {count}",
+      "move_approved": "Уже схвалено: {count}. З новою датою потрібно знову запросити схвалення.",
       "move_there": "{count, plural, one{# зміниться і в Metricool.} few{# зміняться і в Metricool.} many{# зміняться і в Metricool.} other{# зміниться і в Metricool.}}",
       "moved": "Дати перенесено",
       "link": "Зв’язати",

@@ -736,6 +736,7 @@
       "move": "Presunúť dátumy",
       "move_days": "Dni (záporné číslo posunie späť)",
       "move_count": "Presunúť {count}",
+      "move_approved": "Už schválené: {count}. S novým dátumom treba znova požiadať o schválenie.",
       "move_there": "{count, plural, one{# sa zmení aj v Metricool.} few{# sa zmenia aj v Metricool.} many{# sa zmení aj v Metricool.} other{# sa zmení aj v Metricool.}}",
       "moved": "Dátumy presunuté",
       "link": "Prepojiť",

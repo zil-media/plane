@@ -736,6 +736,7 @@
       "move": "Przesuń daty",
       "move_days": "Dni (liczba ujemna przesuwa wstecz)",
       "move_count": "Przesuń {count}",
+      "move_approved": "Już zatwierdzone: {count}. Z nową datą trzeba ponownie poprosić o akceptację.",
       "move_there": "{count, plural, one{# zmieni się także w Metricool.} few{# zmienią się także w Metricool.} many{# zmieni się także w Metricool.} other{# zmieni się także w Metricool.}}",
       "moved": "Przesunięto daty",
       "link": "Powiąż",

@@ -736,6 +736,7 @@
       "move": "Déplacer les dates",
       "move_days": "Jours (négatif pour avancer)",
       "move_count": "Déplacer {count}",
+      "move_approved": "{count, plural, one{# est déjà approuvée : avec la nouvelle date, il faut redemander l’approbation.} other{# sont déjà approuvées : avec la nouvelle date, il faut redemander l’approbation.}}",
       "move_there": "{count, plural, one{# change aussi dans Metricool.} other{# changent aussi dans Metricool.}}",
       "moved": "Dates modifiées",
       "link": "Associer",

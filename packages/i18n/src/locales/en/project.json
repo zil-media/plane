@@ -878,6 +878,7 @@
       "move": "Move dates",
       "move_days": "Days (negative to go back)",
       "move_count": "Move {count}",
+      "move_approved": "{count, plural, one{# is already approved: with the new date, ask for approval again.} other{# are already approved: with the new date, ask for approval again.}}",
       "move_there": "{count, plural, one{# also changes in Metricool.} other{# also change in Metricool.}}",
       "moved": "Dates moved",
       "link": "Link",

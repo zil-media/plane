@@ -736,6 +736,7 @@
       "move": "日付を移動",
       "move_days": "日数（前倒しはマイナス）",
       "move_count": "{count} 件を移動",
+      "move_approved": "{count}件は承認済みです。新しい日付で再度承認を依頼してください。",
       "move_there": "{count, plural, other{# 件は Metricool でも変更されます。}}",
       "moved": "日付を変更しました",
       "link": "紐付ける",
