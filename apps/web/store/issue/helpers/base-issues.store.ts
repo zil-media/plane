@@ -31,7 +31,7 @@ import { EIssueServiceType, EIssueLayoutTypes } from "@plane/types";
 import { convertToISODateString } from "@plane/utils";
 // plane web imports
 // services
-import { changeOf, changeScheduled } from "@/helpers/zil-scheduled-change";
+import { changeOf, changeScheduled, ZilStillScheduled } from "@/helpers/zil-scheduled-change";
 import { confirmSendToClient, isZilReviewState } from "@/helpers/zil-send-to-client";
 import { CycleService } from "@/services/cycle.service";
 import { IssueArchiveService, IssueService } from "@/services/issue";
@@ -662,7 +662,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     );
     if (!deleted) {
       this.updateParentStats(undefined, issueBeforeRemoval);
-      throw new Error("Still scheduled in Metricool");
+      throw new ZilStillScheduled();
     }
     // Remove from Respective issue Id list
     runInAction(() => {
@@ -691,7 +691,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     });
     if (!response) {
       this.updateParentStats(undefined, issueBeforeArchive);
-      throw new Error("Still scheduled in Metricool");
+      throw new ZilStillScheduled();
     }
     const archivedAt = response.archived_at;
     // call fetch Parent stats
@@ -751,7 +751,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     const deleted = await changeScheduled(workspaceSlug, projectId, issueIds, { kind: "delete" }, async () => {
       response = await this.issueService.bulkDeleteIssues(workspaceSlug, projectId, { issue_ids: issueIds });
     });
-    if (!deleted) throw new Error("Still scheduled in Metricool");
+    if (!deleted) throw new ZilStillScheduled();
     // call fetch parent stats
     this.fetchParentStats(workspaceSlug, projectId);
     // Remove issues from the store
@@ -775,7 +775,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     await changeScheduled(workspaceSlug, projectId, issueIds, { kind: "archive" }, async () => {
       response = await this.issueService.bulkArchiveIssues(workspaceSlug, projectId, { issue_ids: issueIds });
     });
-    if (!response) throw new Error("Still scheduled in Metricool");
+    if (!response) throw new ZilStillScheduled();
     const archivedAt = response.archived_at;
 
     runInAction(() => {
@@ -869,7 +869,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
       const moved = await changeScheduled(workspaceSlug, projectId, Object.keys(dates), { kind: "move", dates }, () =>
         this.issueService.updateIssueDates(workspaceSlug, projectId, updates)
       );
-      if (!moved) throw new Error("Still scheduled in Metricool");
+      if (!moved) throw new ZilStillScheduled();
     } catch (e) {
       runInAction(() => {
         // oxlint-disable-next-line no-shadow
@@ -881,6 +881,8 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
           this.issueUpdate(workspaceSlug, projectId, update.id, dates, false);
         }
       });
+      // the dates are back where they were, which is what the person asked for
+      if (e instanceof ZilStillScheduled) return;
       console.error("error while updating Timeline dependencies");
       throw e;
     }

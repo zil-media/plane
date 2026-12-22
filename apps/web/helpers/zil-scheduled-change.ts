@@ -23,6 +23,10 @@ export type TZilScheduledAsk = {
 /** Asks, and on yes takes it to Metricool. True once it is done there; false when nothing changed. */
 type TZilScheduledConfirm = (ask: TZilScheduledAsk) => Promise<boolean>;
 
+/** Thrown when the item stays as it was: the person said no, or Metricool didn't take it and the dialog
+ * already said why. Whoever catches it closes and says nothing more. */
+export class ZilStillScheduled extends Error {}
+
 let confirmChange: TZilScheduledConfirm | null = null;
 
 /** The dialog host registers how to ask the person; returns the way to unregister. */

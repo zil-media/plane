@@ -11,6 +11,8 @@ import { useTranslation } from "@plane/i18n";
 import { ConfirmDialog } from "@plane/blocks/dialog";
 import { setToast } from "@plane/blocks/toast";
 import type { TDeDupeIssue, TIssue } from "@plane/types";
+// helpers
+import { ZilStillScheduled } from "@/helpers/zil-scheduled-change";
 // hooks
 import { useIssues } from "@/hooks/store/use-issues";
 import { useProject } from "@/hooks/store/use-project";
@@ -54,7 +56,8 @@ export function ArchiveIssueModal(props: Props) {
         message: t("issue.archive.success.message"),
       });
       onClose();
-    } catch {
+    } catch (error) {
+      if (error instanceof ZilStillScheduled) return onClose();
       setToast({
         type: "error",
         title: t("common.error.label"),

@@ -14,6 +14,8 @@ import { setToast } from "@plane/blocks/toast";
 import type { TDeDupeIssue, TIssue } from "@plane/types";
 // ui
 import { ConfirmDialog } from "@plane/blocks/dialog";
+// helpers
+import { ZilStillScheduled } from "@/helpers/zil-scheduled-change";
 // hooks
 import { useIssues } from "@/hooks/store/use-issues";
 import { useProject } from "@/hooks/store/use-project";
@@ -92,6 +94,7 @@ export const DeleteIssueModal = observer(function DeleteIssueModal(props: Props)
       });
       onClose();
     } catch (errors) {
+      if (errors instanceof ZilStillScheduled) return;
       const isPermissionError =
         (errors as { error?: string } | undefined)?.error ===
         `Only admin or creator can delete the ${isSubIssue ? "sub-work item" : isEpic ? "epic" : "work item"}`;

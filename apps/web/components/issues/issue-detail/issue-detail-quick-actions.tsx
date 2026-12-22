@@ -15,6 +15,8 @@ import { setToast } from "@plane/blocks/toast";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
 import { EIssuesStoreType } from "@plane/types";
 import { generateWorkItemLink, copyTextToClipboard } from "@plane/utils";
+// helpers
+import { ZilStillScheduled } from "@/helpers/zil-scheduled-change";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
@@ -99,7 +101,9 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
 
       await deleteIssue(workspaceSlug, projectId, issueId);
       router.push(redirectionPath);
-    } catch (_error) {
+    } catch (error) {
+      // the modal closes without saying it was deleted
+      if (error instanceof ZilStillScheduled) throw error;
       setToast({
         title: t("toast.error"),
         type: "error",
@@ -112,7 +116,8 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
     try {
       await archiveIssue(workspaceSlug, projectId, issueId);
       router.push(`/${workspaceSlug}/projects/${projectId}/issues`);
-    } catch (_error) {
+    } catch (error) {
+      if (error instanceof ZilStillScheduled) throw error;
       setToast({
         title: t("toast.error"),
         type: "error",

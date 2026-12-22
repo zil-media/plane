@@ -26,6 +26,8 @@ import darkSearchAsset from "@/app/assets/empty-state/search/search-dark.webp?ur
 import lightSearchAsset from "@/app/assets/empty-state/search/search-light.webp?url";
 // components
 import { SimpleEmptyState } from "@/components/empty-state/simple-empty-state-root";
+// helpers
+import { ZilStillScheduled } from "@/helpers/zil-scheduled-change";
 // hooks
 import { useIssues } from "@/hooks/store/use-issues";
 import useDebounce from "@/hooks/use-debounce";
@@ -118,15 +120,16 @@ export const BulkDeleteIssuesModal = observer(function BulkDeleteIssuesModal(pro
           title: "Success!",
           message: "Work items deleted successfully!",
         });
-        handleClose();
+        return handleClose();
       })
-      .catch(() =>
+      .catch((error) => {
+        if (error instanceof ZilStillScheduled) return;
         setToast({
           type: "error",
           title: "Error!",
           message: "Something went wrong. Please try again.",
-        })
-      );
+        });
+      });
   };
 
   const issueList =
