@@ -3,8 +3,8 @@
 Plan para que el equipo de social media programe el mes de una marca desde Ops, sin copiar y pegar,
 y para que toda publicación programada quede vigilada hasta que esté en la red.
 
-Estado: **plan, nada construido**. En Metricool solo se escribieron borradores de prueba en una cuenta
-propia, ya borrados (sección 9, etapa 0). Este repositorio es público, así que los casos van sin el nombre del cliente.
+Estado: **plan, nada construido**. En Metricool solo se escribieron publicaciones de prueba en una
+cuenta propia, ya borradas y sin que saliera ninguna (sección 9, etapa 0). Este repositorio es público, así que los casos van sin el nombre del cliente.
 
 El borrador lo revisaron dos agentes: uno en el papel de social media y otro buscando cómo hacerlo fallar.
 Sus observaciones ya están incorporadas.
@@ -252,7 +252,8 @@ el mismo `jobId`, y no acepta un `uuid` propio al crear. El orden es:
    comparten la misma cuenta de TikTok. Dos clics o dos personas son un solo envío.
 2. **Se comprueba la cuenta.** El @ de esa red en Metricool tiene que ser el que se vinculó. Si alguien
    conectó otra cuenta, frena.
-3. **Se sube el archivo una vez por envío** y su dirección final se guarda **antes** de crear (`convertedFileUrl`, que se conserva igual al leer). Instagram y
+3. **Se sube el archivo una vez por envío** y su dirección final (`convertedFileUrl`, que se conserva igual al
+   leer) se guarda **antes** de crear. Instagram y
    TikTok suben cada uno el suyo. Un reintento usa la dirección guardada y nunca vuelve a subir.
 4. **Se busca** si ya existe: misma cuenta, red y dirección. Sin archivo, se compara fecha, tipo y texto.
    Nunca se vincula una publicación que ya pertenece a otro envío.
@@ -300,7 +301,8 @@ Metricool no avisa a sistemas externos, así que Ops pregunta.
 
 - **Si falla una conexión, todas las publicaciones futuras de esa cuenta** se marcan en riesgo en el momento.
   Eso habría cortado las repeticiones de 2.2.
-- **«No está» no prueba que la borraron.** Se busca por `uuid` en el calendario y en la lista de eliminadas. Si desaparecen muchas
+- **«No está» no prueba que la borraron.** Se busca por `uuid` en el calendario y en la lista de eliminadas.
+  Si desaparecen muchas
   a la vez, se trata como una caída de Metricool y no se toca nada.
 - **Mira aunque el item no exista** o la marca esté archivada: lo programado puede salir igual.
 
@@ -347,9 +349,9 @@ Ops no tiene hoy avisos push al celular. El canal de la guardia es una decisión
 
 ## 5. Controles antes de programar
 
-Metricool no hace estos controles al cargar un borrador: aceptó un copy de 2.300 caracteres, 31 hashtags, una
-publicación sin archivo, un link roto y una red que la marca no tiene conectada. Ops no puede contar con que
-avise.
+**Metricool no avisa.** Programada de verdad, aceptó un copy de 2.300 caracteres, uno vacío, 31 hashtags, un
+link roto, una imagen como reel y una red que la marca no tiene conectada. Las dejó «pendientes», como si
+fueran a salir. El control tiene que estar entero en Ops.
 
 **Bloquea** = va a fallar o va a salir mal. **Avisa** = se ve al lado del campo y se acepta con «Está bien».
 
@@ -537,9 +539,9 @@ tienen Instagram conectado directo y no a través de Facebook, igual que otras 1
 
 Cada etapa se usa antes de pasar a la siguiente.
 
-**0. Probar Metricool de verdad.** Primera parte hecha el 21/12/2026 en la cuenta propia ZIL LATAM, solo con
-borradores para diciembre de 2027. Se borraron todos y el calendario quedó igual que antes; en la lista de
-eliminadas y en el almacenamiento de Metricool quedan los rastros de prueba.
+**0. Probar Metricool de verdad.** Hecha casi entera el 21/12/2026 en la cuenta propia ZIL LATAM, con
+borradores y una publicación programada para diciembre de 2027. Se borró todo, no salió nada y el calendario
+quedó igual que antes; en la lista de eliminadas y en el almacenamiento de Metricool quedan los rastros de prueba.
 
 | Pregunta | Resultado |
 | --- | --- |
@@ -551,11 +553,16 @@ eliminadas y en el almacenamiento de Metricool quedan los rastros de prueba.
 | ¿Cómo son los errores? | 400 con el campo y los valores válidos; 404 si no existe; 500 sin detalle con un link externo que no es un archivo, y no creó nada |
 | ¿Descarta archivos sin avisar? | Sí, en un caso: el mismo archivo repetido 3 u 11 veces quedó en 2. La lectura de vuelta lo ve |
 | Sin zona horaria | Usó la de la marca. Se manda siempre igual |
+| ¿Se puede pausar y reanudar? | Sí: pasar a borrador y volver a programar funciona. Cada paso cambia el id |
+| ¿Controla el contenido al programar? | No (sección 5). También deja reanudar un borrador con datos malos |
+| Texto alternativo | Tiene que haber uno por archivo; si la cantidad no coincide, rechaza la edición |
 
-Falta, y no se puede ver con borradores:
+Falta:
 
-- Si al programar de verdad Metricool controla lo que el borrador acepta, y si se puede pasar a borrador y
-  volver. Necesita programar algo a fecha lejana.
+- Si acepta programar sin archivo o con más de 10: la prueba se cortó antes, por el texto alternativo. No
+  cambia el plan, porque Ops bloquea los dos.
+- Qué hace al reanudar algo con la fecha vencida. No se prueba: podría publicarlo en el momento. Ops pide
+  siempre una fecha nueva.
 - Qué pasa al editar o borrar algo que está saliendo. Necesita una publicación real en una cuenta propia.
 - Cómo se ve una cuenta desconectada antes de que falle. Los campos de vencimiento que trae cada marca hoy
   están vacíos.
