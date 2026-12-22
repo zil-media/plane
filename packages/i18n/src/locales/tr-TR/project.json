@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "Bu gönderi zaten yayınlandı."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Claude olmadan: her senaryo metnini olduğu gibi korudu; giriş, gövde ve kapanış ayrılmadı. Gereksiz olanları kaldırıp sekmeyi oluşturun.",
+      "without_claude": "Claude olmadan devam et",
+      "working_hint": "Bu pencereyi kapatabilirsiniz: senaryo içe aktarmayı yeniden açtığınızda kaldığınız yerden devam edersiniz.",
+      "slow": "Normalden uzun sürüyor. Bekleyebilir veya Claude olmadan devam edebilirsiniz.",
+      "reconnecting": "Zil Ops yanıt vermiyor. Denemeye devam ediyoruz, hiçbir şey kaybolmaz.",
+      "already_saved": "Bu içe aktarma zaten kaydedilmişti: sekmesi bu.",
+      "error_slow": "Belgenin düzenlenmesi çok uzun sürdü. Tekrar deneyin.",
+      "error_locked": "Dosya parola korumalı. Parolayı kaldırın veya metni yapıştırın.",
+      "error_too_big": "Dosya {size} MB sınırını aşıyor. Metni yapıştırın veya görseller olmadan kaydedin.",
+      "error_network": "Zil Ops yanıt vermedi. Belgeniz hâlâ burada: tekrar deneyin.",
+      "error_expired": "Bu içe aktarmanın süresi doldu. Belgeyi yeniden düzenleyin."
+    }
   }
 }

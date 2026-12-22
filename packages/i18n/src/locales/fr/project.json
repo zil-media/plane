@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "Cette publication est déjà en ligne."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Sans Claude : chaque script garde son texte tel quel, sans séparer l'accroche, le corps et la conclusion. Retirez ceux qui ne conviennent pas et créez l'onglet.",
+      "without_claude": "Continuer sans Claude",
+      "working_hint": "Vous pouvez fermer cette fenêtre : rouvrez l'import de scripts et vous reprendrez là où vous en étiez.",
+      "slow": "C'est plus long que d'habitude. Vous pouvez attendre ou continuer sans Claude.",
+      "reconnecting": "Zil Ops ne répond pas. Nous continuons d'essayer et rien n'est perdu.",
+      "already_saved": "Cet import était déjà enregistré : voici son onglet.",
+      "error_slow": "Le tri du document a pris trop de temps. Réessayez.",
+      "error_locked": "Le fichier est protégé par un mot de passe. Retirez-le ou collez le texte.",
+      "error_too_big": "Le fichier dépasse {size} Mo. Collez le texte ou enregistrez-le sans images.",
+      "error_network": "Zil Ops n'a pas répondu. Votre document est toujours là : réessayez.",
+      "error_expired": "Cet import a expiré. Triez à nouveau le document."
+    }
   }
 }

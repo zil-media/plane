@@ -35,12 +35,14 @@ import { Loader } from "@plane/blocks/skeleton";
 import { cn } from "@plane/utils";
 // hooks
 import { useAppRouter } from "@/hooks/use-app-router";
+import { useUser } from "@/hooks/store/user";
 import { useZilProjectPortal } from "@/hooks/use-zil-brands";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
 import type { TZilScript, TZilScriptBatch, TZilScriptReviewStatus } from "@/services/zil-scripts.service";
 // local imports
 import { ZilClientFeedback } from "./client-feedback";
+import { readImportDraft } from "./import-draft";
 import { ZilImportScriptsModal } from "./import-modal";
 import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
@@ -152,7 +154,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const scriptId = searchParams.get("script");
   const [batchId, setBatchId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [importing, setImporting] = useState(false);
+  // an import left open by a reload or an expired session opens where it was
+  const { data: user } = useUser();
+  const [importing, setImporting] = useState(() => readImportDraft(user?.id, projectId).open);
   const [renaming, setRenaming] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -461,19 +465,26 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     <ZilImportScriptsModal
       workspaceSlug={workspaceSlug}
       projectId={projectId}
+      userId={user?.id}
       suggestedTitle={nextMonthTitle(batches[0]?.title)}
       isOpen={importing}
       onClose={() => setImporting(false)}
       onCreate={async (input) => {
         const created = await service.createBatch(workspaceSlug, projectId, input);
-        await mutate((now) => ({ batches: [created, ...(now?.batches ?? [])] }), { revalidate: false });
+        await mutate(
+          (now) => ({ batches: [created, ...(now?.batches ?? []).filter((item) => item.id !== created.id)] }),
+          { revalidate: false }
+        );
         setBatchId(created.id);
         setScriptId(created.scripts[0]?.id ?? null);
+        // a save that seemed to fail had got in: they land on that tab, not on a second one
+        if (created.already_saved) setToast({ type: "info", title: t("zil_scripts.import.already_saved") });
       }}
     />
   );
 
-  if (error) return <p className="p-6 text-13 text-tertiary">{t("zil_scripts.load_error")}</p>;
+  // a refresh that fails (it runs each time the tab gets the focus) keeps what's on screen
+  if (error && !data) return <p className="p-6 text-13 text-tertiary">{t("zil_scripts.load_error")}</p>;
   if (!data)
     return (
       <Loader className="space-y-3 p-6">

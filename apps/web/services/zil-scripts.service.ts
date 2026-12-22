@@ -113,8 +113,10 @@ export type TZilScriptImport = {
   /** the tab name the document suggests ("Enero"), or "" */
   batch_title: string;
   scripts: TZilScriptDraft[];
-  /** why it failed, for the person ("too_long", "unreadable", "no_scripts", "claude") */
+  /** why it failed, for the person ("too_long", "no_scripts", "slow", "claude") */
   error: string;
+  /** read without Claude: each script with its text as it came */
+  plain: boolean;
 };
 
 /**
@@ -149,8 +151,8 @@ export class ZilScriptsService extends APIService {
   async createBatch(
     workspaceSlug: string,
     projectId: string,
-    data: { title: string; count: number } | { title: string; scripts: TZilScriptDraft[] }
-  ): Promise<TZilScriptBatch> {
+    data: { title: string; count: number } | { title: string; scripts: TZilScriptDraft[]; import_id: string }
+  ): Promise<TZilScriptBatch & { already_saved?: boolean }> {
     return this.post(`${this.base(workspaceSlug, projectId)}/`, data)
       .then((response) => response?.data)
       .catch((error) => {
@@ -262,25 +264,32 @@ export class ZilScriptsService extends APIService {
       });
   }
 
-  /** Read a pasted document or an uploaded file (.docx, .pdf, .txt, .md) into scripts. */
-  async startImport(workspaceSlug: string, projectId: string, input: { text: string } | { file: File }) {
-    let body: FormData | { text: string };
+  /** Read a pasted document or an uploaded file (.docx, .pdf, .txt, .md) into scripts; `plain` leaves
+   * Claude out. A file with text answers it as `text`. Fails with the response (none: no connection). */
+  async startImport(
+    workspaceSlug: string,
+    projectId: string,
+    input: { text: string; plain?: boolean } | { file: File }
+  ) {
+    let body: FormData | { text: string; plain?: boolean };
     if ("file" in input) {
       body = new FormData();
       body.append("file", input.file);
     } else body = input;
     return this.post(`${this.base(workspaceSlug, projectId)}/import/`, body)
-      .then((response) => response?.data as TZilScriptImport)
+      .then((response) => response?.data as TZilScriptImport & { text?: string })
       .catch((error) => {
-        throw error?.response?.data;
+        throw error?.response;
       });
   }
 
+  /** Where an import stands. Fails with the response, so an import that's gone (404) isn't taken for a
+   * connection that dropped. */
   async importStatus(workspaceSlug: string, projectId: string, importId: string): Promise<TZilScriptImport> {
     return this.get(`${this.base(workspaceSlug, projectId)}/import/${importId}/`)
       .then((response) => response?.data)
       .catch((error) => {
-        throw error?.response?.data;
+        throw error?.response;
       });
   }
 }

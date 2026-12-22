@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "Questo post è già stato pubblicato."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Senza Claude: ogni script mantiene il suo testo così com'era, senza separare gancio, corpo e chiusura. Rimuovi quelli che non servono e crea la scheda.",
+      "without_claude": "Continua senza Claude",
+      "working_hint": "Puoi chiudere questa finestra: riapri l'importazione degli script e riprendi da dove eri rimasto.",
+      "slow": "Ci sta mettendo più del solito. Puoi aspettare o continuare senza Claude.",
+      "reconnecting": "Zil Ops non risponde. Continuiamo a provare e non si perde nulla.",
+      "already_saved": "Questa importazione era già stata salvata: questa è la sua scheda.",
+      "error_slow": "L'ordinamento del documento ha richiesto troppo tempo. Riprova.",
+      "error_locked": "Il file è protetto da password. Rimuovila o incolla il testo.",
+      "error_too_big": "Il file supera {size} MB. Incolla il testo o salvalo senza immagini.",
+      "error_network": "Zil Ops non ha risposto. Il tuo documento è ancora qui: riprova.",
+      "error_expired": "Questa importazione è scaduta. Ordina di nuovo il documento."
+    }
   }
 }

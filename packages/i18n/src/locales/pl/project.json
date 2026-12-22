@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "Ta publikacja jest już opublikowana."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Bez Claude: każdy scenariusz zachował swój tekst bez zmian, bez podziału na hook, treść i zakończenie. Usuń niepotrzebne i utwórz kartę.",
+      "without_claude": "Kontynuuj bez Claude",
+      "working_hint": "Możesz zamknąć to okno: otwórz ponownie import scenariuszy i wróć do miejsca, w którym praca została przerwana.",
+      "slow": "Trwa to dłużej niż zwykle. Możesz poczekać lub kontynuować bez Claude.",
+      "reconnecting": "Zil Ops nie odpowiada. Próbujemy dalej i nic nie przepadnie.",
+      "already_saved": "Ten import był już zapisany: to jego karta.",
+      "error_slow": "Porządkowanie dokumentu trwało zbyt długo. Spróbuj ponownie.",
+      "error_locked": "Plik jest chroniony hasłem. Usuń hasło lub wklej tekst.",
+      "error_too_big": "Plik ma ponad {size} MB. Wklej tekst lub zapisz go bez obrazów.",
+      "error_network": "Zil Ops nie odpowiedział. Twój dokument nadal tu jest: spróbuj ponownie.",
+      "error_expired": "Ten import wygasł. Uporządkuj dokument ponownie."
+    }
   }
 }

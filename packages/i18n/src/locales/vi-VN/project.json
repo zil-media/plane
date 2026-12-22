@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "Bài đăng này đã được đăng."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Không dùng Claude: mỗi kịch bản giữ nguyên văn bản gốc, không tách phần mở đầu, nội dung và kết thúc. Hãy xóa những kịch bản không phù hợp rồi tạo tab.",
+      "without_claude": "Tiếp tục không dùng Claude",
+      "working_hint": "Bạn có thể đóng cửa sổ này: mở lại phần nhập kịch bản để tiếp tục từ chỗ đang dở.",
+      "slow": "Đang mất nhiều thời gian hơn bình thường. Bạn có thể chờ hoặc tiếp tục không dùng Claude.",
+      "reconnecting": "Zil Ops không phản hồi. Chúng tôi vẫn đang thử lại và không có gì bị mất.",
+      "already_saved": "Lần nhập này đã được lưu trước đó: đây là tab của nó.",
+      "error_slow": "Việc sắp xếp tài liệu mất quá nhiều thời gian. Hãy thử lại.",
+      "error_locked": "Tệp có mật khẩu. Hãy gỡ mật khẩu hoặc dán văn bản.",
+      "error_too_big": "Tệp lớn hơn {size} MB. Hãy dán văn bản hoặc lưu tệp không có hình ảnh.",
+      "error_network": "Zil Ops không phản hồi. Tài liệu của bạn vẫn ở đây: hãy thử lại.",
+      "error_expired": "Lần nhập này đã hết hạn. Hãy sắp xếp lại tài liệu."
+    }
   }
 }

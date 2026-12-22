@@ -799,5 +799,20 @@
     "changes_closed": {
       "published": "Dit bericht is al gepubliceerd."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Zonder Claude: elk script houdt zijn tekst zoals die was, zonder hook, kern en afsluiting te scheiden. Verwijder wat er niet bij hoort en maak het tabblad.",
+      "without_claude": "Doorgaan zonder Claude",
+      "working_hint": "Je kunt dit venster sluiten: open het importeren van scripts opnieuw en ga verder waar je was.",
+      "slow": "Het duurt langer dan normaal. Je kunt wachten of doorgaan zonder Claude.",
+      "reconnecting": "Zil Ops reageert niet. We blijven het proberen en er gaat niets verloren.",
+      "already_saved": "Deze import was al opgeslagen: dit is het tabblad.",
+      "error_slow": "Het sorteren van het document duurde te lang. Probeer het opnieuw.",
+      "error_locked": "Het bestand heeft een wachtwoord. Verwijder het of plak de tekst.",
+      "error_too_big": "Het bestand is groter dan {size} MB. Plak de tekst of sla het op zonder afbeeldingen.",
+      "error_network": "Zil Ops reageerde niet. Je document staat hier nog: probeer het opnieuw.",
+      "error_expired": "Deze import is verlopen. Sorteer het document opnieuw."
+    }
   }
 }

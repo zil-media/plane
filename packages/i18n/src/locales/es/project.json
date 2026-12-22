@@ -1448,7 +1448,7 @@
       "working": "Claude está ordenando los guiones…",
       "back": "Volver",
       "create": "Crear pestaña con {count, plural, one{# guion} other{# guiones}}",
-      "create_error": "No se pudo crear la pestaña",
+      "create_error": "No se pudo crear la pestaña. Los guiones siguen acá: probá de nuevo, no se duplican.",
       "no_date": "Sin fecha",
       "questions": "{count, plural, one{# pregunta} other{# preguntas}}",
       "remove": "Sacar este guion",
@@ -1456,7 +1456,18 @@
       "error_unreadable": "No se pudo leer el archivo. Probá con .docx, .pdf o pegando el texto.",
       "error_no_scripts": "No se encontraron guiones en el documento.",
       "error_claude": "Claude no pudo ordenar el documento. Probá de nuevo en un rato.",
-      "error_empty": "Pegá el documento o subí un archivo."
+      "error_empty": "Pegá el documento o subí un archivo.",
+      "plain_text": "Sin Claude: cada guion quedó con su texto tal cual, sin separar el Hook, el cuerpo y el cierre. Sacá los que no van y creá la pestaña.",
+      "without_claude": "Seguir sin Claude",
+      "working_hint": "Podés cerrar esta ventana: volvé a abrir Importar guiones y seguís donde estabas.",
+      "slow": "Está tardando más de lo normal. Podés esperar o seguir sin Claude.",
+      "reconnecting": "Zil Ops no responde. Seguimos intentando y no se pierde nada.",
+      "already_saved": "Esta importación ya se había guardado: esta es su pestaña.",
+      "error_slow": "Ordenar el documento tardó demasiado. Probá de nuevo.",
+      "error_locked": "El archivo tiene contraseña. Sacásela o pegá el texto.",
+      "error_too_big": "El archivo pesa más de {size} MB. Pegá el texto o guardalo sin imágenes.",
+      "error_network": "Zil Ops no respondió. Tu documento sigue acá: probá de nuevo.",
+      "error_expired": "Esta importación venció. Volvé a ordenar el documento."
     }
   }
 }

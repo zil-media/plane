@@ -27,7 +27,12 @@ function ProjectScriptsPage() {
     <>
       <PageHead title={title} />
       <div className="relative h-full w-full overflow-hidden">
-        <ZilScriptsPanel workspaceSlug={workspaceSlug.toString()} projectId={projectId.toString()} />
+        {/* each brand its own: what's half done in one never shows in another */}
+        <ZilScriptsPanel
+          key={projectId.toString()}
+          workspaceSlug={workspaceSlug.toString()}
+          projectId={projectId.toString()}
+        />
       </div>
     </>
   );

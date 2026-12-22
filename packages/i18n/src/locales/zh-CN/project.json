@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "该内容已发布。"
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "不使用 Claude：每个脚本保留原文，未拆分开头、正文和结尾。请移除不需要的脚本，然后创建标签页。",
+      "without_claude": "不使用 Claude 继续",
+      "working_hint": "您可以关闭此窗口：重新打开导入脚本，即可从上次的位置继续。",
+      "slow": "用时比平常更长。您可以继续等待，或不使用 Claude 继续。",
+      "reconnecting": "Zil Ops 没有响应。我们会继续尝试，内容不会丢失。",
+      "already_saved": "此导入之前已保存：这就是它的标签页。",
+      "error_slow": "整理文档用时过长。请重试。",
+      "error_locked": "文件设有密码。请移除密码或粘贴文本。",
+      "error_too_big": "文件超过 {size} MB。请粘贴文本，或另存为不含图片的文件。",
+      "error_network": "Zil Ops 没有响应。您的文档仍在这里：请重试。",
+      "error_expired": "此导入已过期。请重新整理文档。"
+    }
   }
 }

@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "此內容已發布。"
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "不使用 Claude：每個腳本保留原文，未拆分開頭、正文和結尾。請移除不需要的腳本，然後建立分頁。",
+      "without_claude": "不使用 Claude 繼續",
+      "working_hint": "您可以關閉此視窗：重新開啟匯入腳本，即可從上次的位置繼續。",
+      "slow": "花費的時間比平常更長。您可以繼續等待，或不使用 Claude 繼續。",
+      "reconnecting": "Zil Ops 沒有回應。我們會繼續嘗試，內容不會遺失。",
+      "already_saved": "此匯入先前已儲存：這就是它的分頁。",
+      "error_slow": "整理文件花費的時間過長。請重試。",
+      "error_locked": "檔案設有密碼。請移除密碼或貼上文字。",
+      "error_too_big": "檔案超過 {size} MB。請貼上文字，或另存為不含圖片的檔案。",
+      "error_network": "Zil Ops 沒有回應。您的文件仍在這裡：請重試。",
+      "error_expired": "此匯入已過期。請重新整理文件。"
+    }
   }
 }

@@ -1448,7 +1448,7 @@
       "working": "Claude is sorting the scripts…",
       "back": "Back",
       "create": "Create tab with {count, plural, one{# script} other{# scripts}}",
-      "create_error": "Couldn't create the tab",
+      "create_error": "Couldn't create the tab. The scripts are still here: try again, they won't be duplicated.",
       "no_date": "No date",
       "questions": "{count, plural, one{# question} other{# questions}}",
       "remove": "Remove this script",
@@ -1456,7 +1456,18 @@
       "error_unreadable": "Couldn't read the file. Try .docx, .pdf or paste the text.",
       "error_no_scripts": "No scripts were found in the document.",
       "error_claude": "Claude couldn't sort the document. Try again in a while.",
-      "error_empty": "Paste the document or upload a file."
+      "error_empty": "Paste the document or upload a file.",
+      "plain_text": "Without Claude: each script keeps its text as it came, without splitting the hook, body and close. Remove the ones that don't belong and create the tab.",
+      "without_claude": "Continue without Claude",
+      "working_hint": "You can close this window: open Import scripts again and you'll pick up where you left off.",
+      "slow": "It's taking longer than usual. You can wait or continue without Claude.",
+      "reconnecting": "Zil Ops isn't answering. We keep trying, and nothing is lost.",
+      "already_saved": "This import was already saved: this is its tab.",
+      "error_slow": "Sorting the document took too long. Try again.",
+      "error_locked": "The file has a password. Remove it or paste the text.",
+      "error_too_big": "The file is over {size} MB. Paste the text or save it without images.",
+      "error_network": "Zil Ops didn't answer. Your document is still here: try again.",
+      "error_expired": "This import expired. Sort the document again."
     }
   }
 }

@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "Esta publicação já foi publicada."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Sem o Claude: cada roteiro ficou com seu texto como veio, sem separar gancho, corpo e fechamento. Remova os que não servem e crie a aba.",
+      "without_claude": "Continuar sem o Claude",
+      "working_hint": "Você pode fechar esta janela: abra Importar roteiros de novo e continue de onde parou.",
+      "slow": "Está demorando mais que o normal. Você pode esperar ou continuar sem o Claude.",
+      "reconnecting": "O Zil Ops não está respondendo. Continuamos tentando e nada se perde.",
+      "already_saved": "Esta importação já tinha sido salva: esta é a aba dela.",
+      "error_slow": "A organização do documento demorou demais. Tente novamente.",
+      "error_locked": "O arquivo tem senha. Remova-a ou cole o texto.",
+      "error_too_big": "O arquivo tem mais de {size} MB. Cole o texto ou salve-o sem imagens.",
+      "error_network": "O Zil Ops não respondeu. Seu documento continua aqui: tente novamente.",
+      "error_expired": "Esta importação expirou. Organize o documento novamente."
+    }
   }
 }

@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "Tento príspevok už bol zverejnený."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Bez Claude: každý scenár si ponechal svoj text bez zmeny, bez rozdelenia na hook, telo a záver. Odstráňte tie, ktoré sem nepatria, a vytvorte kartu.",
+      "without_claude": "Pokračovať bez Claude",
+      "working_hint": "Toto okno môžete zavrieť: znova otvorte import scenárov a budete pokračovať tam, kde ste skončili.",
+      "slow": "Trvá to dlhšie ako zvyčajne. Môžete počkať alebo pokračovať bez Claude.",
+      "reconnecting": "Zil Ops neodpovedá. Skúšame to ďalej a nič sa nestratí.",
+      "already_saved": "Tento import už bol uložený: toto je jeho karta.",
+      "error_slow": "Usporiadanie dokumentu trvalo príliš dlho. Skúste to znova.",
+      "error_locked": "Súbor je chránený heslom. Odstráňte ho alebo vložte text.",
+      "error_too_big": "Súbor má viac ako {size} MB. Vložte text alebo ho uložte bez obrázkov.",
+      "error_network": "Zil Ops neodpovedal. Váš dokument je stále tu: skúste to znova.",
+      "error_expired": "Platnosť tohto importu vypršala. Usporiadajte dokument znova."
+    }
   }
 }

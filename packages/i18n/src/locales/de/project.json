@@ -876,5 +876,20 @@
     "changes_closed": {
       "published": "Dieser Beitrag ist bereits veröffentlicht."
     }
+  },
+  "zil_scripts": {
+    "import": {
+      "plain_text": "Ohne Claude: Jedes Skript behält seinen Text unverändert, ohne Trennung in Hook, Hauptteil und Schluss. Entfernen Sie, was nicht dazugehört, und erstellen Sie den Tab.",
+      "without_claude": "Ohne Claude fortfahren",
+      "working_hint": "Sie können dieses Fenster schließen: Öffnen Sie den Skript-Import erneut und machen Sie dort weiter, wo Sie aufgehört haben.",
+      "slow": "Es dauert länger als üblich. Sie können warten oder ohne Claude fortfahren.",
+      "reconnecting": "Zil Ops antwortet nicht. Wir versuchen es weiter, es geht nichts verloren.",
+      "already_saved": "Dieser Import war bereits gespeichert: Das ist sein Tab.",
+      "error_slow": "Das Sortieren des Dokuments hat zu lange gedauert. Versuchen Sie es erneut.",
+      "error_locked": "Die Datei ist passwortgeschützt. Entfernen Sie das Passwort oder fügen Sie den Text ein.",
+      "error_too_big": "Die Datei ist größer als {size} MB. Fügen Sie den Text ein oder speichern Sie sie ohne Bilder.",
+      "error_network": "Zil Ops hat nicht geantwortet. Ihr Dokument ist noch da: Versuchen Sie es erneut.",
+      "error_expired": "Dieser Import ist abgelaufen. Sortieren Sie das Dokument erneut."
+    }
   }
 }
