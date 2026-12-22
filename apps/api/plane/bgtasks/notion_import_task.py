@@ -53,6 +53,7 @@ from plane.utils.importers.notion.transformer import (
     NotionHTMLTransformer,
 )
 from plane.utils.state_group_matcher import match_state_group
+from plane.utils.zil_publication_guard import MOVE, held
 
 EXTERNAL_SOURCE = "notion"
 
@@ -330,13 +331,15 @@ def _import_with_parser(job, parser):
         ).first()
         if existing:
             existing.name = page["title"][:255]
-            if matched_state:
+            # what is scheduled in Metricool keeps its state and its day
+            scheduled = bool(held([existing.id], MOVE))
+            if matched_state and not scheduled:
                 existing.state = matched_state
             if matched_priority:
                 existing.priority = matched_priority
             if start_date:
                 existing.start_date = start_date
-            if target_date:
+            if target_date and not scheduled:
                 existing.target_date = target_date
             existing.save(created_by_id=user.id)
             plane_issues[uuid] = existing

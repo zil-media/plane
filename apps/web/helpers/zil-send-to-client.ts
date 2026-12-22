@@ -5,6 +5,8 @@
  */
 
 import type { TZilSendPreview, TZilSendResult } from "@plane/types";
+// helpers
+import { changeScheduled } from "@/helpers/zil-scheduled-change";
 // services
 import { ZilBrandService } from "@/services/zil-brand.service";
 
@@ -19,8 +21,11 @@ export const isZilReviewState = (stateName: string | undefined) =>
 
 export type TZilSendPrompt = { issueId: string; preview: TZilSendPreview };
 
+/** Sends it; null when it is scheduled in Metricool and the person chose to leave it there. */
+export type TZilSend = () => Promise<TZilSendResult | null>;
+
 /** Asks the person; on yes runs `send` (the dialog stays open meanwhile) and gives its result, null on no. */
-type TZilSendConfirm = (prompt: TZilSendPrompt, send: () => Promise<TZilSendResult>) => Promise<TZilSendResult | null>;
+type TZilSendConfirm = (prompt: TZilSendPrompt, send: TZilSend) => Promise<TZilSendResult | null>;
 
 let confirmSend: TZilSendConfirm | null = null;
 
@@ -54,8 +59,13 @@ export async function confirmSendToClient(
   if (!isZilReviewState(stateName) || !confirmSend) return { action: "proceed" };
   const preview = await zilBrandService.getSendPreview(workspaceSlug, projectId, issueId);
   if (!preview?.required) return { action: "proceed" };
-  const sent = await confirmSend({ issueId, preview }, () =>
-    zilBrandService.sendToClient(workspaceSlug, projectId, issueId)
-  );
+  const sent = await confirmSend({ issueId, preview }, async () => {
+    let result: TZilSendResult | null = null;
+    // one already scheduled asks first, and is taken out of Metricool before it goes back to the client
+    await changeScheduled(workspaceSlug, projectId, [issueId], { kind: "state" }, async () => {
+      result = await zilBrandService.sendToClient(workspaceSlug, projectId, issueId);
+    });
+    return result;
+  });
   return sent ? { action: "sent", sent } : { action: "cancelled" };
 }

@@ -12,11 +12,11 @@ import { setToast } from "@plane/blocks/toast";
 import type { TZilSendResult } from "@plane/types";
 // helpers
 import { registerZilSendConfirm } from "@/helpers/zil-send-to-client";
-import type { TZilSendPrompt } from "@/helpers/zil-send-to-client";
+import type { TZilSend, TZilSendPrompt } from "@/helpers/zil-send-to-client";
 
 type Pending = {
   prompt: TZilSendPrompt;
-  send: () => Promise<TZilSendResult>;
+  send: TZilSend;
   resolve: (result: TZilSendResult | null) => void;
   reject: (error: unknown) => void;
 };
@@ -60,7 +60,7 @@ export function ZilSendToClientDialog() {
     setSubmitting(true);
     try {
       const result = await pending.send();
-      setToast({ type: "success", title: t("zil_brand.send_done") });
+      if (result) setToast({ type: "success", title: t("zil_brand.send_done") });
       pending.resolve(result);
     } catch (error) {
       setToast({ type: "error", title: t("zil_brand.send_failed") });

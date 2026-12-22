@@ -6,10 +6,12 @@
 people edit, delete and restore behind Ops' back."""
 
 from datetime import datetime, time, timedelta
+from unittest.mock import Mock
 
 import pytest
 from django.utils import timezone
 
+from plane.app.views.project import zil_publication_sheets
 from plane.db.models import (
     Issue,
     IssueLabel,
@@ -840,6 +842,18 @@ class TestEndpoints:
         reel.refresh_from_db()
         assert reel.deleted_at is None
 
+    def test_a_scheduled_post_isnt_sent_back_to_the_client(self, client, url, brand, scheduled, reel):
+        portal, _ = ZilClientPortal.objects.get_or_create(project=brand.project)
+        ZilClientPortal.objects.filter(pk=portal.pk).update(enabled=True)
+        to_client = f"{url}/zil-portal/posts/{reel.id}/send/"
+        answer = client.post(to_client, format="json")
+        assert (answer.status_code, answer.json()["code"]) == (409, "publication_scheduled")
+        reel.refresh_from_db()
+        assert reel.state.name == "Programado"
+        assert not ZilPostReview.objects.filter(issue=reel).exists()
+        client.post(f"{url}/zil-publications/posts/{reel.id}/action/", {"action": "cancel"}, format="json")
+        assert client.post(to_client, format="json").status_code == 200
+
     def test_cancelled_first_it_can_be_deleted(self, client, url, scheduled, reel, writes, session_client, create_user):
         action = f"{url}/zil-publications/posts/{reel.id}/action/"
         assert client.post(action, {"action": "cancel"}, format="json").json()["results"] == {"instagram": {"ok": True}}
@@ -873,6 +887,27 @@ class TestEndpoints:
         ZilMetricoolPost.objects.filter(post_uuid=scheduled.post_uuid).update(removed_at=timezone.now())
         assert client.get(f"{base}/states/").json()[str(reel.id)]["removed"] == ["instagram"]
         assert client.get(f"{base}/posts/{reel.id}/").json()["targets"][0]["removed"] is True
+
+    def test_a_picture_comes_whole_and_a_video_in_pieces(self, client, url, reel, files, monkeypatch):
+        files[reel.id] = [VIDEO, picture("foto", key="asset:00000000-0000-0000-0000-000000000002")]
+        asked = []
+
+        def stream(address, headers, **_):
+            asked.append(headers)
+            answer = Mock(status_code=206 if headers else 200, headers={"Content-Length": "3"})
+            answer.iter_content.return_value = [b"abc"]
+            return answer
+
+        monkeypatch.setattr(zil_publication_sheets.requests, "get", stream)
+        monkeypatch.setattr(zil_publication_sheets.FileAsset.objects, "filter", lambda **_: Mock())
+        monkeypatch.setattr(zil_publication_sheets, "S3Storage", Mock())
+        media = f"{url}/zil-publications/posts/{reel.id}/media/"
+        for file in files[reel.id]:
+            answer = client.get(media, {"key": file["key"]}, HTTP_RANGE="bytes=0-9")
+            assert b"".join(answer.streaming_content) == b"abc"
+            assert answer["Content-Type"] == file["type"]
+        assert asked == [{"Range": "bytes=0-9"}, {}]
+        assert client.get(media, {"key": "asset:de-otro"}).status_code == 404
 
     def test_a_date_saved_in_the_ficha_goes_to_metricool(self, client, url, scheduled, reel, writes):
         sheet = f"{url}/zil-publications/posts/{reel.id}/"

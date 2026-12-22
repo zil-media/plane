@@ -622,6 +622,7 @@ class ZilProjectPostSendEndpoint(BaseAPIView):
 
         from plane.bgtasks.issue_activities_task import issue_activity
         from plane.utils.zil_client_portal import send_to_client
+        from plane.utils.zil_publication_guard import STATE, refusal
 
         context = self._context(slug, project_id, issue_id)
         if context is None:
@@ -629,6 +630,9 @@ class ZilProjectPostSendEndpoint(BaseAPIView):
         _, portal, issue = context
         if not portal.enabled:
             return Response({"error": "Turn the portal on first"}, status=status.HTTP_409_CONFLICT)
+        held = refusal([issue.id], STATE)
+        if held:
+            return Response(held, status=status.HTTP_409_CONFLICT)
         result = send_to_client(portal, issue, request.user)
         if result is None:
             return Response({"error": "The project has no review state"}, status=status.HTTP_409_CONFLICT)
