@@ -283,6 +283,10 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             setToast({ type: "warning", title: t("zil_scripts.conflict") });
             return;
           }
+          if (body?.code === "publication_scheduled") {
+            setToast({ type: "error", title: t("zil_brand.publish.script_held") });
+            return;
+          }
           setToast({ type: "error", title: t("zil_scripts.load_error") });
         }
       },
@@ -369,9 +373,10 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       setScriptId(rest[Math.min(index, rest.length - 1)]?.id ?? null);
       setConfirmingDelete(false);
       setToast({ type: "success", title: t("zil_scripts.deleted") });
-    } catch {
+    } catch (deleteError) {
+      const held = (deleteError as { code?: string } | undefined)?.code === "publication_scheduled";
       setConfirmingDelete(false);
-      setToast({ type: "error", title: t("zil_scripts.delete_error") });
+      setToast({ type: "error", title: t(held ? "zil_brand.publish.script_held" : "zil_scripts.delete_error") });
     } finally {
       setDeleting(false);
     }

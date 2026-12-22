@@ -14,6 +14,8 @@ import { useTranslation } from "@plane/i18n";
 import { ChevronLeftOutline, ChevronRightOutline } from "@makeplane/propel/icons";
 import type { TSupportedFilterForUpdate } from "@plane/types";
 import { Row } from "@plane/blocks/layout";
+// components
+import { ScheduleButton } from "@/components/zil-publications/schedule-button";
 // icons
 import { useCalendarView } from "@/hooks/store/use-calendar-view";
 import type { ICycleIssuesFilter } from "@/store/issue/cycle";
@@ -122,6 +124,7 @@ export const CalendarHeader = observer(function CalendarHeader(props: ICalendarH
         <CalendarMonthsDropdown issuesFilterStore={issuesFilterStore} />
       </div>
       <div className="flex items-center gap-1.5">
+        <ScheduleButton month={activeMonthDate.getFullYear() * 12 + activeMonthDate.getMonth()} />
         <Button variant="secondary" size="md" stretch="auto" label={t("common.today")} onClick={handleToday} />
         <CalendarOptionsDropdown issuesFilterStore={issuesFilterStore} updateFilters={updateFilters} />
       </div>

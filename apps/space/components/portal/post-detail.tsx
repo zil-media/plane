@@ -304,8 +304,9 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
       });
       // the calendar's colors and the "Para revisar" cards follow
       void mutate((key) => typeof key === "string" && key.startsWith(`PORTAL_POSTS_${projectId}_`));
-    } catch {
-      setToast({ type: "error", title: t("zil_portal.approve_error") });
+    } catch (failure) {
+      const scheduled = (failure as { code?: string } | undefined)?.code === "scheduled";
+      setToast({ type: "error", title: t(scheduled ? "zil_portal.undo_scheduled" : "zil_portal.approve_error") });
       void mutatePost();
     } finally {
       setApproving(false);
@@ -505,7 +506,18 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
                     ))}
                   </PostMediaStrip>
                 )}
-                <PortalContent id={post.id} projectId={projectId} html={post.description_html} />
+                {post.copy ? (
+                  post.copy.map(({ networks, text }) => (
+                    <div key={networks.join()} className="space-y-1">
+                      {(post.copy?.length ?? 0) > 1 && (
+                        <p className="text-13 text-tertiary first-letter:uppercase">{networks.join(", ")}</p>
+                      )}
+                      <p className="text-14 break-words whitespace-pre-line text-primary">{text}</p>
+                    </div>
+                  ))
+                ) : (
+                  <PortalContent id={post.id} projectId={projectId} html={post.description_html} />
+                )}
                 {post.links.length > 0 && (
                   <ul className="space-y-1">
                     {post.links.map((link) => (

@@ -64,11 +64,17 @@ export function MetricoolAccountField({ workspaceSlug, projectId, brandName }: P
       await action();
       done();
     } catch (failure) {
-      const taken = (failure as { code?: string } | undefined)?.code === "taken";
+      const code = (failure as { code?: string } | undefined)?.code;
       setToast({
         type: "error",
         title: t("toast.error"),
-        message: t(taken ? "zil_brand.publications.account_taken" : "zil_brand.publications.link_error"),
+        message: t(
+          code === "taken"
+            ? "zil_brand.publications.account_taken"
+            : code === "in_use"
+              ? "zil_brand.publish.account_in_use"
+              : "zil_brand.publications.link_error"
+        ),
       });
     } finally {
       setBusy(false);

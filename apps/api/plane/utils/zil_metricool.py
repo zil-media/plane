@@ -53,6 +53,16 @@ def sending_enabled():
     return metricool_enabled() and os.environ.get("METRICOOL_SEND") == "1"
 
 
+def _words(response):
+    """Why it said no, for a person: its message when it gives one, or all it answered."""
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    said = [body.get(name) for name in ("detail", "message", "title")] if isinstance(body, dict) else []
+    return next((text for text in said if isinstance(text, str) and text), response.text)[:500]
+
+
 def _call(method, path, body=None, **params):
     writes = method != "GET"
     try:
@@ -76,7 +86,7 @@ def _call(method, path, body=None, **params):
     if response.status_code == 429:
         raise MetricoolError("busy")
     if writes and 400 <= response.status_code < 500:
-        raise MetricoolError("rejected", response.text[:500])
+        raise MetricoolError("rejected", _words(response))
     if not 200 <= response.status_code < 300:
         raise MetricoolError("unknown" if writes else "down")
     if response.status_code == 204 or (writes and not response.content):

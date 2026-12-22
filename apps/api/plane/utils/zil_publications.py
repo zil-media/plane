@@ -352,25 +352,45 @@ def _problems(account, handles, now):
     return problems
 
 
-def _reconcile(account, problems, now):
-    """Open, update and close the account's alerts so they are exactly its problems. What a person
-    closed stays closed for the same evidence, except a connection: a day later it counts again."""
-    is_open = {alert.key: alert for alert in Alert.objects.filter(account=account, resolved_at__isnull=True)}
+def refresh_alerts(zil_brand_id, now=None):
+    """The alerts of what was scheduled from Ops, as they are now, without reading Metricool."""
+    from plane.utils import zil_publication_watch as ours
+
+    now = now or timezone.now()
+    account = ZilMetricoolAccount.objects.filter(zil_brand_id=zil_brand_id).first()
+    if account is not None:
+        _reconcile(account, lambda: ours.problems(account, now), now, OURS)
+
+
+def _reconcile(account, find, now, kinds=None):
+    """Open, update and close the account's alerts (or only those of some kinds) so they are exactly
+    the problems `find` gives. What a person closed stays closed for the same evidence, except a
+    connection: a day later it counts again."""
+    with transaction.atomic():
+        # one at a time: two sends of the same post end together
+        ZilMetricoolAccount.objects.select_for_update().get(pk=account.pk)
+        _settle_alerts(account, find(), now, kinds)
+
+
+def _settle_alerts(account, problems, now, kinds):
+    open_now = Alert.objects.filter(account=account, resolved_at__isnull=True)
+    if kinds is not None:
+        open_now = open_now.filter(kind__in=kinds)
+    is_open = {alert.key: alert for alert in open_now}
     closed_by_hand = set(
         Alert.objects.filter(account=account, resolved_by__isnull=False, key__in=problems)
         .exclude(kind=Alert.CONNECTION, resolved_at__lt=now - SOON)
         .values_list("key", "evidence")
     )
-    with transaction.atomic():
-        for key, alert in is_open.items():
-            if key not in problems:
-                alert.resolved_at = now
-                alert.save(update_fields=["resolved_at", "updated_at"])
-        for key, fields in problems.items():
-            if key in is_open:
-                Alert.objects.filter(pk=is_open[key].pk).update(**{**fields, "updated_at": now})
-            elif (key, fields["evidence"]) not in closed_by_hand:
-                Alert.objects.create(account=account, key=key, opened_at=now, **fields)
+    for key, alert in is_open.items():
+        if key not in problems:
+            alert.resolved_at = now
+            alert.save(update_fields=["resolved_at", "updated_at"])
+    for key, fields in problems.items():
+        if key in is_open:
+            Alert.objects.filter(pk=is_open[key].pk).update(**{**fields, "updated_at": now})
+        elif (key, fields["evidence"]) not in closed_by_hand:
+            Alert.objects.create(account=account, key=key, opened_at=now, **fields)
 
 
 # ---------------------------------------------------------------------------
@@ -761,7 +781,7 @@ def _apply(account, posts, window, full, handles, now):
 
     _store(account, posts, window, full, now)
     ours.settle(account, now)
-    _reconcile(account, {**_problems(account, handles, now), **ours.problems(account, now)}, now)
+    _reconcile(account, lambda: {**_problems(account, handles, now), **ours.problems(account, now)}, now)
 
 
 def _unreadable(account, now):

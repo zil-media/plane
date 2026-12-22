@@ -51,7 +51,7 @@ from .zil_publications import _iso, _person
 
 MAX_ITEMS = 60
 MAX_TEXT = 20000
-MAX_PREVIEW = 300 * 1024
+MAX_PREVIEW = 80 * 1024
 STREAM_PIECE = 8 * 1024 * 1024
 USERNAME = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 PREVIEW = re.compile(r"^data:image/jpeg;base64,[A-Za-z0-9+/=]+$")
@@ -535,6 +535,7 @@ class ZilPublicationPlanEndpoint(PublicationBase):
                 "from_ops": bool(context.account and context.account.from_ops),
                 "paused": bool(context.account and context.account.paused_at),
                 "linked": context.account is not None,
+                "handles": context.account.handles if context.account else {},
                 "posts": [serialize_sheet(fichas[issue.id], issue, context, now, full=False) for issue in issues],
             },
             status=status.HTTP_200_OK,
@@ -811,7 +812,11 @@ class ZilPublicationMediaEndpoint(PublicationBase):
         file = known.get(key) or {file["key"]: file for file in media.item_files(issue)}.get(key)
         if file is None or file.get("broken"):
             raise Refused("not_found", status.HTTP_404_NOT_FOUND)
-        upstream = self._open(file, self._piece(request.headers.get("Range")))
+        piece = self._piece(request.headers.get("Range"))
+        if file["type"].startswith("image/"):
+            # a picture is asked for whole, and part of one doesn't draw
+            piece = None
+        upstream = self._open(file, piece)
         if upstream is None:
             raise Refused("not_found", status.HTTP_404_NOT_FOUND)
 
@@ -855,7 +860,8 @@ class ZilPublicationMediaEndpoint(PublicationBase):
         if not address:
             return None
         try:
-            response = requests.get(address, headers={"Range": piece}, stream=True, timeout=(4, 30))
+            headers = {"Range": piece} if piece else {}
+            response = requests.get(address, headers=headers, stream=True, timeout=(4, 30))
         except requests.RequestException:
             return None
         return response if response.status_code in (200, 206) else None

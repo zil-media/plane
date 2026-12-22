@@ -13,10 +13,16 @@ import { Icon } from "@makeplane/propel/components/icon";
 import { setToast } from "@plane/blocks/toast";
 import { cn, copyTextToClipboard } from "@plane/utils";
 // services
-import type { TZilAlertAction, TZilPublicationAlert, TZilPublicationWatch } from "@/services/zil-publications.service";
+import type {
+  TZilAlertAction,
+  TZilPublicationAlert,
+  TZilPublicationAlertKind,
+  TZilPublicationWatch,
+} from "@/services/zil-publications.service";
 import { ZilPublicationsService } from "@/services/zil-publications.service";
 // local imports
-import { firstLine, formatBrandDate, kindKey, networkName } from "./helpers";
+import { causeText, firstLine, formatBrandDate, kindKey, networkName } from "./helpers";
+import { PublicationDialog } from "./publication-dialog";
 
 const zilPublicationsService = new ZilPublicationsService();
 
@@ -33,6 +39,23 @@ export function WatchStatus({ watch }: { watch: TZilPublicationWatch }) {
   return <p className="text-13 text-tertiary">{t("zil_brand.publications.checked", { when: when ?? "" })}</p>;
 }
 
+/** These close once the thing itself is done, in the post's own dialog or by Metricool coming back. */
+const CLOSED_BY_DOING = new Set<TZilPublicationAlertKind>([
+  "service",
+  "not_sent",
+  "send_unconfirmed",
+  "edited",
+  "removed",
+  "restored",
+  "different",
+  "orphan",
+  "client_changes",
+  "client_undo",
+  "reason",
+  "by_hand",
+  "brand_stopped",
+]);
+
 type TAlertRowProps = {
   alert: TZilPublicationAlert;
   /** where to act on it; none for Metricool's own trouble, which closes by itself */
@@ -45,16 +68,21 @@ function AlertRow({ alert, projectId, workspaceSlug, onChanged }: TAlertRowProps
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const { post } = alert;
+  const [open, setOpen] = useState(false);
+  const { publication } = alert;
   const variant = alert.kind === "service" && alert.cause === "auth" ? "service_auth" : alert.kind;
   const title = t(`zil_brand.publications.alert_${variant}`, {
     network: networkName(alert.network),
     detail: alert.detail,
   });
-  const hint = t(
-    alert.kind === "failed"
-      ? `zil_brand.publications.cause_${alert.cause || "unknown"}`
-      : `zil_brand.publications.alert_${variant}_hint`
-  );
+  const hint =
+    alert.kind === "not_sent"
+      ? causeText(t, alert)
+      : t(
+          alert.kind === "failed"
+            ? `zil_brand.publications.cause_${alert.cause || "unknown"}`
+            : `zil_brand.publications.alert_${variant}_hint`
+        );
 
   const act = async (action: TZilAlertAction) => {
     if (!projectId) return;
@@ -96,6 +124,7 @@ function AlertRow({ alert, projectId, workspaceSlug, onChanged }: TAlertRowProps
                 .join(" · ")}
             </span>
           )}
+          {!post && publication && <span className="truncate text-13 text-secondary">{publication.title}</span>}
           <span className="text-12 text-tertiary">
             {[alert.at_risk > 0 && t("zil_brand.publications.at_risk", { count: alert.at_risk }), hint]
               .filter(Boolean)
@@ -110,6 +139,15 @@ function AlertRow({ alert, projectId, workspaceSlug, onChanged }: TAlertRowProps
       </div>
       {projectId && (
         <div className="flex flex-wrap items-center gap-2 pl-7">
+          {publication && (
+            <Button
+              variant="secondary"
+              size="xs"
+              stretch="auto"
+              label={t("zil_brand.publish.open_post")}
+              onClick={() => setOpen(true)}
+            />
+          )}
           {alert.client_message && (
             <Button
               variant="secondary"
@@ -128,7 +166,7 @@ function AlertRow({ alert, projectId, workspaceSlug, onChanged }: TAlertRowProps
             label={t(alert.taken_by ? "zil_brand.publications.release" : "zil_brand.publications.take")}
             onClick={() => void act(alert.taken_by ? "release" : "take")}
           />
-          {alert.kind !== "service" && (
+          {!CLOSED_BY_DOING.has(alert.kind) && (
             <Button
               variant="secondary"
               size="xs"
@@ -154,6 +192,17 @@ function AlertRow({ alert, projectId, workspaceSlug, onChanged }: TAlertRowProps
             </a>
           )}
         </div>
+      )}
+      {open && projectId && publication && (
+        <PublicationDialog
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          issueId={publication.issue_id}
+          onClose={() => {
+            setOpen(false);
+            void onChanged();
+          }}
+        />
       )}
     </li>
   );

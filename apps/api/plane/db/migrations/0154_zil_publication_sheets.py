@@ -13,6 +13,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AlterField(
+            model_name="zilpublicationalert",
+            name="cause",
+            field=models.CharField(blank=True, default="", max_length=24),
+        ),
         migrations.AddField(
             model_name='zilbrandops',
             name='note',

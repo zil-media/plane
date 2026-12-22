@@ -31,6 +31,7 @@ import { EIssueServiceType, EIssueLayoutTypes } from "@plane/types";
 import { convertToISODateString } from "@plane/utils";
 // plane web imports
 // services
+import { changeOf, changeScheduled } from "@/helpers/zil-scheduled-change";
 import { confirmSendToClient, isZilReviewState } from "@/helpers/zil-send-to-client";
 import { CycleService } from "@/services/cycle.service";
 import { IssueArchiveService, IssueService } from "@/services/issue";
@@ -622,7 +623,15 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
       } as TIssue);
 
       // call API to update the issue
-      await this.issueService.patchIssue(workspaceSlug, projectId, issueId, data);
+      // Zil: what is scheduled in Metricool asks first, and changes there before it changes here
+      const changed = await changeScheduled(workspaceSlug, projectId, [issueId], changeOf(data), () =>
+        this.issueService.patchIssue(workspaceSlug, projectId, issueId, data)
+      );
+      if (!changed) {
+        this.rootIssueStore.issues.updateIssue(issueId, issueBeforeUpdate ?? {});
+        this.updateIssueList(issueBeforeUpdate, { ...issueBeforeUpdate, ...data } as TIssue);
+        return;
+      }
 
       // call fetch Parent Stats
       this.fetchParentStats(workspaceSlug, projectId);
@@ -647,7 +656,14 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     this.updateParentStats(issueBeforeRemoval, undefined);
 
     // Male API call
-    await this.issueService.deleteIssue(workspaceSlug, projectId, issueId);
+    // Zil: what is scheduled in Metricool is cancelled there first, if the person says so
+    const deleted = await changeScheduled(workspaceSlug, projectId, [issueId], { kind: "delete" }, () =>
+      this.issueService.deleteIssue(workspaceSlug, projectId, issueId)
+    );
+    if (!deleted) {
+      this.updateParentStats(undefined, issueBeforeRemoval);
+      throw new Error("Still scheduled in Metricool");
+    }
     // Remove from Respective issue Id list
     runInAction(() => {
       this.removeIssueFromList(issueId);
@@ -669,13 +685,21 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     // update parent stats optimistically
     this.updateParentStats(issueBeforeArchive, undefined);
     // Male API call
-    const response = await this.issueArchiveService.archiveIssue(workspaceSlug, projectId, issueId);
+    let response: { archived_at: string } | undefined;
+    await changeScheduled(workspaceSlug, projectId, [issueId], { kind: "archive" }, async () => {
+      response = await this.issueArchiveService.archiveIssue(workspaceSlug, projectId, issueId);
+    });
+    if (!response) {
+      this.updateParentStats(undefined, issueBeforeArchive);
+      throw new Error("Still scheduled in Metricool");
+    }
+    const archivedAt = response.archived_at;
     // call fetch Parent stats
     this.fetchParentStats(workspaceSlug, projectId);
     runInAction(() => {
       // Update the Archived at of the issue from store
       this.rootIssueStore.issues.updateIssue(issueId, {
-        archived_at: response.archived_at,
+        archived_at: archivedAt,
       });
       // Since Archived remove the issue Id from the current store
       this.removeIssueFromList(issueId);
@@ -723,7 +747,11 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
    */
   async removeBulkIssues(workspaceSlug: string, projectId: string, issueIds: string[]) {
     // Make API call to bulk delete issues
-    const response = await this.issueService.bulkDeleteIssues(workspaceSlug, projectId, { issue_ids: issueIds });
+    let response: Awaited<ReturnType<typeof this.issueService.bulkDeleteIssues>>;
+    const deleted = await changeScheduled(workspaceSlug, projectId, issueIds, { kind: "delete" }, async () => {
+      response = await this.issueService.bulkDeleteIssues(workspaceSlug, projectId, { issue_ids: issueIds });
+    });
+    if (!deleted) throw new Error("Still scheduled in Metricool");
     // call fetch parent stats
     this.fetchParentStats(workspaceSlug, projectId);
     // Remove issues from the store
@@ -743,7 +771,12 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
    * @param issueIds
    */
   bulkArchiveIssues = async (workspaceSlug: string, projectId: string, issueIds: string[]) => {
-    const response = await this.issueService.bulkArchiveIssues(workspaceSlug, projectId, { issue_ids: issueIds });
+    let response: { archived_at: string } | undefined;
+    await changeScheduled(workspaceSlug, projectId, issueIds, { kind: "archive" }, async () => {
+      response = await this.issueService.bulkArchiveIssues(workspaceSlug, projectId, { issue_ids: issueIds });
+    });
+    if (!response) throw new Error("Still scheduled in Metricool");
+    const archivedAt = response.archived_at;
 
     runInAction(() => {
       issueIds.forEach((issueId) => {
@@ -752,7 +785,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
           projectId,
           issueId,
           {
-            archived_at: response.archived_at,
+            archived_at: archivedAt,
           },
           false
         );
@@ -829,7 +862,14 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
         }
       });
 
-      await this.issueService.updateIssueDates(workspaceSlug, projectId, updates);
+      // Zil: what is scheduled in Metricool asks first, and moves there before it moves here
+      const dates = Object.fromEntries(
+        updates.flatMap(({ id, target_date }) => (target_date ? [[id, target_date]] : []))
+      );
+      const moved = await changeScheduled(workspaceSlug, projectId, Object.keys(dates), { kind: "move", dates }, () =>
+        this.issueService.updateIssueDates(workspaceSlug, projectId, updates)
+      );
+      if (!moved) throw new Error("Still scheduled in Metricool");
     } catch (e) {
       runInAction(() => {
         // oxlint-disable-next-line no-shadow

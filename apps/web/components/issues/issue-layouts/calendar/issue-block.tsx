@@ -18,10 +18,14 @@ import { Tooltip } from "@makeplane/propel/components/tooltip";
 import type { TIssue } from "@plane/types";
 import { ControlLink } from "@plane/blocks/layout";
 import { cn, generateWorkItemLink } from "@plane/utils";
+// components
+import { networkName } from "@/components/zil-publications/helpers";
+import { TargetIcon } from "@/components/zil-publications/sheet-parts";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useZilProjectBrandProject, useZilVideoAlerts } from "@/hooks/use-zil-brands";
+import { useZilPublicationMarks } from "@/hooks/use-zil-publications";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useFeatureFlag } from "@/hooks/use-feature-flag";
@@ -56,6 +60,10 @@ export const CalendarIssueBlock = observer(
     const videoDown = issue ? (videoAlerts[issue.id] ?? []).length > 0 : false;
     // a brand's post shows the hour it goes out (its due time)
     const isBrand = !!useZilProjectBrandProject(workspaceSlug?.toString(), issue?.project_id ?? undefined);
+    const mark = useZilPublicationMarks(workspaceSlug?.toString(), issue?.project_id ?? undefined)[issue?.id];
+    const markText = mark?.state
+      ? `${mark.networks.map(networkName).join(", ")}: ${t(`zil_brand.publish.state_${mark.state}`)}`
+      : "";
     const { getProjectStates } = useProjectState();
     const { getIsIssuePeeked } = useIssueDetail();
     const { handleRedirection } = useIssuePeekOverviewRedirection(isEpic);
@@ -175,6 +183,13 @@ export const CalendarIssueBlock = observer(
                           className="size-3 flex-shrink-0 text-warning-primary"
                           aria-label={t("zil_brand.drive_down_calendar")}
                         />
+                      </Tooltip>
+                    )}
+                    {mark?.state && (
+                      <Tooltip label={markText} disabled={isMobile}>
+                        <span className="flex-shrink-0" role="img" aria-label={markText}>
+                          <TargetIcon state={mark.state} className="size-3" />
+                        </span>
                       </Tooltip>
                     )}
                     {isChecklistEnabled && checklistTotal > 0 && (

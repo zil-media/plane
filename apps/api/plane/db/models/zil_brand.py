@@ -809,7 +809,7 @@ class ZilPublicationAlert(BaseModel):
     key = models.CharField(max_length=128)
     evidence = models.CharField(max_length=128, blank=True, default="")
     # why, when it is known: "connection", "privacy", "file" or "unknown", and Metricool's own words
-    cause = models.CharField(max_length=16, blank=True, default="")
+    cause = models.CharField(max_length=24, blank=True, default="")
     detail = models.TextField(blank=True, default="")
     # the posts still to go out that depend on it
     at_risk = models.PositiveIntegerField(default=0)

@@ -9,18 +9,26 @@ import { orderBy } from "lodash-es";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 // plane imports
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
+import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
+import { setToast } from "@plane/blocks/toast";
 import { cn } from "@plane/utils";
 // components
 import { AttentionList, WatchStatus } from "@/components/zil-publications/attention-list";
 import { MonthSwitcher, currentMonthIndex, monthParam } from "@/components/zil-publications/month-switcher";
+import { errorCode, whyText } from "@/components/zil-publications/helpers";
 // hooks
+import { useUserPermissions } from "@/hooks/store/user";
 import { useZilBoard } from "@/hooks/use-zil-publications";
 import type { TZilBoardBrand } from "@/services/zil-publications.service";
+import { ZilPublicationsService } from "@/services/zil-publications.service";
 // local imports
 import { ZilBrandLogo } from "./brand-logo";
+
+const zilPublicationsService = new ZilPublicationsService();
 
 type TPendingFilter = "all" | "client" | "team";
 type TStatus = "not_started" | "in_progress" | "sent" | "approved" | "scheduled";
@@ -232,6 +240,24 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
   const [pending, setPending] = useState<TPendingFilter>("all");
   const { data, error, mutate } = useZilBoard(workspaceSlug, monthParam(monthIndex));
 
+  const { allowPermissions } = useUserPermissions();
+  const isAdmin = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE, workspaceSlug);
+  const [stopping, setStopping] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pauseAll = async (paused: boolean) => {
+    setBusy(true);
+    try {
+      await zilPublicationsService.pauseAll(workspaceSlug, paused);
+      setToast({ type: "success", title: t(paused ? "zil_brand.publish.pausing" : "zil_brand.publish.resuming") });
+      await mutate();
+    } catch (failure) {
+      setToast({ type: "error", title: t("toast.error"), message: whyText(t, errorCode(failure)) });
+    } finally {
+      setBusy(false);
+      setStopping(false);
+    }
+  };
+
   // most pending first; the brand name keeps ties stable
   const rows = useMemo(
     () =>
@@ -262,8 +288,39 @@ export function ZilCmBoard({ workspaceSlug }: Props) {
             data?.watch && <WatchStatus watch={data.watch} />
           )}
         </div>
-        <MonthSwitcher monthIndex={monthIndex} onChange={setMonthIndex} />
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthSwitcher monthIndex={monthIndex} onChange={setMonthIndex} />
+          {isAdmin && data?.enabled && (
+            <>
+              <Button
+                variant="secondary"
+                size="md"
+                stretch="auto"
+                label={t("zil_brand.publish.pause_all")}
+                onClick={() => setStopping(true)}
+              />
+              <Button
+                variant="secondary"
+                size="md"
+                stretch="auto"
+                disabled={busy}
+                label={t("zil_brand.publish.resume_all")}
+                onClick={() => void pauseAll(false)}
+              />
+            </>
+          )}
+        </div>
       </div>
+      <ConfirmDialog
+        isOpen={stopping}
+        isSubmitting={busy}
+        handleClose={() => setStopping(false)}
+        handleSubmit={() => void pauseAll(true)}
+        title={t("zil_brand.publish.pause_all_title")}
+        content={t("zil_brand.publish.pause_content")}
+        primaryButtonText={{ default: t("zil_brand.publish.pause_all"), loading: t("zil_brand.publish.working") }}
+        secondaryButtonText={t("zil_brand.publish.back")}
+      />
 
       {data && (
         <AttentionList alerts={data.alerts} workspaceSlug={workspaceSlug} limit={3} onChanged={() => mutate()} />

@@ -179,7 +179,9 @@ def tasks(monkeypatch):
 
 
 @pytest.fixture
-def brand(account, writes, files, tasks):
+def brand(account, writes, files, tasks, monkeypatch):
+    # the posts go out some days after today: which day that is doesn't matter to a test
+    monkeypatch.setattr("plane.utils.zil_publication_rules.holiday", lambda day: None)
     account.from_ops = True
     account.save()
     return sheets.mapping_of(account_project(account))
@@ -409,6 +411,20 @@ class TestSchedule:
         assert send.schedule([issue], brand, cm)[issue.id] == {"networks": ["tiktok"]}
         tasks.run()
         assert len(writes.posts["1"]) == 2
+
+    def test_what_needs_attention_is_up_to_date_without_waiting_for_the_watch(
+        self, reel, brand, cm, tasks, writes, django_capture_on_commit_callbacks
+    ):
+        writes.refuse["create"] = "rejected"
+        send.schedule([reel], brand, cm)
+        with django_capture_on_commit_callbacks(execute=True):
+            tasks.run()
+        assert kinds() == ["not_sent"]
+        writes.refuse.clear()
+        send.schedule([reel], brand, cm)
+        with django_capture_on_commit_callbacks(execute=True):
+            tasks.run()
+        assert kinds() == []
 
     def test_an_answer_that_never_came_is_looked_for_and_not_repeated(self, reel, brand, cm, tasks, writes):
         writes.lose.add("create")

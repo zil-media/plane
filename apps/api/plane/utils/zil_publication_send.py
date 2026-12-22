@@ -71,7 +71,12 @@ class SendError(Exception):
 
 
 def note(publication, kind, actor=None, network="", **data):
+    """Write down what happened. What needs attention is looked at again right away: a post that just
+    went in can't keep saying it didn't until the next round of the watch."""
+    from plane.utils.zil_publications import refresh_alerts
+
     ZilPublicationEvent.objects.create(publication=publication, actor=actor, network=network, kind=kind, data=data)
+    transaction.on_commit(lambda: refresh_alerts(publication.zil_brand_id), robust=True)
 
 
 def _local(moment):
@@ -795,6 +800,8 @@ def _cancelled(target, user):
 def pause_brand(account, user):
     """Stop everything ahead in the account, what was loaded straight in Metricool too. Returns
     {"stopped": n, "failed": [titles]}."""
+    from plane.utils.zil_publications import refresh_alerts
+
     ZilMetricoolAccount.objects.filter(pk=account.pk).update(paused_at=timezone.now(), paused_by=user)
     account.refresh_from_db()
     ours = {
@@ -815,6 +822,7 @@ def pause_brand(account, user):
         except (SendError, MetricoolError) as exc:
             logger.warning("post not paused", extra={"post": post.post_uuid, "code": exc.code})
             failed.append({"post": str(post.pk), "error": exc.code})
+    refresh_alerts(account.zil_brand_id)
     return {"stopped": stopped, "failed": failed}
 
 
@@ -838,6 +846,8 @@ def _find_post(account, post):
 def resume_brand(account, user):
     """Let what was paused go out again. What passed its hour meanwhile stays paused and is returned as
     `late`: a person gives it another."""
+    from plane.utils.zil_publications import refresh_alerts
+
     ZilMetricoolAccount.objects.filter(pk=account.pk).update(paused_at=None, paused_by=None)
     account.refresh_from_db()
     ours = {
@@ -867,6 +877,7 @@ def resume_brand(account, user):
             resumed += 1
         except (SendError, MetricoolError) as exc:
             failed.append({"post": str(post.pk), "error": exc.code})
+    refresh_alerts(account.zil_brand_id)
     return {"resumed": resumed, "late": late, "failed": failed}
 
 

@@ -18,8 +18,8 @@ export type TZilPortalBrand = {
   preview?: boolean;
 };
 
-/** The four statuses the client reads instead of Ops' states (translated in the portal). */
-export type TZilPortalStatus = "preparing" | "review" | "scheduled" | "published";
+/** The statuses the client reads instead of Ops' states (translated in the portal). */
+export type TZilPortalStatus = "preparing" | "review" | "approved" | "scheduled" | "published";
 
 export type TZilPortalMedia = {
   /** an attachment's id, or "drive:<file id>" */
@@ -84,6 +84,8 @@ export type TZilPortalPostScript = Pick<
 
 export type TZilPortalPostDetail = TZilPortalPost & {
   description_html: string;
+  /** the text exactly as it goes out, one per different text; null until the team prepared it */
+  copy?: { networks: string[]; text: string }[] | null;
   media: TZilPortalMedia[];
   links: { title: string; url: string }[];
   /** the script the client approved for this post, as they read it (never the team's unsent edits); null when none */

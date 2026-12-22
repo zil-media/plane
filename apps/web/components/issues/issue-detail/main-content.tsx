@@ -37,6 +37,7 @@ import { IssueDetailMetaRow } from "./detail-meta-row";
 import { IssueActivity } from "./issue-activity";
 import { IssueParentDetail } from "./parent";
 import { IssueReaction } from "./reactions";
+import { IssueZilPublication } from "./zil-publication";
 import { IssueZilScript } from "./zil-script";
 import type { TIssueOperations } from "./root";
 // services init
@@ -195,6 +196,15 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
         )}
 
         <IssueZilScript workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+
+        {!isArchived && (
+          <IssueZilPublication
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            issueId={issueId}
+            disabled={!isEditable}
+          />
+        )}
 
         <div className="flex items-center justify-between gap-2">
           {currentUser && (

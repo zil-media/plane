@@ -9,16 +9,26 @@ import { groupBy, orderBy } from "lodash-es";
 import { ExternalLink, FileText } from "lucide-react";
 import Link from "next/link";
 // plane imports
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
+import { Button } from "@makeplane/propel/components/button";
 import { Loader } from "@plane/blocks/skeleton";
 import { cn } from "@plane/utils";
 // hooks
-import { useZilPublications } from "@/hooks/use-zil-publications";
+import { useUserPermissions } from "@/hooks/store/user";
+import { useZilProjectBrandProject } from "@/hooks/use-zil-brands";
+import { useZilPlan, useZilPublications } from "@/hooks/use-zil-publications";
 import type { TZilPublication, TZilPublicationState } from "@/services/zil-publications.service";
 // local imports
 import { AttentionList, WatchStatus } from "./attention-list";
+import { BrandControls } from "./brand-controls";
 import { firstLine, formatBrandDate, kindKey, networkName } from "./helpers";
+import { LinkModal } from "./link-modal";
 import { MonthSwitcher, currentMonthIndex, monthParam } from "./month-switcher";
+import { MoveModal } from "./move-modal";
+import { PublicationDialog } from "./publication-dialog";
+import { PostLine, ScheduleModal } from "./schedule-modal";
+import { StoriesModal } from "./stories-modal";
 
 const BAD = new Set<TZilPublicationState>(["failed", "not_published", "unconfirmed"]);
 
@@ -41,8 +51,17 @@ function Thumbnail({ url }: { url: string }) {
   );
 }
 
-function PostRow({ post }: { post: TZilPublication }) {
+type TRowActions = {
+  /** opens the post scheduled from Ops */
+  onOpen: (issueId: string) => void;
+  /** ties one loaded straight in Metricool to its item; missing where that can't be done */
+  onLink?: (post: TZilPublication) => void;
+};
+
+function PostRow({ post, onOpen, onLink }: { post: TZilPublication } & TRowActions) {
   const { t } = useTranslation();
+  const issueId = post.issue_id;
+  const ahead = new Date(post.publish_at).getTime() > Date.now();
   // a story has no text; in anything else, its absence is worth seeing
   const text = firstLine(post) || (post.kind === "STORY" ? "" : t("zil_brand.publications.no_text"));
   return (
@@ -55,7 +74,13 @@ function PostRow({ post }: { post: TZilPublication }) {
         <span className="truncate text-13 text-primary" title={post.text}>
           {text || t(kindKey(post.kind))}
         </span>
-        {text && <span className="text-12 text-tertiary">{t(kindKey(post.kind))}</span>}
+        {(text || post.paused) && (
+          <span className="text-12 text-tertiary">
+            {[text && t(kindKey(post.kind)), post.paused && t("zil_brand.publish.state_paused")]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        )}
         <div className="flex flex-wrap gap-x-3 gap-y-0.5">
           {post.networks.map((row) => {
             const label = `${networkName(row.network)}: ${t(`zil_brand.publications.state_${row.state}`)}`;
@@ -82,11 +107,31 @@ function PostRow({ post }: { post: TZilPublication }) {
           })}
         </div>
       </div>
+      {issueId ? (
+        <Button
+          variant="secondary"
+          size="xs"
+          stretch="auto"
+          label={t("zil_brand.publish.open_post")}
+          onClick={() => onOpen(issueId)}
+        />
+      ) : (
+        ahead &&
+        onLink && (
+          <Button
+            variant="secondary"
+            size="xs"
+            stretch="auto"
+            label={t("zil_brand.publish.link")}
+            onClick={() => onLink(post)}
+          />
+        )
+      )}
     </li>
   );
 }
 
-function Days({ title, posts }: { title: string; posts: TZilPublication[] }) {
+function Days({ title, posts, ...actions }: { title: string; posts: TZilPublication[] } & TRowActions) {
   if (posts.length === 0) return null;
   return (
     <section className="flex flex-col gap-3">
@@ -96,7 +141,7 @@ function Days({ title, posts }: { title: string; posts: TZilPublication[] }) {
           <h4 className="text-12 font-medium text-secondary">{formatBrandDate(`${day}T12:00:00`, "EEEE d MMM")}</h4>
           <ul className="rounded-md border border-subtle">
             {ofDay.map((post) => (
-              <PostRow key={post.id} post={post} />
+              <PostRow key={post.id} post={post} {...actions} />
             ))}
           </ul>
         </div>
@@ -109,12 +154,23 @@ type Props = { workspaceSlug: string; projectId: string };
 
 /**
  * The "Programación" tab: what needs attention first, then the month as Metricool has it, what is
- * still to go out and what already did. Read-only: the posts are changed in Metricool.
+ * still to go out and what already did, and the calendar's posts that aren't there yet. From here the
+ * brand is scheduled, moved and stopped.
  */
 export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
   const { t } = useTranslation();
   const [monthIndex, setMonthIndex] = useState(currentMonthIndex);
-  const { data, error, isLoading, mutate } = useZilPublications(workspaceSlug, projectId, monthParam(monthIndex));
+  const [dialog, setDialog] = useState<"schedule" | "stories" | "move" | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+  const [linking, setLinking] = useState<TZilPublication | null>(null);
+  const brand = useZilProjectBrandProject(workspaceSlug, projectId);
+  const { allowPermissions } = useUserPermissions();
+  const can = (...roles: EUserPermissions[]) =>
+    allowPermissions(roles, EUserPermissionsLevel.PROJECT, workspaceSlug, projectId);
+  const isTeam = can(EUserPermissions.ADMIN, EUserPermissions.MEMBER);
+  const month = monthParam(monthIndex);
+  const { data, error, isLoading, mutate } = useZilPublications(workspaceSlug, projectId, month);
+  const { data: plan } = useZilPlan(workspaceSlug, projectId, month, !!data?.account);
 
   const [ahead, done] = useMemo(() => {
     const now = Date.now();
@@ -151,6 +207,8 @@ export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
       </div>
     );
 
+  const waiting = (plan?.posts ?? []).filter((post) => post.group !== "done");
+  const actions = { onOpen: setOpened, onLink: isTeam && data.account.from_ops ? setLinking : undefined };
   return (
     <div className="flex min-w-0 flex-col gap-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -173,7 +231,34 @@ export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
             <ExternalLink className="size-3.5" />
           </a>
         </div>
-        <MonthSwitcher monthIndex={monthIndex} onChange={setMonthIndex} />
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthSwitcher monthIndex={monthIndex} onChange={setMonthIndex} />
+          {isTeam && plan && (
+            <>
+              <Button
+                variant="secondary"
+                size="md"
+                stretch="auto"
+                label={t("zil_brand.publish.stories")}
+                onClick={() => setDialog("stories")}
+              />
+              <Button
+                variant="secondary"
+                size="md"
+                stretch="auto"
+                label={t("zil_brand.publish.move")}
+                onClick={() => setDialog("move")}
+              />
+              <Button
+                variant="primary"
+                size="md"
+                stretch="auto"
+                label={t("zil_brand.publish.schedule")}
+                onClick={() => setDialog("schedule")}
+              />
+            </>
+          )}
+        </div>
       </div>
       <AttentionList
         alerts={data.alerts}
@@ -181,6 +266,37 @@ export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
         projectId={projectId}
         onChanged={() => mutate()}
       />
+      {isTeam && plan && (
+        <BrandControls
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          account={data.account}
+          note={plan.note}
+          isAdmin={can(EUserPermissions.ADMIN)}
+        />
+      )}
+      {waiting.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h3 className="text-13 font-medium text-tertiary">
+            {t("zil_brand.publish.not_scheduled_count", { count: waiting.length })}
+          </h3>
+          <ul className="rounded-md border border-subtle">
+            {waiting.map((post) => (
+              <PostLine key={post.issue.id} post={post}>
+                {isTeam && (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    stretch="auto"
+                    label={t("zil_brand.publish.prepare")}
+                    onClick={() => setOpened(post.issue.id)}
+                  />
+                )}
+              </PostLine>
+            ))}
+          </ul>
+        </section>
+      )}
       {data.account.checked_at === null ? (
         <p className="rounded-md border border-subtle p-6 text-13 text-tertiary">
           {t("zil_brand.publications.first_read")}
@@ -189,9 +305,51 @@ export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
         <p className="rounded-md border border-subtle p-6 text-13 text-tertiary">{t("zil_brand.publications.empty")}</p>
       ) : (
         <>
-          <Days title={t("zil_brand.publications.ahead", { count: ahead.length })} posts={ahead} />
-          <Days title={t("zil_brand.publications.done", { count: done.length })} posts={done} />
+          <Days title={t("zil_brand.publications.ahead", { count: ahead.length })} posts={ahead} {...actions} />
+          <Days title={t("zil_brand.publications.done", { count: done.length })} posts={done} {...actions} />
         </>
+      )}
+      {dialog === "schedule" && (
+        <ScheduleModal
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          brandName={brand?.name ?? data.account.name}
+          month={monthIndex}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "stories" && (
+        <StoriesModal
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          handles={data.account.handles}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "move" && plan && (
+        <MoveModal
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          posts={plan.posts}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {linking && plan && (
+        <LinkModal
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          post={linking}
+          items={plan.posts}
+          onClose={() => setLinking(null)}
+        />
+      )}
+      {opened && (
+        <PublicationDialog
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          issueId={opened}
+          onClose={() => setOpened(null)}
+        />
       )}
     </div>
   );
