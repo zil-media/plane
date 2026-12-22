@@ -98,7 +98,7 @@ export function PostLine({
             .filter(Boolean)
             .join(" · ")}
         </span>
-        {post.group !== "client" && <Problems problems={post.problems.filter((row) => row.level !== "note")} />}
+        <Problems problems={post.problems.filter((row) => row.level !== "note")} />
       </div>
       {children}
     </li>
