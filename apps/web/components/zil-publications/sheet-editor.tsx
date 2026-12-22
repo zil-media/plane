@@ -55,6 +55,19 @@ function Approval({ draft, view, problems }: { draft: TZilSheetDraft; view: TZil
           })
         : "";
   const missing = approval.status === "waiting" || approval.status === "changed";
+  // something already scheduled has no checks to pass, but what is asked for still says why
+  const why: TZilProblem[] =
+    problems.length === 0 && missing
+      ? [
+          {
+            code: approval.status === "changed" ? "changed_since" : "not_approved",
+            level: "warn",
+            field: "approval",
+            network: "",
+            data: {},
+          },
+        ]
+      : problems;
   return (
     <div className="flex flex-col gap-2">
       {said && (
@@ -63,7 +76,7 @@ function Approval({ draft, view, problems }: { draft: TZilSheetDraft; view: TZil
           {said}
         </p>
       )}
-      <Problems problems={problems} />
+      <Problems problems={why} />
       {approval.changes.length > 0 && (
         <ul className="flex flex-col gap-2 rounded-md border border-subtle p-3 text-12">
           {approval.changes.map((change) => (
