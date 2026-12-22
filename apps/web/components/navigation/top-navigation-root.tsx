@@ -12,6 +12,7 @@ import { ExternalLink } from "lucide-react";
 import { OPS_SLOGAN } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { cn } from "@plane/utils";
+import { useZilSharedLogo } from "@/components/common/zil-shared-logo";
 import { TopNavPowerK } from "@/components/navigation";
 import { HelpMenuRoot } from "@/components/workspace/sidebar/help-section/root";
 import { UserMenuRoot } from "@/components/workspace/sidebar/user-menu-root";
@@ -30,10 +31,12 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
   const { workspaceSlug } = useParams();
   const pathname = usePathname();
   const router = useRouter();
+  const { logo, onLogoClick } = useZilSharedLogo();
 
   // Navigate to the Ops workspace home ("Inicio"). Guarded: only push when a
   // workspaceSlug is present so we never route to "/undefined/".
   const handleGoHome = () => {
+    onLogoClick();
     if (workspaceSlug) router.push(`/${workspaceSlug.toString()}/`);
   };
 
@@ -65,12 +68,8 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
       )}
     >
       <div className="flex shrink-0 items-center gap-1.5 md:flex-1">
-        {/* Brand lockup — a single dark navy chip holding the animated Zil mark
-            + the "Ops" wordmark, clickable → navigates to the Ops workspace
-            home. The navy backdrop gives the celeste/blanco + Sol de Mayo good
-            contrast on the light nav; fixed dark color stays dark in both themes
-            (like the letter-avatar's fixed bg). Animation plays inside via
-            overflow-hidden. The workspace switcher stays OUTSIDE the click area. */}
+        {/* Brand lockup — the Zil logo shared with Zil Workspace + the "Ops" wordmark, clickable → navigates
+            to the Ops workspace home. The workspace switcher stays OUTSIDE the click area. */}
         <Tooltip label={OPS_SLOGAN} side="bottom">
           <button
             type="button"
@@ -78,15 +77,7 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
             aria-label="Ir al inicio de Ops"
             className="focus-visible:ring-primary/40 flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2"
           >
-            <svg
-              viewBox="0 0 57 32"
-              className="h-4 w-auto shrink-0 text-secondary"
-              fill="currentColor"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-            >
-              <path d="M12.8857 19.0928H21.4629V32H0L10.1328 19.0928H1.67871V6.18555H23.0186L12.8857 19.0928ZM39.0742 32H26.166V6.18555H39.0742V32ZM57.001 32H44.0938V0H57.001V32Z" />
-            </svg>
+            {logo}
             <span className="truncate text-14 font-medium text-secondary">Ops</span>
           </button>
         </Tooltip>
