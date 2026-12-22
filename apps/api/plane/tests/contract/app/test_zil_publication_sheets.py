@@ -769,6 +769,8 @@ class TestApproval:
             publication, sheets.as_sheet(publication, reel), sheets.Context(brand).portal, reel.zil_review
         )
         assert approval["changes"] == [{"field": "time", "network": "", "before": "12:00", "after": "19:00"}]
+        # in the brands' time, as every other hour of the page
+        assert approval["at"].endswith("-03:00")
 
 
 @pytest.mark.contract

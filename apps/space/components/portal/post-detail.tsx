@@ -305,7 +305,7 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
       // the calendar's colors and the "Para revisar" cards follow
       void mutate((key) => typeof key === "string" && key.startsWith(`PORTAL_POSTS_${projectId}_`));
     } catch (failure) {
-      const scheduled = (failure as { code?: string } | undefined)?.code === "scheduled";
+      const scheduled = (failure as { data?: { code?: string } } | undefined)?.data?.code === "scheduled";
       setToast({ type: "error", title: t(scheduled ? "zil_portal.undo_scheduled" : "zil_portal.approve_error") });
       void mutatePost();
     } finally {

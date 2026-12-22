@@ -411,7 +411,10 @@ def approval_of(publication, sheet, portal, review):
     if review is None or review.approved_at is None:
         return {**out, "status": "waiting"}
     person = review.approved_by
-    out.update(by=(person.display_name or person.email) if person else None, at=review.approved_at.isoformat())
+    out.update(
+        by=(person.display_name or person.email) if person else None,
+        at=review.approved_at.astimezone(TZ).isoformat(),
+    )
     if not publication.approved_print:
         return {**out, "status": "unknown"}
     if publication.approved_print == current:

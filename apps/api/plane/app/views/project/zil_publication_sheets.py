@@ -398,7 +398,7 @@ def _clean_outside(value, sheet, user, now):
     return {
         "who": who,
         "reason": reason,
-        "when": now.isoformat(),
+        "when": _iso(now),
         "by": str(user.id),
         "print": sheets.client_print(sheet),
     }
