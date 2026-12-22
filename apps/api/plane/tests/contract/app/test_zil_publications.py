@@ -664,6 +664,10 @@ class TestBoard:
         assert row["calendar"] == {"unsent": 1, "waiting": 1, "changes": 0, "approved": 3, "missing_media": 4}
         assert row["metricool"] == {"scheduled": 2, "published": 0, "failed": 0}
         assert (row["unscheduled"], row["unanswered_comments"], row["cms"]) == (1, 1, ["cm"])
+        assert row["paused"] is False
+        ZilMetricoolAccount.objects.filter(zil_brand_id=KFC).update(paused_at=now)
+        data = client.get(f"{base}/zil-brands/board/?month={month:%Y-%m}").data
+        assert next(b for b in data["brands"] if b["brand_id"] == KFC)["paused"] is True
         other = next(b for b in data["brands"] if b["brand_id"] == WENDYS)
         assert row["attention"] == other["attention"] == 0
         assert other["metricool"] is None and other["last_client_visit_days"] is None

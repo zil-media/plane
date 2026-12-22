@@ -137,6 +137,8 @@ export type TZilBoardBrand = TZilBrandProject & {
   metricool: { scheduled: number; published: number; failed: number } | null;
   /** its open alerts */
   attention: number;
+  /** nothing of the brand goes out until it is resumed */
+  paused: boolean;
   /** approved posts on days when Metricool has fewer */
   unscheduled: number;
   unanswered_comments: number;

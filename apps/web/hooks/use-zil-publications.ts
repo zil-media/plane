@@ -12,7 +12,7 @@ import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useZilProjectBrandProject } from "@/hooks/use-zil-brands";
 // services
-import type { TZilPublicationMarks } from "@/services/zil-publications.service";
+import type { TZilPublicationAlert, TZilPublicationMarks } from "@/services/zil-publications.service";
 import { ZilPublicationsService } from "@/services/zil-publications.service";
 
 const zilPublicationsService = new ZilPublicationsService();
@@ -24,12 +24,21 @@ const NO_MARKS: TZilPublicationMarks = {};
 /** Metricool is read every five minutes; the page keeps up with it on its own. */
 const LIVE = { refreshInterval: 60_000, keepPreviousData: true, shouldRetryOnError: false };
 
+/** Pausing or resuming a brand goes on in Metricool after the answer, and ends by opening or closing the
+ * brand's alert: until the two agree it is still under way, and the page looks again sooner. */
+const pace = (settled: boolean) => (settled ? LIVE.refreshInterval : 3_000);
+const pausedAlerts = (alerts: TZilPublicationAlert[]) =>
+  alerts.filter((alert) => alert.kind === "brand_stopped").length;
+
 /** A brand's posts of a month ("2026-12") and what needs attention. */
 export function useZilPublications(workspaceSlug: string, projectId: string, month: string) {
   return useSWR(
     `ZIL_PUBLICATIONS_${projectId}_${month}`,
     () => zilPublicationsService.getPublications(workspaceSlug, projectId, month),
-    LIVE
+    {
+      ...LIVE,
+      refreshInterval: (latest) => pace(!latest || pausedAlerts(latest.alerts) === (latest.account?.paused_at ? 1 : 0)),
+    }
   );
 }
 
@@ -94,11 +103,11 @@ export function useZilItemsRefresh(workspaceSlug: string, projectId: string) {
 
 /** The month of every brand the person works on in the workspace. */
 export function useZilBoard(workspaceSlug: string, month: string) {
-  return useSWR(
-    `ZIL_BOARD_${workspaceSlug}_${month}`,
-    () => zilPublicationsService.getBoard(workspaceSlug, month),
-    LIVE
-  );
+  return useSWR(`ZIL_BOARD_${workspaceSlug}_${month}`, () => zilPublicationsService.getBoard(workspaceSlug, month), {
+    ...LIVE,
+    refreshInterval: (latest) =>
+      pace(!latest || pausedAlerts(latest.alerts) === latest.brands.filter((brand) => brand.paused).length),
+  });
 }
 
 /** The brand's Metricool account; the accounts to choose from are asked only while `choosing`. */

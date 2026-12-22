@@ -163,6 +163,7 @@ def brand_board(mapping, first, last, now=None):
         "attention": ZilPublicationAlert.objects.filter(account=account, resolved_at__isnull=True).count()
         if account
         else 0,
+        "paused": account is not None and account.paused_at is not None,
         "unscheduled": unscheduled,
         "unanswered_comments": sum(count for issue_id, count in waiting_answer.items() if issue_id not in changes),
         "last_client_visit_days": (today - max(visits).astimezone(TZ).date()).days if visits else None,
