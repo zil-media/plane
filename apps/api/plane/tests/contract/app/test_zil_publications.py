@@ -200,6 +200,13 @@ class TestWatch:
         assert len(metricool.reads) == 3
         assert metricool.reads[2][2] - metricool.reads[2][1] < timedelta(hours=7)
 
+    def test_a_reading_with_nothing_new_writes_nothing(self, account, metricool, mails):
+        metricool.add("a", NOON + timedelta(days=1))
+        watch(NOON)
+        before = ZilMetricoolPost.objects.get().updated_at
+        watch(NOON + timedelta(hours=1))
+        assert ZilMetricoolPost.objects.get().updated_at == before
+
     def test_two_watches_never_overlap(self, account, metricool):
         cache.add(zil_publications.LOCK, "1")
         assert watch(NOON) == 0
@@ -312,7 +319,9 @@ class TestAlerts:
         metricool.add("f1", NOON + timedelta(days=1), status="ERROR", detail="Instagram was disconnected")
         watch(NOON + timedelta(days=1, minutes=5))
         assert len(Alert.objects.filter(kind="failed", resolved_at__isnull=True)) == 2
+        watch(NOON + timedelta(days=1, hours=3))
         assert [subject for _, subject, _ in mails if "Nadie" not in subject] == [mails[0][1]]
+        assert len([subject for _, subject, _ in mails if "Nadie" in subject]) == 1
 
     def test_the_connection_closes_when_something_goes_out_again(self, account, metricool, mails, cm):
         metricool.add("a", NOON - timedelta(hours=3), status="ERROR", detail="Instagram was disconnected")

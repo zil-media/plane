@@ -161,12 +161,23 @@ def _fetch(account, window):
     return [_parse(row) for row in rows]
 
 
-def _save_post(account, fields):
-    ZilMetricoolPost.objects.update_or_create(
-        account=account,
-        post_uuid=fields["post_uuid"],
-        defaults={**fields, "missing_since": None, "removed_at": None},
-    )
+def _save_posts(account, posts):
+    """Write the posts that are new or not as they were: most don't change from one reading to the next."""
+    saved = {
+        post.post_uuid: post
+        for post in ZilMetricoolPost.objects.filter(
+            account=account, post_uuid__in=[fields["post_uuid"] for fields in posts]
+        )
+    }
+    for fields in posts:
+        fields = {**fields, "missing_since": None, "removed_at": None}
+        post = saved.get(fields["post_uuid"])
+        if post is None:
+            saved[fields["post_uuid"]] = ZilMetricoolPost.objects.create(account=account, **fields)
+        elif any(getattr(post, name) != value for name, value in fields.items()):
+            for name, value in fields.items():
+                setattr(post, name, value)
+            post.save()
 
 
 def _store(account, posts, window, full, now):
@@ -197,8 +208,7 @@ def _store(account, posts, window, full, now):
             window = _window(account, True, now)
             return _store(account, _fetch(account, window), window, True, now)
     with transaction.atomic():
-        for fields in [*posts, *moved]:
-            _save_post(account, fields)
+        _save_posts(account, [*posts, *moved])
         ZilMetricoolPost.objects.filter(pk__in=[post.pk for post in removed]).update(
             removed_at=now, missing_since=None, updated_at=now
         )
@@ -527,14 +537,17 @@ def _tell(account, now):
             account=account, kind=Alert.CONNECTION, resolved_at__isnull=True, told_at__isnull=False
         ).values_list("network", flat=True)
     )
-    news = [
-        alert
+    covered = {
+        alert.pk
         for alert in untold
-        if not (alert.kind == Alert.FAILED and alert.cause == "connection" and alert.network in known)
-    ]
+        if alert.kind == Alert.FAILED and alert.cause == "connection" and alert.network in known
+    }
+    news = [alert for alert in untold if alert.pk not in covered]
     if news:
         _mail_alerts(brand_people(account.zil_brand_id, now), brand_name(account), news, now)
     Alert.objects.filter(pk__in=[alert.pk for alert in untold]).update(told_at=now, updated_at=now)
+    # nor to the admins later on: the connection is what goes up
+    Alert.objects.filter(pk__in=covered).update(escalated_at=now, updated_at=now)
 
 
 def brand_name(account):
