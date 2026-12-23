@@ -646,6 +646,7 @@ def sync_zil_agent(email, name, workspaces, rotate_token=False, suspended=False)
         project=None,
         defaults={
             "property_change": False,
+            "assigned": False,
             "state_change": False,
             "comment": False,
             "mention": False,

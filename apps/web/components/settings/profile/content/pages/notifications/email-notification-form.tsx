@@ -167,6 +167,27 @@ export const NotificationsProfileSettingsForm = observer(function NotificationsP
           />
         }
       />
+      <SettingsControlItem
+        title={t("assigned_to_me_email")}
+        description={t("assigned_to_me_email_description")}
+        control={
+          <Controller
+            control={control}
+            name="assigned"
+            render={({ field: { value, onChange } }) => (
+              <Switch
+                size="sm"
+                checked={value}
+                onCheckedChange={(newValue) => {
+                  onChange(newValue);
+                  void handleSettingChange("assigned", newValue);
+                }}
+                aria-label={t("assigned_to_me_email")}
+              />
+            )}
+          />
+        }
+      />
     </div>
   );
 });

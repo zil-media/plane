@@ -118,6 +118,8 @@
   "comments_description": "Notifică-mă când cineva lasă un comentariu la o activitate",
   "mentions": "Mențiuni",
   "mentions_description": "Notifică-mă doar când cineva mă menționează în comentarii sau descriere",
+  "assigned_to_me_email": "Atribuite mie",
+  "assigned_to_me_email_description": "Notifică-mă când cineva îmi atribuie un element de lucru",
   "old_password": "Parolă veche",
   "general_settings": "Setări generale",
   "sign_out": "Deconectează-te",

@@ -118,6 +118,8 @@
   "comments_description": "Birisi iş öğesine yorum yaptığında bildir.",
   "mentions": "Bahsetmeler",
   "mentions_description": "Yalnızca birisi yorumlarda veya açıklamada beni etiketlediğinde bildir.",
+  "assigned_to_me_email": "Bana atananlar",
+  "assigned_to_me_email_description": "Birisi bana bir iş öğesi atadığında bildir.",
   "old_password": "Eski şifre",
   "general_settings": "Genel ayarlar",
   "sign_out": "Çıkış yap",

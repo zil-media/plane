@@ -118,6 +118,8 @@
   "comments_description": "Уведомлять при добавлении комментариев к рабочему элементу",
   "mentions": "Упоминания",
   "mentions_description": "Уведомлять только при упоминании меня в комментариях или описании",
+  "assigned_to_me_email": "Назначено мне",
+  "assigned_to_me_email_description": "Уведомлять, когда кто-то назначает мне рабочий элемент",
   "old_password": "Старый пароль",
   "general_settings": "Общие настройки",
   "sign_out": "Выйти",

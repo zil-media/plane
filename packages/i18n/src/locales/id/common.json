@@ -118,6 +118,8 @@
   "comments_description": "Beri tahu saya ketika seseorang meninggalkan komentar pada item kerja",
   "mentions": "Sebutkan",
   "mentions_description": "Beri tahu saya hanya ketika seseorang menyebut saya dalam komentar atau deskripsi",
+  "assigned_to_me_email": "Ditugaskan kepada saya",
+  "assigned_to_me_email_description": "Beri tahu saya ketika seseorang menugaskan item kerja kepada saya",
   "old_password": "Kata sandi lama",
   "general_settings": "Pengaturan umum",
   "sign_out": "Keluar",

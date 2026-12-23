@@ -118,6 +118,8 @@
   "comments_description": "Powiadamiaj, gdy ktoś doda komentarz do elementu pracy",
   "mentions": "Wzmianki",
   "mentions_description": "Powiadamiaj mnie tylko, gdy ktoś mnie wspomni w komentarzach lub opisie",
+  "assigned_to_me_email": "Przypisane do mnie",
+  "assigned_to_me_email_description": "Powiadamiaj mnie, gdy ktoś przypisze mi element pracy",
   "old_password": "Stare hasło",
   "general_settings": "Ustawienia ogólne",
   "sign_out": "Wyloguj się",

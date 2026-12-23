@@ -155,6 +155,24 @@ def get_new_comment_mentions(new_value, old_value):
     return new_mentions
 
 
+def wants_email(preference, issue_activity, subscriber, project_id):
+    """Whether this person asked for an email of this change. Each kind has its own switch: "property
+    changes" is only what no other covers."""
+    field = issue_activity.get("field")
+    if field == "state":
+        return preference.state_change or (
+            preference.issue_completed
+            and State.objects.filter(
+                project_id=project_id, pk=issue_activity.get("new_identifier"), group="completed"
+            ).exists()
+        )
+    if field == "comment":
+        return preference.comment
+    if field == "assignees" and str(issue_activity.get("new_identifier")) == str(subscriber):
+        return preference.assigned
+    return preference.property_change
+
+
 def create_mention_notification(project, notification_comment, issue, actor_id, mention_id, issue_id, activity):
     return Notification(
         workspace=project.workspace,
@@ -328,26 +346,7 @@ def notifications(
                     if issue_activity.get("field") == "description":
                         continue
 
-                    # Check if the value should be sent or not
-                    send_email = False
-                    if issue_activity.get("field") == "state" and preference.state_change:
-                        send_email = True
-                    elif (
-                        issue_activity.get("field") == "state"
-                        and preference.issue_completed
-                        and State.objects.filter(
-                            project_id=project_id,
-                            pk=issue_activity.get("new_identifier"),
-                            group="completed",
-                        ).exists()
-                    ):
-                        send_email = True
-                    elif issue_activity.get("field") == "comment" and preference.comment:
-                        send_email = True
-                    elif preference.property_change:
-                        send_email = True
-                    else:
-                        send_email = False
+                    send_email = wants_email(preference, issue_activity, subscriber, project_id)
 
                     # If activity is of issue comment fetch the comment
                     issue_comment = (

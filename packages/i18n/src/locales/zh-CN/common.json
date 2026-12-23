@@ -118,6 +118,8 @@
   "comments_description": "当有人在工作项上发表评论时通知我",
   "mentions": "提及",
   "mentions_description": "仅当有人在评论或描述中提及我时通知我",
+  "assigned_to_me_email": "分配给我",
+  "assigned_to_me_email_description": "当有人将工作项分配给我时通知我",
   "old_password": "旧密码",
   "general_settings": "常规设置",
   "sign_out": "退出登录",

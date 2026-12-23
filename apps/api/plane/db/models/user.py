@@ -317,7 +317,8 @@ def create_user_notification(sender, instance, created, **kwargs):
 
         UserNotificationPreference.objects.create(
             user=instance,
-            property_change=True,
+            property_change=False,
+            assigned=True,
             state_change=True,
             comment=True,
             mention=True,

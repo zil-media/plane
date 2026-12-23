@@ -118,6 +118,8 @@
   "comments_description": "Waarschuw me wanneer iemand een reactie achterlaat op het werkitem",
   "mentions": "Vermeldingen",
   "mentions_description": "Waarschuw me alleen wanneer iemand mij vermeldt in de reacties of omschrijving",
+  "assigned_to_me_email": "Aan mij toegewezen",
+  "assigned_to_me_email_description": "Waarschuw me wanneer iemand mij een werkitem toewijst",
   "old_password": "Oud wachtwoord",
   "general_settings": "Algemene instellingen",
   "sign_out": "Uitloggen",

@@ -45,9 +45,11 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 
 app.conf.beat_schedule = {
     # Intra day recurring jobs
+    # The name stays: the scheduler keeps its jobs in the database by name, and under a new one the old
+    # job would go on every five minutes.
     "check-every-five-minutes-to-send-email-notifications": {
         "task": "plane.bgtasks.email_notification_task.stack_email_notification",
-        "schedule": crontab(minute="*/5"),  # Every 5 minutes
+        "schedule": crontab(minute="*/15"),  # Every 15 minutes
     },
     "check-every-five-minutes-to-unsnooze-intake-issues": {
         "task": "plane.bgtasks.issue_automation_task.unsnooze_expired_intake_issues",

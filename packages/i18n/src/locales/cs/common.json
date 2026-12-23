@@ -118,6 +118,8 @@
   "comments_description": "Upozornit mě, když někdo přidá komentář k pracovní položce",
   "mentions": "Zmínky",
   "mentions_description": "Upozornit mě pouze, když mě někdo zmíní v komentářích nebo popisu",
+  "assigned_to_me_email": "Přiřazeno mně",
+  "assigned_to_me_email_description": "Upozornit mě, když mi někdo přiřadí pracovní položku",
   "old_password": "Staré heslo",
   "general_settings": "Obecná nastavení",
   "sign_out": "Odhlásit se",

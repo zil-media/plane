@@ -188,6 +188,7 @@ export interface IUserProjectsRole {
 
 export interface IUserEmailNotificationSettings {
   property_change: boolean;
+  assigned: boolean;
   state_change: boolean;
   comment: boolean;
   mention: boolean;

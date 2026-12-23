@@ -118,6 +118,8 @@
   "comments_description": "Notificarme cuando alguien deje un comentario en el elemento de trabajo",
   "mentions": "Menciones",
   "mentions_description": "Notificarme solo cuando alguien me mencione en los comentarios o descripción",
+  "assigned_to_me_email": "Me asignan un elemento",
+  "assigned_to_me_email_description": "Notificarme cuando alguien me asigne un elemento de trabajo",
   "old_password": "Contraseña anterior",
   "general_settings": "Configuración general",
   "sign_out": "Cerrar sesión",

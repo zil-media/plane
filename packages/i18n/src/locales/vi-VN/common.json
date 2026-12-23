@@ -118,6 +118,8 @@
   "comments_description": "Thông báo cho tôi khi ai đó bình luận về mục công việc",
   "mentions": "Đề cập",
   "mentions_description": "Chỉ thông báo cho tôi khi ai đó đề cập đến tôi trong bình luận hoặc mô tả",
+  "assigned_to_me_email": "Được giao cho tôi",
+  "assigned_to_me_email_description": "Thông báo cho tôi khi ai đó giao mục công việc cho tôi",
   "old_password": "Mật khẩu cũ",
   "general_settings": "Cài đặt chung",
   "sign_out": "Đăng xuất",

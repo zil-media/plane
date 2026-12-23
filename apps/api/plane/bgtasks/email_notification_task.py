@@ -2,312 +2,200 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+"""The emails of what happened in the work items a person follows (plane.bgtasks.notification_task).
+
+One email per person and workspace every fifteen minutes, with everything new in it. It used to be one
+per work item every five: whoever moved the dates of twenty posts sent twenty emails to each follower."""
+
+# Python imports
 import logging
 import re
-from datetime import datetime
-
-from bs4 import BeautifulSoup
+from collections import defaultdict
 
 # Third party imports
+from bs4 import BeautifulSoup
 from celery import shared_task
-from django.core.mail import EmailMultiAlternatives, get_connection
-from django.template.loader import render_to_string
 
 # Django imports
+from django.conf import settings
 from django.utils import timezone
 
 # Module imports
+from plane.bgtasks.agent_pipeline_task import SUPPORT_MAIL_RETRIES, nothing_was_sent, support_message
 from plane.db.models import EmailNotificationLog, Issue, User
-from plane.license.utils.instance_value import get_email_configuration
-from plane.settings.redis import redis_instance
-from plane.utils.email import generate_plain_text_from_html
 from plane.utils.exception_logger import log_exception
 
+logger = logging.getLogger("plane.worker")
 
-def remove_unwanted_characters(input_text):
-    # Remove only control characters and potentially problematic characters for email subjects
-    processed_text = re.sub(r"[\x00-\x1F\x7F-\x9F]", "", input_text)
-    return processed_text
+# the rest is in the inbox, one click away
+MAX_ITEMS = 25
+EXCERPT = 200
+WHERE_TO_CHOOSE = "Qué te llega por mail se elige en Ops, en Configuración › Notificaciones."
 
-
-# acquire and delete redis lock
-def acquire_lock(lock_id, expire_time=300):
-    redis_client = redis_instance()
-    """Attempt to acquire a lock with a specified expiration time."""
-    return redis_client.set(lock_id, "true", nx=True, ex=expire_time)
-
-
-def release_lock(lock_id):
-    """Release a lock."""
-    redis_client = redis_instance()
-    redis_client.delete(lock_id)
+CHANGED = {
+    "name": "el nombre",
+    "target_date": "la fecha",
+    "start_date": "la fecha de inicio",
+    "priority": "la prioridad",
+    "labels": "las etiquetas",
+    "assignees": "los asignados",
+    "link": "los enlaces",
+    "attachment": "los archivos",
+    "parent": "el elemento padre",
+    "cycles": "el ciclo",
+    "modules": "el módulo",
+}
 
 
 @shared_task
 def stack_email_notification():
-    # get all email notifications
-    email_notifications = EmailNotificationLog.objects.filter(processed_at__isnull=True).order_by("receiver").values()
-
-    # Create the below format for each of the issues
-    # {"issue_id" : { "actor_id1": [ { data }, { data } ], "actor_id2": [ { data }, { data } ] }}
-
-    # Convert to unique receivers list
-    receivers = list(set([str(notification.get("receiver_id")) for notification in email_notifications]))
-    processed_notifications = []
-    emails_to_send = []
-    # Loop through all the issues to create the emails
-    for receiver_id in receivers:
-        # Notification triggered for the receiver
-        receiver_notifications = [
-            notification for notification in email_notifications if str(notification.get("receiver_id")) == receiver_id
-        ]
-        # create payload for all issues
-        payload = {}
-        # log ids per issue, so each email only marks its own logs as sent
-        email_notification_ids = {}
-        for receiver_notification in receiver_notifications:
-            issue_id = receiver_notification.get("entity_identifier")
-            payload.setdefault(issue_id, {}).setdefault(str(receiver_notification.get("triggered_by_id")), []).append(
-                receiver_notification.get("data")
-            )
-            # append processed notifications
-            processed_notifications.append(receiver_notification.get("id"))
-            email_notification_ids.setdefault(issue_id, []).append(receiver_notification.get("id"))
-
-        for issue_id, notification_data in payload.items():
-            emails_to_send.append((issue_id, notification_data, receiver_id, email_notification_ids[issue_id]))
+    """Hand each person's pending notices to one email per workspace."""
+    pending = list(
+        EmailNotificationLog.objects.filter(processed_at__isnull=True)
+        .order_by("created_at")
+        .values_list("id", "receiver_id", "entity_identifier")
+    )
+    # what is about an item somebody deleted since then is not news any more
+    workspaces = dict(
+        Issue.objects.filter(pk__in={issue_id for _, _, issue_id in pending}).values_list("id", "workspace_id")
+    )
+    emails = defaultdict(list)
+    for log_id, receiver_id, issue_id in pending:
+        if issue_id in workspaces:
+            emails[(receiver_id, workspaces[issue_id])].append(str(log_id))
 
     # Mark the logs processed before dispatching, so this update never races the
     # send tasks' `sent_at` updates on the same rows
-    EmailNotificationLog.objects.filter(pk__in=processed_notifications).update(processed_at=timezone.now())
-
-    # Create emails for all the issues
-    for issue_id, notification_data, receiver_id, ids in emails_to_send:
-        send_email_notification.delay(
-            issue_id=issue_id,
-            notification_data=notification_data,
-            receiver_id=receiver_id,
-            email_notification_ids=ids,
-        )
+    EmailNotificationLog.objects.filter(pk__in=[log_id for log_id, _, _ in pending]).update(processed_at=timezone.now())
+    for (receiver_id, _), log_ids in emails.items():
+        send_notifications_email.delay(str(receiver_id), log_ids)
 
 
-def create_payload(notification_data):
-    # return format {"actor_id":  { "key": { "old_value": [], "new_value": [] } }}
-    data = {}
-    for actor_id, changes in notification_data.items():
-        for change in changes:
-            issue_activity = change.get("issue_activity")
-            if issue_activity:  # Ensure issue_activity is not None
-                field = issue_activity.get("field")
-                old_value = str(issue_activity.get("old_value"))
-                new_value = str(issue_activity.get("new_value"))
-
-                # Append old_value if it's not empty and not already in the list
-                if old_value:
-                    (
-                        data.setdefault(actor_id, {})
-                        .setdefault(field, {})
-                        .setdefault("old_value", [])
-                        .append(old_value)
-                        if old_value not in data.setdefault(actor_id, {}).setdefault(field, {}).get("old_value", [])
-                        else None
-                    )
-
-                # Append new_value if it's not empty and not already in the list
-                if new_value:
-                    (
-                        data.setdefault(actor_id, {})
-                        .setdefault(field, {})
-                        .setdefault("new_value", [])
-                        .append(new_value)
-                        if new_value not in data.setdefault(actor_id, {}).setdefault(field, {}).get("new_value", [])
-                        else None
-                    )
-
-                if not data.get("actor_id", {}).get("activity_time", False):
-                    data[actor_id]["activity_time"] = str(
-                        datetime.fromisoformat(issue_activity.get("activity_time").rstrip("Z")).strftime(
-                            "%Y-%m-%d %H:%M:%S"
-                        )
-                    )
-
-    return data
+def _name(user):
+    return (user.display_name or user.first_name or user.email).strip() if user else "Alguien"
 
 
-def process_mention(mention_component):
-    soup = BeautifulSoup(mention_component, "html.parser")
-    mentions = soup.find_all("mention-component")
-    for mention in mentions:
-        user_id = mention["entity_identifier"]
-        user = User.objects.get(pk=user_id)
-        user_name = user.display_name
-        highlighted_name = f"@{user_name}"
-        mention.replace_with(highlighted_name)
-    return str(soup)
+def _short(text):
+    # joining the pieces of a text leaves a space before its commas
+    text = re.sub(r" ([,.;:!?)])", r"\1", " ".join(text.split()))
+    return text if len(text) <= EXCERPT else f"{text[:EXCERPT].rstrip()}…"
 
 
-def process_html_content(content):
-    if content is None:
-        return None
-    processed_content_list = []
-    for html_content in content:
-        processed_content = process_mention(html_content)
-        processed_content_list.append(processed_content)
-    return processed_content_list
+def _said(html, names, around=None):
+    """What a comment says, with its mentions by name. `around` (a user id): only the block that
+    mentions them, since a mention in a description comes with the whole description."""
+    if not html or html == "None":
+        return ""
+    soup = BeautifulSoup(html, "html.parser")
+    block = soup
+    for mention in soup.find_all("mention-component"):
+        who = mention.get("entity_identifier")
+        if around and who == around:
+            block = mention.parent
+            around = None
+        mention.replace_with(f"@{names.get(who, 'alguien')}")
+    return _short(block.get_text(" "))
 
 
-@shared_task
-def send_email_notification(issue_id, notification_data, receiver_id, email_notification_ids):
-    # Convert UUIDs to a sorted, concatenated string
-    sorted_ids = sorted(email_notification_ids)
-    ids_str = "_".join(str(id) for id in sorted_ids)
-    lock_id = f"send_email_notif_{issue_id}_{receiver_id}_{ids_str}"
+def _and(words):
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} y {words[-1]}"
 
-    # acquire the lock for sending emails
-    try:
-        if acquire_lock(lock_id=lock_id):
-            # get the redis instance
-            ri = redis_instance()
-            base_api = ri.get(str(issue_id)).decode() if ri.get(str(issue_id)) else None
 
-            # Skip if base api is not present
-            if not base_api:
-                return
-
-            data = create_payload(notification_data=notification_data)
-
-            # Get email configurations
-            (
-                EMAIL_HOST,
-                EMAIL_HOST_USER,
-                EMAIL_HOST_PASSWORD,
-                EMAIL_PORT,
-                EMAIL_USE_TLS,
-                EMAIL_USE_SSL,
-                EMAIL_FROM,
-            ) = get_email_configuration()
-
-            receiver = User.objects.get(pk=receiver_id)
-            issue = Issue.objects.get(pk=issue_id)
-            template_data = []
-            total_changes = 0
-            comments = []
-            actors_involved = []
-            for actor_id, changes in data.items():
-                actor = User.objects.get(pk=actor_id)
-                total_changes = total_changes + len(changes)
-                comment = changes.pop("comment", False)
-                mention = changes.pop("mention", False)
-                actors_involved.append(actor_id)
-                if comment:
-                    comments.append(
-                        {
-                            "actor_comments": comment,
-                            "actor_detail": {
-                                "avatar_url": f"{base_api}{actor.avatar_url}",
-                                "first_name": actor.first_name,
-                                "last_name": actor.last_name,
-                            },
-                        }
-                    )
-                if mention:
-                    mention["new_value"] = process_html_content(mention.get("new_value"))
-                    mention["old_value"] = process_html_content(mention.get("old_value"))
-                    comments.append(
-                        {
-                            "actor_comments": mention,
-                            "actor_detail": {
-                                "avatar_url": f"{base_api}{actor.avatar_url}",
-                                "first_name": actor.first_name,
-                                "last_name": actor.last_name,
-                            },
-                        }
-                    )
-                activity_time = changes.pop("activity_time")
-                # Parse the input string into a datetime object
-                formatted_time = datetime.strptime(activity_time, "%Y-%m-%d %H:%M:%S").strftime("%H:%M %p")
-
-                if changes:
-                    template_data.append(
-                        {
-                            "actor_detail": {
-                                "avatar_url": f"{base_api}{actor.avatar_url}",
-                                "first_name": actor.first_name,
-                                "last_name": actor.last_name,
-                            },
-                            "changes": changes,
-                            "issue_details": {
-                                "name": issue.name,
-                                "identifier": f"{issue.project.identifier}-{issue.sequence_id}",
-                            },
-                            "activity_time": str(formatted_time),
-                        }
-                    )
-
-            summary = "Updates were made to the issue by"
-
-            # Send the mail
-            subject = f"{issue.project.identifier}-{issue.sequence_id} {remove_unwanted_characters(issue.name)}"
-            context = {
-                "data": template_data,
-                "summary": summary,
-                "actors_involved": len(set(actors_involved)),
-                "issue": {
-                    "issue_identifier": f"{str(issue.project.identifier)}-{str(issue.sequence_id)}",
-                    "name": issue.name,
-                    "issue_url": f"{base_api}/{str(issue.project.workspace.slug)}/projects/{str(issue.project.id)}/issues/{str(issue.id)}",  # noqa: E501
-                },
-                "receiver": {"email": receiver.email},
-                "issue_url": f"{base_api}/{str(issue.project.workspace.slug)}/projects/{str(issue.project.id)}/issues/{str(issue.id)}",  # noqa: E501
-                "project_url": f"{base_api}/{str(issue.project.workspace.slug)}/projects/{str(issue.project.id)}/issues/",  # noqa: E501
-                "workspace": str(issue.project.workspace.slug),
-                "project": str(issue.project.name),
-                "user_preference": f"{base_api}/{str(issue.project.workspace.slug)}/settings/account/notifications/",
-                "comments": comments,
-                "entity_type": "issue",
-            }
-            html_content = render_to_string("emails/notifications/issue-updates.html", context)
-            text_content = generate_plain_text_from_html(html_content)
-
-            try:
-                connection = get_connection(
-                    host=EMAIL_HOST,
-                    port=int(EMAIL_PORT),
-                    username=EMAIL_HOST_USER,
-                    password=EMAIL_HOST_PASSWORD,
-                    use_tls=EMAIL_USE_TLS == "1",
-                    use_ssl=EMAIL_USE_SSL == "1",
-                )
-
-                msg = EmailMultiAlternatives(
-                    subject=subject,
-                    body=text_content,
-                    from_email=EMAIL_FROM,
-                    to=[receiver.email],
-                    connection=connection,
-                )
-                msg.attach_alternative(html_content, "text/html")
-                msg.send()
-                logging.getLogger("plane.worker").info("Email Sent Successfully")
-
-                # Update the logs
-                EmailNotificationLog.objects.filter(pk__in=email_notification_ids).update(sent_at=timezone.now())
-
-                # release the lock
-                release_lock(lock_id=lock_id)
-                return
-            except Exception as e:
-                log_exception(e)
-                # release the lock
-                release_lock(lock_id=lock_id)
-                return
+def _news(logs, receiver_id, names):
+    """What happened in one item, a sentence each. Whatever ended as it was before isn't told."""
+    lines, state, changed = [], None, defaultdict(list)
+    for log in logs:
+        activity = (log.data or {}).get("issue_activity") or {}
+        field, verb = activity.get("field"), activity.get("verb")
+        who = names.get(str(log.triggered_by_id), "Alguien")
+        if field == "state":
+            state = (who, state[1] if state else activity.get("old_value"), activity.get("new_value"))
+        elif field == "mention":
+            said = _said(activity.get("new_value"), names, around=receiver_id)
+            lines.append(f"{who} te mencionó: «{said}»" if said else f"{who} te mencionó")
+        elif field == "comment":
+            said = _said(activity.get("new_value"), names)
+            if verb != "deleted" and said:
+                lines.append(f"{who} {'editó su comentario' if verb == 'updated' else 'comentó'}: «{said}»")
+        elif field == "assignees" and activity.get("new_identifier") == receiver_id:
+            lines.append(f"{who} te lo asignó")
         else:
-            logging.getLogger("plane.worker").info("Duplicate email received skipping")
+            what = CHANGED.get(field, "otros datos")
+            if what not in changed[who]:
+                changed[who].append(what)
+    if state and state[1] != state[2]:
+        lines.append(f"{state[0]} lo pasó de «{state[1]}» a «{state[2]}»")
+    lines += [f"{who} cambió {_and(what)}" for who, what in changed.items()]
+    # the same thing twice in a row is one piece of news
+    return list(dict.fromkeys(lines))
+
+
+def _names(logs):
+    ids = {str(log.triggered_by_id) for log in logs}
+    for log in logs:
+        value = ((log.data or {}).get("issue_activity") or {}).get("new_value") or ""
+        if "<mention-component" in value:
+            soup = BeautifulSoup(value, "html.parser")
+            ids |= {mention.get("entity_identifier") for mention in soup.find_all("mention-component")}
+    return {str(user.id): _name(user) for user in User.objects.filter(pk__in=ids - {None, ""})}
+
+
+def compose(receiver_id, logs):
+    """(subject, paragraphs, button, link) of one person's email, or None when there is nothing to tell."""
+    names = _names(logs)
+    by_issue = defaultdict(list)
+    for log in logs:
+        by_issue[log.entity_identifier].append(log)
+    issues = Issue.objects.filter(pk__in=by_issue).select_related("project", "workspace").in_bulk()
+    news = [
+        (issues[issue_id], lines)
+        for issue_id, of_issue in by_issue.items()
+        if issue_id in issues and (lines := _news(of_issue, str(receiver_id), names))
+    ]
+    if not news:
+        return None
+
+    base = (settings.WEB_URL or "").rstrip("/")
+    first = news[0][0]
+    if len(news) == 1:
+        # control characters can't go in a subject
+        subject = " ".join(f"{first.project.identifier}-{first.sequence_id} {first.name}".split())
+        link = f"{base}/{first.workspace.slug}/browse/{first.project.identifier}-{first.sequence_id}/"
+        return subject, [f"{line}." for line in news[0][1]], "Abrir", link
+
+    projects = {issue.project_id for issue, _ in news}
+    where = f" de {first.project.name}" if len(projects) == 1 else ""
+    paragraphs = [
+        f"{issue.project.identifier}-{issue.sequence_id} {' '.join(issue.name.split())}: {'. '.join(lines)}."
+        for issue, lines in news[:MAX_ITEMS]
+    ]
+    if len(news) > MAX_ITEMS:
+        paragraphs.append(f"Y {len(news) - MAX_ITEMS} más en tus notificaciones.")
+    subject = " ".join(f"Novedades en {len(news)} elementos{where}".split())
+    return subject, paragraphs, "Ver mis notificaciones", f"{base}/{first.workspace.slug}/notifications/"
+
+
+@shared_task(bind=True, max_retries=SUPPORT_MAIL_RETRIES)
+def send_notifications_email(self, receiver_id, email_notification_ids):
+    logs = EmailNotificationLog.objects.filter(pk__in=email_notification_ids, sent_at__isnull=True)
+    try:
+        receiver = User.objects.filter(pk=receiver_id, is_active=True).first()
+        email = compose(receiver_id, list(logs.order_by("created_at"))) if receiver else None
+        if email is None:
             return
-    except (Issue.DoesNotExist, User.DoesNotExist):
-        release_lock(lock_id=lock_id)
-        return
+        subject, paragraphs, button, link = email
+        message = support_message(
+            receiver.email, subject, subject, [*paragraphs, WHERE_TO_CHOOSE], button, link, "Zil Ops"
+        )
     except Exception as e:
         log_exception(e)
-        release_lock(lock_id=lock_id)
         return
+    try:
+        message.send()
+    except Exception as e:
+        if nothing_was_sent(e) and self.request.retries < SUPPORT_MAIL_RETRIES:
+            logger.warning("notifications mail not sent (%s), will retry", e)
+            raise self.retry(countdown=60 * (self.request.retries + 1))
+        log_exception(e)
+        return
+    logs.update(sent_at=timezone.now())

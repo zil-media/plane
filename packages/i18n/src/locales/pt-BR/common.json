@@ -118,6 +118,8 @@
   "comments_description": "Notifique-me quando alguém deixar um comentário no item de trabalho",
   "mentions": "Menções",
   "mentions_description": "Notifique-me apenas quando alguém me mencionar nos comentários ou na descrição",
+  "assigned_to_me_email": "Atribuídos a mim",
+  "assigned_to_me_email_description": "Notifique-me quando alguém me atribuir um item de trabalho",
   "old_password": "Senha antiga",
   "general_settings": "Configurações gerais",
   "sign_out": "Sair",
