@@ -33,9 +33,8 @@ export function AuthBase({ authType }: AuthBaseProps) {
           both themes, so what goes on its light is always black. */}
       <div className="relative z-10 hidden w-1/2 flex-col items-center justify-center overflow-hidden p-12 text-black lg:flex xl:p-16">
         <img src={heaven} alt="" className="absolute inset-0 size-full object-cover" />
-        <Link href="/" className="relative flex flex-shrink-0 items-center gap-3">
-          <PlaneLockup height={40} width={71} />
-          <span className="text-h2-medium">Ops</span>
+        <Link href="/" className="relative flex-shrink-0">
+          <PlaneLockup height={48} width={86} />
         </Link>
         <p className="relative mt-4 text-h5-medium">{OPS_SLOGAN}</p>
       </div>
