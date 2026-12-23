@@ -70,7 +70,9 @@ export const ProjectViewLayoutRoot = observer(function ProjectViewLayoutRoot() {
       if (workspaceSlug && projectId && viewId) {
         await issuesFilter?.fetchFilters(workspaceSlug, projectId, viewId);
       }
-    }
+    },
+    // Display changes stay local until the view is updated, so a background refetch would discard them
+    { revalidateIfStale: false, revalidateOnFocus: false, revalidateOnReconnect: false }
   );
 
   useEffect(
