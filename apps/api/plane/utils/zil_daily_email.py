@@ -8,11 +8,15 @@ happened since the last one in the work items they follow.
 It is the only email of all that. There used to be one per work item every five minutes, a hundred and
 fifty a day for a dozen people, and nobody could read them. Only a mention doesn't wait for the morning:
 it is somebody asking for that person, and the one people did open.
+
+An email is a dict: `subject`, `button`, `link` and what LETTER names, the content in order. Zil draws it
+(leads, services/opsLetter.js); as_text() is the same in plain text, for who doesn't get the drawing.
 """
 
 # Python imports
 import re
 from collections import Counter, defaultdict
+from datetime import datetime, time, timedelta
 
 # Third party imports
 from bs4 import BeautifulSoup
@@ -24,6 +28,7 @@ from django.conf import settings
 from plane.db.models import Issue, User, UserNotificationPreference
 from plane.utils.agent_pipeline import notify
 from plane.utils.zil_client_portal import SCHEDULED_STATE
+from plane.utils.zil_publications import TZ
 
 # the rest is in Ops, one click away
 MAX_ATTENTION = 8
@@ -31,6 +36,8 @@ MAX_TASKS = 10
 MAX_NEWS = 10
 EXCERPT = 160
 WHERE_TO_CHOOSE = "Qué te llega por mail se elige en Ops, en Configuración › Notificaciones."
+
+LETTER = ("title", "intro", "numbers", "sections", "settings")
 
 # what is told first, when not everything fits
 MENTION, COMMENT, ASSIGNED, STATE, OTHER = range(5)
@@ -55,46 +62,76 @@ CHANGED = {
 # ---------------------------------------------------------------------------
 
 
+def _assigned(user):
+    """What they are assigned to, in the projects they are still in."""
+    return Issue.issue_objects.filter(
+        pk__in=Issue.objects.filter(issue_assignee__assignee=user, issue_assignee__deleted_at__isnull=True).values(
+            "pk"
+        ),
+        project_id__in=user.member_project.filter(is_active=True).values("project_id"),
+    )
+
+
 def _tasks(user):
-    """What is theirs to do, in the projects they are still in. A scheduled post is only waiting to go out."""
+    """What is theirs to do. A scheduled post is only waiting to go out."""
     return (
-        Issue.issue_objects.filter(
-            pk__in=Issue.objects.filter(issue_assignee__assignee=user, issue_assignee__deleted_at__isnull=True).values(
-                "pk"
-            ),
-            project_id__in=user.member_project.filter(is_active=True).values("project_id"),
-        )
+        _assigned(user)
         .exclude(state__group__in=("completed", "cancelled"))
         .exclude(state__name=SCHEDULED_STATE)
         .select_related("project", "workspace", "state")
     )
 
 
-def _cut(lines, most, where=""):
-    if len(lines) <= most:
-        return lines
-    return [*lines[:most], f"• y {len(lines) - most} más {where}".rstrip()]
+def _web(path):
+    return f"{(settings.WEB_URL or '').rstrip('/')}/{path}"
 
 
-def _title(issue):
-    return f"{issue.project.identifier}-{issue.sequence_id} {' '.join(issue.name.split())}"
+def _settings():
+    """Where what arrives is chosen: the last line of the text, and the link at the foot of the drawing."""
+    return {"text": "Elegir qué me llega por mail", "url": _web("settings/profile/notifications/")}
 
 
-def _heading(text):
-    # Zil's relay only carries text: capitals are what tells a heading from its lines
-    return text.upper()
+def _code(issue):
+    return f"{issue.project.identifier}-{issue.sequence_id}"
 
 
-def _task_lines(heading, tasks, late=False):
-    if not tasks:
+def _name_of(issue):
+    return " ".join(issue.name.split())
+
+
+def _item(issue, lines):
+    return {
+        "title": _name_of(issue),
+        "url": _web(f"{issue.workspace.slug}/browse/{_code(issue)}/"),
+        "lines": lines,
+    }
+
+
+def _section(title, items, most=None, where="", compact=False):
+    """As a list, to leave it out when there is nothing in it."""
+    if not items:
         return []
-    lines = []
+    section = {"title": title, "items": items[:most], "compact": compact}
+    if most and len(items) > most:
+        section["more"] = f"y {len(items) - most} más {where}".rstrip()
+    return [section]
+
+
+def _task_items(tasks, late=False):
+    items = []
     for issue in tasks:
-        parts = [_title(issue), issue.project.name, issue.state.name if issue.state else ""]
+        parts = [_code(issue), issue.project.name, issue.state.name if issue.state else ""]
         if late:
             parts.append(f"era para el {issue.target_date:%d/%m}")
-        lines.append(f"• {' · '.join(part for part in parts if part)}")
-    return [_heading(f"{heading} ({len(tasks)})"), *_cut(lines, MAX_TASKS)]
+        items.append(_item(issue, [" · ".join(part for part in parts if part)]))
+    return items
+
+
+def _closed_since_last(user, today):
+    """How many of their tasks were finished since the last morning email, which on Mondays was Friday's."""
+    since = datetime.combine(today - timedelta(days=3 if today.weekday() == 0 else 1), time.min, tzinfo=TZ)
+    until = datetime.combine(today, time.min, tzinfo=TZ)
+    return _assigned(user).filter(state__group="completed", completed_at__gte=since, completed_at__lt=until).count()
 
 
 # ---------------------------------------------------------------------------
@@ -188,22 +225,22 @@ def _news(user, logs):
     return [(issue, lines) for _, issue, lines in news]
 
 
-def _news_lines(news):
-    """A line per item, and only one for the items of a project where the same happened: somebody
-    assigning twenty posts is one piece of news."""
+def _news_items(news):
+    """One per item, and only one for the items of a project where the same happened: somebody assigning
+    twenty posts is one piece of news."""
     same = defaultdict(list)
     for issue, said in news:
         same[(issue.project_id, *said)].append(issue)
-    lines = []
+    items = []
     for (_, *said), issues in same.items():
         what = f"{'. '.join(said)}."
         if len(issues) > 2:
-            codes = [f"{issue.project.identifier}-{issue.sequence_id}" for issue in issues]
+            codes = [_code(issue) for issue in issues]
             which = _and(codes) if len(codes) < 5 else f"{', '.join(codes[:3])} y {len(codes) - 3} más"
-            lines.append(f"• {issues[0].project.name}, {len(issues)} elementos ({which}): {what}")
+            items.append({"title": f"{len(issues)} elementos de {issues[0].project.name}", "lines": [what, which]})
         else:
-            lines += [f"• {_title(issue)}: {what}" for issue in issues]
-    return _cut(lines, MAX_NEWS, "en tus notificaciones")
+            items += [_item(issue, [what, f"{_code(issue)} · {issue.project.name}"]) for issue in issues]
+    return items
 
 
 # ---------------------------------------------------------------------------
@@ -215,64 +252,113 @@ def _count(number, one, many):
     return f"{number} {one if number == 1 else many}"
 
 
-def _web(path):
-    return f"{(settings.WEB_URL or '').rstrip('/')}/{path}"
+def _to(greeting, user):
+    name = notify.first_name(user)
+    return f"{greeting}, {name[0].upper()}{name[1:]}" if name else greeting
+
+
+def _intro(today, due, late, attention, closed):
+    """How the day comes, in a couple of short sentences."""
+    said = [{0: "Arranca la semana.", 4: "Último tramo de la semana."}.get(today.weekday(), "")]
+    if closed:
+        since = "Desde el viernes" if today.weekday() == 0 else "Ayer"
+        said.append(f"{since} se {'cerró 1 de tus tareas' if closed == 1 else f'cerraron {closed} de tus tareas'}.")
+    if attention:
+        said.append("Antes que nada, hay algo para resolver.")
+    elif due and late:
+        said.append("Primero lo de hoy, y después lo que quedó atrás.")
+    elif due:
+        said.append("Estás al día: solo queda lo de hoy.")
+    elif late:
+        said.append("Hoy no vence nada: buen momento para ponerte al día.")
+    return " ".join(sentence for sentence in said if sentence)
+
+
+def as_text(email):
+    """The paragraphs of an email, without its title."""
+    paragraphs = [email["intro"]]
+    for section in email["sections"]:
+        paragraphs.append(section["title"].upper())
+        paragraphs += [f"• {item['title']}: {' '.join(item['lines'])}" for item in section["items"]]
+        paragraphs.append(f"• {section['more']}" if section.get("more") else "")
+    return [paragraph for paragraph in (*paragraphs, WHERE_TO_CHOOSE) if paragraph]
 
 
 def compose_mentions(user, logs):
-    """(subject, paragraphs, button, link) of who just mentioned a person, or None if it was deleted since."""
+    """The email of who just mentioned a person, or None if it was deleted since."""
     news = _news(user, logs)
     if not news:
         return None
-    slug = news[0][0].workspace.slug
-    if len(news) > 1:
-        lines = _news_lines(news)
-        subject = f"Te mencionaron en {len(news)} elementos"
-        button, link = "Ver mis notificaciones", _web(f"{slug}/notifications/")
-    else:
-        ((issue, said),) = news
-        lines = [f"{'. '.join(said)}."]
-        subject = f"Te mencionaron en {_title(issue)}"
-        button, link = "Abrir", _web(f"{slug}/browse/{issue.project.identifier}-{issue.sequence_id}/")
-    return subject, [notify.greeting(user), *lines, WHERE_TO_CHOOSE], button, link
+    told = {issue.id for issue, _ in news}
+    who = list(dict.fromkeys(_name(log.triggered_by) for log in logs if log.entity_identifier in told))
+    issue = news[0][0]
+    where = f"{_code(issue)} {_name_of(issue)}" if len(news) == 1 else f"{len(news)} elementos"
+    slug = issue.workspace.slug
+    return {
+        "subject": f"{who[0]} te mencionó en {where}" if len(who) == 1 else f"Te mencionaron en {where}",
+        "title": _to("Te están buscando", user),
+        "intro": "",
+        "numbers": [],
+        "sections": _section("", _news_items(news), MAX_NEWS, "en tus notificaciones"),
+        "settings": _settings(),
+        "button": "Abrir" if len(news) == 1 else "Ver mis notificaciones",
+        "link": _web(f"{slug}/browse/{_code(issue)}/" if len(news) == 1 else f"{slug}/notifications/"),
+    }
 
 
 def compose(user, today, logs, posts=None):
-    """(subject, paragraphs, button, link) of a person's morning, or None when there is nothing to tell.
+    """The email of a person's morning, or None when there is nothing to tell.
 
     `posts`: their brands' posts of the day, from zil_publications.day_of_each."""
     preference = UserNotificationPreference.objects.filter(user=user, workspace=None, project=None).first()
-    due, late = [], []
+    due, late, closed = [], [], 0
     if preference is not None and preference.assigned:
         due = list(_tasks(user).filter(target_date=today).order_by("target_time", "name"))
         late = list(_tasks(user).filter(target_date__lt=today).order_by("-target_date", "name"))
+        closed = _closed_since_last(user, today)
     news = _news(user, logs)
     if not (due or late or news or posts):
         return None
 
-    attention = posts["attention"] if posts else []
-    paragraphs = [
-        notify.greeting(user),
-        *([_heading("Necesita atención"), *_cut(attention, MAX_ATTENTION, "en tus marcas")] if attention else []),
-        *_task_lines("Para hoy", due),
-        *_task_lines("Quedó pendiente", late, late=True),
-        *([_heading(posts["title"]), *posts["lines"]] if posts and posts["lines"] else []),
-        *([_heading(f"Novedades ({len(news)})"), *_news_lines(news)] if news else []),
-        WHERE_TO_CHOOSE,
-    ]
+    posts = posts or {"attention": [], "title": "", "brands": [], "slug": ""}
+    alerts = sum(len(item["lines"]) for item in posts["attention"])
     counts = [
-        _count(len(attention), "alerta", "alertas") if attention else "",
-        _count(len(due), "para hoy", "para hoy") if due else "",
-        _count(len(late), "pendiente", "pendientes") if late else "",
-        _count(len(news), "novedad", "novedades") if news else "",
+        (alerts, "alerta", "alertas"),
+        (len(due), "para hoy", "para hoy"),
+        (len(late), "pendiente", "pendientes"),
+        (len(news), "novedad", "novedades"),
     ]
-    summary = ", ".join(count for count in counts if count)
-    subject = f"Tu día en Ops: {summary}" if summary else "Tu día en Ops"
+    counts = [count for count in counts if count[0]]
+    greeting = _to("Buen día", user)
+    # the subject is what they have to do; the news, only when there is nothing else
+    first = [_count(*count) for count in counts if count[1] != "novedad"] or [_count(*count) for count in counts]
+    if not first:
+        first = [_count(len(posts["brands"]), "marca con publicaciones", "marcas con publicaciones")]
 
     slugs = Counter(issue.workspace.slug for issue in due + late) or Counter(issue.workspace.slug for issue, _ in news)
     slug = slugs.most_common(1)[0][0] if slugs else posts["slug"]
     if due or late:
-        return subject, paragraphs, "Ver mis tareas", _web(f"{slug}/profile/{user.id}/assigned/")
-    if news:
-        return subject, paragraphs, "Ver mis notificaciones", _web(f"{slug}/notifications/")
-    return subject, paragraphs, "Ver mis marcas", _web(f"{slug}/my-brands/")
+        button, link = "Ver mis tareas", _web(f"{slug}/profile/{user.id}/assigned/")
+    elif news:
+        button, link = "Ver mis notificaciones", _web(f"{slug}/notifications/")
+    else:
+        button, link = "Ver mis marcas", _web(f"{slug}/my-brands/")
+    return {
+        "subject": f"{greeting}: {_and(first)}",
+        "title": greeting,
+        "intro": _intro(today, due, late, posts["attention"], closed),
+        "numbers": [
+            {"value": number, "label": one if number == 1 else many, "alert": one == "alerta"}
+            for number, one, many in counts
+        ],
+        "sections": [
+            *_section("Ojo con esto", posts["attention"], MAX_ATTENTION, "en tus marcas"),
+            *_section("Para hoy", _task_items(due), MAX_TASKS),
+            *_section("Quedó pendiente", _task_items(late, late=True), MAX_TASKS),
+            *_section(posts["title"], posts["brands"], compact=True),
+            *_section("Lo que se movió", _news_items(news), MAX_NEWS, "en tus notificaciones"),
+        ],
+        "settings": _settings(),
+        "button": button,
+        "link": link,
+    }

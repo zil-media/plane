@@ -471,7 +471,9 @@ class TestDayOfEach:
         days = day_of_each(NOON)
         assert list(days) == [str(cm.id)]
         assert (days[str(cm.id)]["title"], days[str(cm.id)]["slug"]) == ("Lo que sale hoy", workspace.slug)
-        assert days[str(cm.id)]["lines"] == ["• KFC: 13:00 Reel"]
+        (brand,) = days[str(cm.id)]["brands"]
+        assert (brand["title"], brand["lines"]) == ("KFC", ["13:00 Reel"])
+        assert brand["url"].endswith("/publications")
         assert days[str(cm.id)]["attention"] == []
 
     def test_on_friday_it_looks_through_monday(self, account, metricool, mails, cm):
@@ -481,7 +483,7 @@ class TestDayOfEach:
         watch(friday)
         day = day_of_each(friday)[str(cm.id)]
         assert day["title"] == "Lo que sale hasta el lunes"
-        assert day["lines"] == ["• KFC: 18/12 10:00 Reel, 21/12 10:00 Reel. Guardia: sin Responsable asignado"]
+        assert day["brands"][0]["lines"] == ["18/12 10:00 Reel, 21/12 10:00 Reel. Guardia: sin Responsable asignado"]
 
     def test_on_friday_it_says_who_is_on_duty(self, account, metricool, mails, cm, workspace, kfc):
         friday = datetime(2026, 12, 18, 9, 0, tzinfo=TZ)
@@ -493,20 +495,24 @@ class TestDayOfEach:
         )
         metricool.add("a", friday + timedelta(hours=1))
         watch(friday)
-        assert day_of_each(friday)[str(cm.id)]["lines"][0].endswith(". Guardia: resp, cubre")
+        assert day_of_each(friday)[str(cm.id)]["brands"][0]["lines"][0].endswith(". Guardia: resp, cubre")
 
     def test_what_needs_them_goes_apart_and_also_without_posts(self, account, metricool, mails, cm):
         watch(NOON)
         Alert.objects.create(account=account, kind=Alert.CONNECTION, network="instagram", opened_at=NOON)
         day = day_of_each(NOON)[str(cm.id)]
-        assert day["lines"] == []
-        assert day["attention"] == ["• KFC: Instagram está desconectado de Metricool o perdió un permiso."]
+        assert day["brands"] == []
+        (brand,) = day["attention"]
+        assert (brand["title"], brand["lines"]) == (
+            "KFC",
+            ["Instagram está desconectado de Metricool o perdió un permiso."],
+        )
 
     def test_it_says_when_metricool_could_not_be_read(self, account, metricool, mails, cm):
         metricool.add("a", NOON + timedelta(hours=5))
         watch(NOON)
         day = day_of_each(NOON + timedelta(hours=3))[str(cm.id)]
-        assert "no está pudiendo leer Metricool" in day["attention"][0]
+        assert day["attention"][0]["title"] == "Metricool"
 
 
 @pytest.mark.unit

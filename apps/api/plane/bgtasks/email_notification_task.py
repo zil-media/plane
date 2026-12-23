@@ -18,7 +18,7 @@ from django.utils import timezone
 from plane.bgtasks.agent_pipeline_task import SUPPORT_MAIL_RETRIES, nothing_was_sent, support_message
 from plane.db.models import EmailNotificationLog, User
 from plane.utils.exception_logger import log_exception
-from plane.utils.zil_daily_email import compose, compose_mentions
+from plane.utils.zil_daily_email import LETTER, as_text, compose, compose_mentions
 from plane.utils.zil_publications import TZ, day_of_each
 
 logger = logging.getLogger("plane.worker")
@@ -26,6 +26,15 @@ logger = logging.getLogger("plane.worker")
 DAY_SECONDS = 24 * 60 * 60
 # somebody mentioning a person in several items in a row is one email
 MENTION_WAIT = 5 * 60
+
+
+def _send(user, email):
+    message = support_message(
+        user.email, email["subject"], email["title"], as_text(email), email["button"], email["link"], "Zil Ops"
+    )
+    # for Zil to draw it (plane.settings.zil_email_backend)
+    message.zil_letter = {part: email[part] for part in LETTER}
+    message.send()
 
 
 @shared_task
@@ -60,8 +69,7 @@ def send_daily_email(self, user_id, posts=None):
         )
         email = compose(user, today, logs, posts)
         if email is not None:
-            subject, paragraphs, button, link = email
-            support_message(user.email, subject, subject, paragraphs, button, link, "Zil Ops").send()
+            _send(user, email)
     except Exception as e:
         # the news stay unprocessed: if no try gets through, they go in the next morning's
         if nothing_was_sent(e) and self.request.retries < SUPPORT_MAIL_RETRIES:
@@ -94,8 +102,7 @@ def send_mention_email(user_id):
         now = timezone.now()
         email = compose_mentions(user, logs)
         if email is not None:
-            subject, paragraphs, button, link = email
-            support_message(user.email, subject, subject, paragraphs, button, link, "Zil Ops").send()
+            _send(user, email)
         EmailNotificationLog.objects.filter(pk__in=[log.pk for log in logs]).update(
             processed_at=now, sent_at=now if email is not None else None
         )

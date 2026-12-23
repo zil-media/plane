@@ -5,7 +5,7 @@
 """One email a day per person: their tasks, what was left pending, their brands' posts and the news."""
 
 import json
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest import mock
 from uuid import uuid4
@@ -35,7 +35,8 @@ from plane.db.models import (
     UserNotificationPreference,
     Workspace,
 )
-from plane.utils.zil_daily_email import MAX_NEWS, MAX_TASKS, WHERE_TO_CHOOSE
+from plane.utils.zil_daily_email import MAX_NEWS, MAX_TASKS, WHERE_TO_CHOOSE, _closed_since_last, _intro
+from plane.settings.zil_email_backend import ZilEmailBackend
 from plane.utils.zil_publications import TZ
 
 DELAY = "plane.bgtasks.email_notification_task.send_daily_email.delay"
@@ -116,10 +117,11 @@ def deliver():
 
 
 def body(message):
-    """Without the greeting and the last line, which are always there."""
+    """The text without the greeting, how the day comes and the last line."""
+    letter = message.zil_letter
     lines = message.body.split("\n")
-    assert lines[0].startswith("Hola") and lines[-1] == WHERE_TO_CHOOSE
-    return lines[1:-1]
+    assert (lines[0], lines[-1]) == (letter["title"], WHERE_TO_CHOOSE)
+    return lines[2 if letter["intro"] else 1 : -1]
 
 
 @pytest.mark.unit
@@ -130,13 +132,21 @@ class TestTasks:
         task(project, ana, "Mañana", days=1)
         (message,) = deliver()
         assert message.to == ["ana@zil.global"]
-        assert message.subject == "Tu día en Ops: 1 para hoy, 1 pendiente"
+        assert message.subject == "Buen día, Ana: 1 para hoy y 1 pendiente"
         assert body(message) == [
-            "PARA HOY (1)",
-            f"• MAR-{today.sequence_id} Reel promo · Marca · Producción",
-            "QUEDÓ PENDIENTE (1)",
-            f"• MAR-{late.sequence_id} Historia · Marca · Guion · era para el {late.target_date:%d/%m}",
+            "PARA HOY",
+            f"• Reel promo: MAR-{today.sequence_id} · Marca · Producción",
+            "QUEDÓ PENDIENTE",
+            f"• Historia: MAR-{late.sequence_id} · Marca · Guion · era para el {late.target_date:%d/%m}",
         ]
+        letter = message.zil_letter
+        assert letter["numbers"] == [
+            {"value": 1, "label": "para hoy", "alert": False},
+            {"value": 1, "label": "pendiente", "alert": False},
+        ]
+        assert (
+            letter["sections"][0]["items"][0]["url"] == f"http://localhost:3000/taller/browse/MAR-{today.sequence_id}/"
+        )
         assert f"http://localhost:3000/taller/profile/{ana.id}/assigned/" in message.alternatives[0][0]
 
     def test_what_is_done_or_only_waiting_to_go_out_is_no_task(self, project, ana):
@@ -158,13 +168,58 @@ class TestTasks:
         for number in range(MAX_TASKS + 3):
             task(project, ana, f"Pieza {number}", days=-1)
         lines = body(deliver()[0])
-        assert lines[0] == f"QUEDÓ PENDIENTE ({MAX_TASKS + 3})"
+        assert lines[0] == "QUEDÓ PENDIENTE"
+        assert mail.outbox[0].subject == f"Buen día, Ana: {MAX_TASKS + 3} pendientes"
         assert (len(lines), lines[-1]) == (MAX_TASKS + 2, "• y 3 más")
+
+    def test_what_was_closed_since_the_last_email_is_told(self, project, ana):
+        tuesday = date(2026, 12, 22)
+        task(project, ana, days=5)
+        for closed_at in (datetime(2026, 12, 21, 18, tzinfo=TZ), datetime(2026, 12, 19, 18, tzinfo=TZ)):
+            done = task(project, ana, state="Publicado", group="completed")
+            Issue.objects.filter(pk=done.pk).update(completed_at=closed_at)
+        assert _closed_since_last(ana, tuesday) == 1
+        # Monday's looks back to Friday
+        assert _closed_since_last(ana, tuesday - timedelta(days=1)) == 1
 
     def test_who_turned_their_tasks_off_gets_none(self, project, ana):
         UserNotificationPreference.objects.filter(user=ana).update(assigned=False)
         task(project, ana)
         assert deliver() == []
+
+
+@pytest.mark.unit
+class TestHowTheDayComes:
+    MONDAY = date(2026, 12, 21)
+    TUESDAY = date(2026, 12, 22)
+
+    @pytest.mark.parametrize(
+        "day, due, late, attention, closed, said",
+        [
+            (TUESDAY, [1], [], [], 0, "Estás al día: solo queda lo de hoy."),
+            (
+                TUESDAY,
+                [],
+                [1],
+                [],
+                1,
+                "Ayer se cerró 1 de tus tareas. Hoy no vence nada: buen momento para ponerte al día.",
+            ),
+            (TUESDAY, [1], [1], [1], 0, "Antes que nada, hay algo para resolver."),
+            (
+                MONDAY,
+                [1],
+                [1],
+                [],
+                4,
+                "Arranca la semana. Desde el viernes se cerraron 4 de tus tareas. "
+                "Primero lo de hoy, y después lo que quedó atrás.",
+            ),
+            (TUESDAY, [], [], [], 0, ""),
+        ],
+    )
+    def test_it_says_only_what_is_so(self, day, due, late, attention, closed, said):
+        assert _intro(day, due, late, attention, closed) == said
 
 
 @pytest.mark.unit
@@ -176,11 +231,11 @@ class TestNews:
         log(second, ana, beto, "assignees", new="Ana", to=ana.id)
         log(second, ana, beto, "comment", new="<p>¿Lo ves  hoy?</p>", verb="created")
         (message,) = deliver()
-        assert message.subject == "Tu día en Ops: 2 novedades"
+        assert message.subject == "Buen día, Ana: 2 novedades"
         assert body(message) == [
-            "NOVEDADES (2)",
-            f"• MAR-{second.sequence_id} Dos: Beto te lo asignó. Beto comentó: «¿Lo ves hoy?».",
-            f"• MAR-{first.sequence_id} Uno: Beto lo pasó de «Guion» a «Producción».",
+            "LO QUE SE MOVIÓ",
+            f"• Dos: Beto te lo asignó. Beto comentó: «¿Lo ves hoy?». MAR-{second.sequence_id} · Marca",
+            f"• Uno: Beto lo pasó de «Guion» a «Producción». MAR-{first.sequence_id} · Marca",
         ]
         assert "http://localhost:3000/taller/notifications/" in message.alternatives[0][0]
         assert not EmailNotificationLog.objects.filter(sent_at__isnull=True).exists()
@@ -198,13 +253,13 @@ class TestNews:
     def test_a_mention_in_a_long_description_shows_only_its_line(self, project, ana, beto):
         mention = f'<mention-component entity_identifier="{ana.id}" entity_name="user_mention"></mention-component>'
         log(item(project), ana, beto, "mention", new=f"<p>Todo el brief</p><p>{mention}, revisá el logo</p>")
-        assert body(deliver()[0])[1].endswith(": Beto te mencionó: «@Ana, revisá el logo».")
+        assert body(deliver()[0])[1].startswith("• Historia: Beto te mencionó: «@Ana, revisá el logo».")
 
     def test_property_changes_are_one_line(self, project, ana, beto):
         issue = item(project)
         for field in ("target_date", "name", "target_date", "algo_nuevo"):
             log(issue, ana, beto, field, new="x")
-        assert body(deliver()[0])[1].endswith(": Beto cambió la fecha, el nombre y otros datos.")
+        assert body(deliver()[0])[1].startswith("• Historia: Beto cambió la fecha, el nombre y otros datos.")
 
     def test_a_long_list_is_cut(self, project, ana, beto):
         for number in range(MAX_NEWS + 3):
@@ -218,8 +273,8 @@ class TestNews:
             log(issue, ana, beto, "assignees", new="Ana", to=ana.id)
         first = ", ".join(f"MAR-{issue.sequence_id}" for issue in issues[:3])
         assert body(deliver()[0]) == [
-            "NOVEDADES (20)",
-            f"• Marca, 20 elementos ({first} y 17 más): Beto te lo asignó.",
+            "LO QUE SE MOVIÓ",
+            f"• 20 elementos de Marca: Beto te lo asignó. {first} y 17 más",
         ]
 
 
@@ -236,10 +291,14 @@ class TestMentions:
         log(issue, ana, beto, "state", old="A", new="B")
         send_mention_email(str(ana.id))
         (message,) = mail.outbox
-        assert message.subject == f"Te mencionaron en MAR-{issue.sequence_id} Uno"
-        assert body(message) == ["Beto te mencionó: «@Ana ¿lo ves?»."]
+        assert message.subject == f"Beto te mencionó en MAR-{issue.sequence_id} Uno"
+        assert message.zil_letter["title"] == "Te están buscando, Ana"
+        assert body(message) == [f"• Uno: Beto te mencionó: «@Ana ¿lo ves?». MAR-{issue.sequence_id} · Marca"]
         assert f"http://localhost:3000/taller/browse/MAR-{issue.sequence_id}/" in message.alternatives[0][0]
-        assert body(deliver()[1]) == ["NOVEDADES (1)", f"• MAR-{issue.sequence_id} Uno: Beto lo pasó de «A» a «B»."]
+        assert body(deliver()[1]) == [
+            "LO QUE SE MOVIÓ",
+            f"• Uno: Beto lo pasó de «A» a «B». MAR-{issue.sequence_id} · Marca",
+        ]
 
     def test_several_in_a_row_are_one_email(self, project, ana, beto):
         for name in ("Uno", "Dos", "Tres"):
@@ -247,7 +306,7 @@ class TestMentions:
         for _ in range(3):
             send_mention_email(str(ana.id))
         (message,) = mail.outbox
-        assert message.subject == "Te mencionaron en 3 elementos"
+        assert message.subject == "Beto te mencionó en 3 elementos"
         assert len(body(message)) == 3
 
     def test_one_that_cannot_be_sent_goes_in_the_morning_email(self, project, ana, beto):
@@ -297,30 +356,51 @@ class TestPosts:
         task(project, ana)
         morning.return_value = {
             str(ana.id): {
-                "attention": ["• Marca: Instagram está desconectado."],
+                "attention": [{"title": "Marca", "lines": ["Instagram está desconectado."]}],
                 "title": "Lo que sale hoy",
-                "lines": ["• Marca: 10:00 Reel"],
+                "brands": [{"title": "Marca", "lines": ["10:00 Reel"]}],
                 "slug": "taller",
             }
         }
         (message,) = deliver()
         lines = body(message)
-        assert message.subject == "Tu día en Ops: 1 alerta, 1 para hoy"
-        assert lines[:3] == ["NECESITA ATENCIÓN", "• Marca: Instagram está desconectado.", "PARA HOY (1)"]
+        assert message.subject == "Buen día, Ana: 1 alerta y 1 para hoy"
+        assert lines[:3] == ["OJO CON ESTO", "• Marca: Instagram está desconectado.", "PARA HOY"]
         assert lines[-2:] == ["LO QUE SALE HOY", "• Marca: 10:00 Reel"]
 
     def test_with_nothing_else_it_opens_their_brands(self, project, ana, morning):
         morning.return_value = {
-            str(ana.id): {"attention": [], "title": "Lo que sale hoy", "lines": ["• Marca"], "slug": "taller"}
+            str(ana.id): {
+                "attention": [],
+                "title": "Lo que sale hoy",
+                "brands": [{"title": "Marca", "lines": ["10:00 Reel"]}],
+                "slug": "taller",
+            }
         }
         (message,) = deliver()
-        assert message.subject == "Tu día en Ops"
+        assert message.subject == "Buen día, Ana: 1 marca con publicaciones"
         assert "http://localhost:3000/taller/my-brands/" in message.alternatives[0][0]
 
     def test_metricool_failing_leaves_nobody_without_their_tasks(self, project, ana, morning):
         task(project, ana)
         morning.side_effect = RuntimeError("metricool")
         assert len(deliver()) == 1
+
+
+@pytest.mark.unit
+class TestRelay:
+    def test_zil_gets_the_content_in_order_and_the_rest_of_the_emails_go_as_always(self, monkeypatch):
+        monkeypatch.setenv("ZIL_BASE_URL", "https://zil.test")
+        monkeypatch.setenv("ZIL_SERVICE_SECRET", "x")
+        plain, drawn = (
+            mail.EmailMultiAlternatives("Hola", "texto", "ops@zil.test", ["ana@zil.test"]) for _ in range(2)
+        )
+        drawn.zil_letter = {"title": "Buen día, Ana"}
+        with mock.patch("plane.settings.zil_email_backend.requests.post") as post:
+            ZilEmailBackend().send_messages([plain, drawn])
+        first, second = (call.kwargs["json"] for call in post.call_args_list)
+        assert "letter" not in first
+        assert (second["letter"], second["text"]) == ({"title": "Buen día, Ana"}, "texto")
 
 
 @pytest.mark.unit

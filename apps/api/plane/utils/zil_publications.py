@@ -982,9 +982,9 @@ def _summary_end(today):
 
 
 def day_of_each(now=None):
-    """`{user id: {attention, title, lines, slug}}`: what needs each person and their posts of the day, a
-    line per brand, for their morning email. On Fridays, through Monday and with who is on duty. Who has
-    nothing isn't there."""
+    """`{user id: {attention, title, brands, slug}}`: what needs each person and their posts of the day, an
+    item per brand (`{title, url, lines}`), for their morning email. On Fridays, through Monday and with who
+    is on duty. Who has nothing isn't there."""
     now = now or timezone.now()
     if not zil_metricool.metricool_enabled():
         return {}
@@ -1006,32 +1006,34 @@ def day_of_each(now=None):
         if not posts and not alerts:
             continue
         name = brand_name(account)
-        attention = [f"• {name}: {alert_lines(alert)[0]}" for alert in alerts]
-        line = ""
+        attention = [alert_lines(alert)[0] for alert in alerts]
+        day = ""
         if posts:
             hours = [
-                f"{post.publish_at.astimezone(TZ).strftime('%d/%m %H:%M' if friday else '%H:%M')}"
-                f" {KIND_NAMES.get(post.kind, 'Publicación')}"
+                post.publish_at.astimezone(TZ).strftime("%d/%m %H:%M " if friday else "%H:%M ")
+                + KIND_NAMES.get(post.kind, "Publicación")
                 for post in posts[:12]
             ]
             if len(posts) > 12:
                 hours.append(f"y {len(posts) - 12} más")
-            line = f"• {name}: {', '.join(hours)}"
+            day = ", ".join(hours)
             if friday:
-                line += f". Guardia: {', '.join(weekend_duty(account.zil_brand_id, now)) or 'sin Responsable asignado'}"
+                day += f". Guardia: {', '.join(weekend_duty(account.zil_brand_id, now)) or 'sin Responsable asignado'}"
         for user, mapping in brand_people(account.zil_brand_id, now):
-            per_person[user].append((mapping, attention, line))
+            url = _web(f"{mapping.workspace.slug}/projects/{mapping.project_id}/publications")
+            per_person[user].append((mapping, {"title": name, "url": url}, attention, day))
     beat = last_beat()
     late = beat is None or now - beat > STALE
     days = {}
     for user, brands in per_person.items():
-        attention = [alert for _, alerts, _ in brands for alert in alerts]
+        attention = [{**brand, "lines": alerts} for _, brand, alerts, _ in brands if alerts]
         if late:
-            attention.insert(0, "• Ops no está pudiendo leer Metricool: lo de las marcas puede estar desactualizado.")
+            stale = "Ops no lo está pudiendo leer, así que lo de las marcas puede estar desactualizado."
+            attention.insert(0, {"title": "Metricool", "lines": [stale]})
         days[str(user.id)] = {
             "attention": attention,
             "title": "Lo que sale hasta el lunes" if friday else "Lo que sale hoy",
-            "lines": [line for _, _, line in brands if line],
+            "brands": [{**brand, "lines": [day]} for _, brand, _, day in brands if day],
             "slug": brands[0][0].workspace.slug,
         }
     return days

@@ -91,6 +91,9 @@ class ZilEmailBackend(BaseEmailBackend):
                     "text": message.body,
                     "from_email": message.from_email,
                 }
+                # the content in order (plane.utils.zil_daily_email), which Zil draws instead of the text
+                if letter := getattr(message, "zil_letter", None):
+                    payload["letter"] = letter
                 # Best-effort per recipient: a failure for one must not skip the
                 # rest. We record the first error and (if not fail_silently)
                 # re-raise it once, after every recipient has been attempted.
