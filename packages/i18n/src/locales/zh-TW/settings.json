@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "電子郵件通知",
-      "description": "隨時掌握您訂閱的工作事項。啟用此功能以接收通知。",
+      "description": "每個工作日早上一封電子郵件，包含您的任務、尚未完成的事項以及您關注的工作事項的最新動態。選擇要包含的內容。提及會立即寄出。",
       "select_default_view": "選擇預設檢視",
       "compact": "緊湊",
       "full": "全螢幕"

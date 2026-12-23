@@ -10,6 +10,7 @@ from uuid import UUID
 
 # Module imports
 from plane.utils.exception_logger import log_exception
+from plane.bgtasks.email_notification_task import MENTION_WAIT, send_mention_email
 from plane.db.models import (
     IssueMention,
     IssueSubscriber,
@@ -668,6 +669,12 @@ def notifications(
             # Bulk create notifications
             Notification.objects.bulk_create(bulk_notifications, batch_size=100)
             EmailNotificationLog.objects.bulk_create(bulk_email_logs, batch_size=100, ignore_conflicts=True)
+            # the rest waits for the morning email
+            mentioned = {
+                str(log.receiver_id) for log in bulk_email_logs if log.data["issue_activity"]["field"] == "mention"
+            }
+            for user_id in mentioned:
+                send_mention_email.apply_async(args=[user_id], countdown=MENTION_WAIT)
         return
     except Exception as e:
         log_exception(e)

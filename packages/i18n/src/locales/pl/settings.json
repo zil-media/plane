@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Powiadomienia e-mail",
-      "description": "Bądź na bieżąco z subskrybowanymi elementami pracy. Włącz, aby otrzymywać powiadomienia.",
+      "description": "Jeden e-mail w każdy poranek dnia roboczego z Twoimi zadaniami, zaległościami i nowościami w obserwowanych elementach pracy. Wybierz, co ma zawierać. Wzmianki przychodzą od razu.",
       "select_default_view": "Wybierz widok domyślny",
       "compact": "Kompaktowy",
       "full": "Pełny ekran"

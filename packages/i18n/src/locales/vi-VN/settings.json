@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Thông báo qua email",
-      "description": "Cập nhật những mục công việc bạn đã đăng ký. Bật tính năng này để nhận thông báo.",
+      "description": "Một email duy nhất vào mỗi sáng ngày làm việc với công việc của bạn, những việc còn dang dở và tin mới của các mục công việc bạn theo dõi. Chọn nội dung bao gồm. Lượt nhắc đến được gửi ngay.",
       "select_default_view": "Chọn chế độ xem mặc định",
       "compact": "Gọn",
       "full": "Toàn màn hình"

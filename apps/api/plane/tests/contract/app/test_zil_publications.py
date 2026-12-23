@@ -34,7 +34,7 @@ from plane.db.models import (
 from plane.utils import zil_metricool, zil_publications
 from plane.utils.zil_brand_projects import apply_brand_roster
 from plane.utils.zil_metricool import MetricoolError
-from plane.utils.zil_publications import TZ, error_cause, match_accounts, send_summaries, watch
+from plane.utils.zil_publications import TZ, day_of_each, error_cause, match_accounts, watch
 
 KFC = "0123456789abcdef0123d001"
 WENDYS = "0123456789abcdef0123d002"
@@ -460,26 +460,28 @@ class TestAlerts:
 
 @pytest.mark.contract
 @pytest.mark.django_db
-class TestSummary:
-    def test_each_person_gets_their_day_and_nobody_an_empty_one(self, account, metricool, mails, cm, workspace):
+class TestDayOfEach:
+    """What the morning email of each person says of their brands' posts."""
+
+    def test_each_person_has_their_day_and_the_rest_are_not_there(self, account, metricool, mails, cm, workspace):
         person(workspace, "otro@zil.test")
         metricool.add("a", NOON + timedelta(hours=1))
         metricool.add("b", NOON + timedelta(days=1))
         watch(NOON)
-        assert send_summaries(NOON) == 1
-        to, subject, text = mails[-1]
-        assert (to, subject) == ("cm@zil.test", "Lo que sale hoy")
-        assert "KFC: 1 publicación" in text and "13:00 · Reel «Llegó la promo» · Instagram" in text
+        days = day_of_each(NOON)
+        assert list(days) == [str(cm.id)]
+        assert (days[str(cm.id)]["title"], days[str(cm.id)]["slug"]) == ("Lo que sale hoy", workspace.slug)
+        assert days[str(cm.id)]["lines"] == ["• KFC: 13:00 Reel"]
+        assert days[str(cm.id)]["attention"] == []
 
     def test_on_friday_it_looks_through_monday(self, account, metricool, mails, cm):
         friday = datetime(2026, 12, 18, 9, 0, tzinfo=TZ)
         for days in (0, 3, 4):
             metricool.add(f"d{days}", friday + timedelta(days=days, hours=1))
         watch(friday)
-        send_summaries(friday)
-        assert mails[-1][1] == "Lo que sale hasta el lunes"
-        assert "KFC: 2 publicaciones" in mails[-1][2]
-        assert "Guardia: sin Responsable asignado" in mails[-1][2]
+        day = day_of_each(friday)[str(cm.id)]
+        assert day["title"] == "Lo que sale hasta el lunes"
+        assert day["lines"] == ["• KFC: 18/12 10:00 Reel, 21/12 10:00 Reel. Guardia: sin Responsable asignado"]
 
     def test_on_friday_it_says_who_is_on_duty(self, account, metricool, mails, cm, workspace, kfc):
         friday = datetime(2026, 12, 18, 9, 0, tzinfo=TZ)
@@ -491,26 +493,20 @@ class TestSummary:
         )
         metricool.add("a", friday + timedelta(hours=1))
         watch(friday)
-        send_summaries(friday)
-        assert "Guardia: resp, cubre" in mails[-1][2]
+        assert day_of_each(friday)[str(cm.id)]["lines"][0].endswith(". Guardia: resp, cubre")
 
-    def test_an_address_that_fails_does_not_leave_the_rest_without_it(
-        self, account, metricool, mails, cm, workspace, kfc, monkeypatch
-    ):
-        other = person(workspace, "otra@zil.test", kfc)
-        ZilBrandOps.objects.get(zil_brand_id=KFC).community_managers.add(other)
-        metricool.add("a", NOON + timedelta(hours=1))
+    def test_what_needs_them_goes_apart_and_also_without_posts(self, account, metricool, mails, cm):
         watch(NOON)
-        reached = []
+        Alert.objects.create(account=account, kind=Alert.CONNECTION, network="instagram", opened_at=NOON)
+        day = day_of_each(NOON)[str(cm.id)]
+        assert day["lines"] == []
+        assert day["attention"] == ["• KFC: Instagram está desconectado de Metricool o perdió un permiso."]
 
-        def send(to, *args, **kwargs):
-            if to == "cm@zil.test":
-                raise OSError("smtp")
-            reached.append(to)
-
-        monkeypatch.setattr("plane.utils.agent_pipeline.notify.send", send)
-        assert send_summaries(NOON) == 1
-        assert reached == ["otra@zil.test"]
+    def test_it_says_when_metricool_could_not_be_read(self, account, metricool, mails, cm):
+        metricool.add("a", NOON + timedelta(hours=5))
+        watch(NOON)
+        day = day_of_each(NOON + timedelta(hours=3))[str(cm.id)]
+        assert "no está pudiendo leer Metricool" in day["attention"][0]
 
 
 @pytest.mark.unit

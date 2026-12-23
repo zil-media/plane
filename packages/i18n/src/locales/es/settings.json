@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Notificaciones por correo electrónico",
-      "description": "Mantente al tanto de los elementos de trabajo a los que estás suscrito. Activa esto para recibir notificaciones.",
+      "description": "Un solo correo por la mañana, de lunes a viernes, con tus tareas, lo que quedó pendiente y las novedades de los elementos que sigues. Elige qué incluye. Las menciones llegan enseguida.",
       "select_default_view": "Seleccionar vista predeterminada",
       "compact": "Compacto",
       "full": "Pantalla completa"

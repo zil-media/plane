@@ -45,12 +45,6 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 
 app.conf.beat_schedule = {
     # Intra day recurring jobs
-    # The name stays: the scheduler keeps its jobs in the database by name, and under a new one the old
-    # job would go on every five minutes.
-    "check-every-five-minutes-to-send-email-notifications": {
-        "task": "plane.bgtasks.email_notification_task.stack_email_notification",
-        "schedule": crontab(minute="*/15"),  # Every 15 minutes
-    },
     "check-every-five-minutes-to-unsnooze-intake-issues": {
         "task": "plane.bgtasks.issue_automation_task.unsnooze_expired_intake_issues",
         "schedule": crontab(minute="*/5"),  # Every 5 minutes
@@ -124,10 +118,10 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.zil_publication_task.watch_publications",
         "schedule": crontab(minute="*/5"),
     },
-    # each person's posts of the day and what needs them (UTC 12:00 = 9:00 in Argentina)
-    "zil-publications-summary": {
-        "task": "plane.bgtasks.zil_publication_task.send_publications_summary",
-        "schedule": crontab(hour=12, minute=0),
+    # each person's morning: tasks, what was left pending, posts and news (UTC 12:00 = 9:00 in Argentina)
+    "zil-daily-email": {
+        "task": "plane.bgtasks.email_notification_task.send_daily_emails",
+        "schedule": crontab(hour=12, minute=0, day_of_week="1-5"),
     },
 }
 

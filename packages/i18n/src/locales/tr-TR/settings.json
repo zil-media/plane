@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "E-posta bildirimleri",
-      "description": "Abone olduğunuz İş öğelerinden haberdar olun. Bildirim almak için bunu etkinleştirin.",
+      "description": "Hafta içi her sabah görevleriniz, bekleyen işler ve takip ettiğiniz iş öğelerindeki yenilikler tek bir e-postada. Neleri içereceğini seçin. Bahsetmeler hemen gelir.",
       "select_default_view": "Varsayılan görünümü seç",
       "compact": "Kompakt",
       "full": "Tam ekran"

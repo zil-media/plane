@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Notifiche via email",
-      "description": "Rimani aggiornato sugli elementi di lavoro a cui sei iscritto. Abilita questa opzione per ricevere notifiche.",
+      "description": "Una sola email ogni mattina dei giorni feriali con le tue attività, ciò che è rimasto in sospeso e le novità degli elementi di lavoro che segui. Scegli cosa include. Le menzioni arrivano subito.",
       "select_default_view": "Seleziona vista predefinita",
       "compact": "Compatto",
       "full": "Schermo intero"

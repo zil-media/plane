@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "邮件通知",
-      "description": "及时了解您订阅的工作项。启用此功能以接收通知。",
+      "description": "每个工作日早上一封邮件，包含您的任务、尚未完成的事项以及您关注的工作项的最新动态。选择要包含的内容。提及会立即发送。",
       "select_default_view": "选择默认视图",
       "compact": "紧凑",
       "full": "全屏"

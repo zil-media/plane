@@ -45,7 +45,7 @@
     },
     "notifications": {
       "heading": "E-mailmeldingen",
-      "description": "Blijf op de hoogte van werkitems waarop je bent geabonneerd. Schakel dit in om meldingen te ontvangen.",
+      "description": "Eén e-mail elke werkdagochtend met je taken, wat is blijven liggen en het nieuws over de werkitems die je volgt. Kies wat erin staat. Vermeldingen komen meteen.",
       "select_default_view": "Selecteer standaardweergave",
       "compact": "Compact",
       "full": "Volledig scherm"

@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Notifikasi email",
-      "description": "Tetap terupdate tentang item kerja yang Anda langgani. Aktifkan ini untuk mendapatkan notifikasi.",
+      "description": "Satu email setiap pagi hari kerja berisi tugas Anda, yang masih tertunda, dan kabar terbaru item kerja yang Anda ikuti. Pilih isinya. Penyebutan langsung dikirim.",
       "select_default_view": "Pilih tampilan default",
       "compact": "Ringkas",
       "full": "Layar penuh"

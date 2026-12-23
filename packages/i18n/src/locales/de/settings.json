@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "E-Mail-Benachrichtigungen",
-      "description": "Bleiben Sie bei Arbeitselementen auf dem Laufenden, die Sie abonniert haben. Aktivieren Sie dies, um benachrichtigt zu werden.",
+      "description": "Eine E-Mail an jedem Werktagmorgen mit Ihren Aufgaben, dem, was offen geblieben ist, und Neuigkeiten zu den Arbeitselementen, denen Sie folgen. Wählen Sie, was sie enthält. Erwähnungen kommen sofort.",
       "select_default_view": "Standardansicht auswählen",
       "compact": "Kompakt",
       "full": "Vollbild"

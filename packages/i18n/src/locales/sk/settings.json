@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "E-mailové oznámenia",
-      "description": "Majte prehľad o pracovných položkách, ktoré odoberáte. Aktivujte toto pre zasielanie oznámení.",
+      "description": "Jeden e-mail každé pracovné ráno s vašimi úlohami, tým, čo zostalo nedokončené, a novinkami v pracovných položkách, ktoré sledujete. Vyberte, čo má obsahovať. Zmienky prichádzajú hneď.",
       "select_default_view": "Vybrať predvolené zobrazenie",
       "compact": "Kompaktné",
       "full": "Celá obrazovka"

@@ -2,200 +2,104 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""The emails of what happened in the work items a person follows (plane.bgtasks.notification_task).
-
-One email per person and workspace every fifteen minutes, with everything new in it. It used to be one
-per work item every five: whoever moved the dates of twenty posts sent twenty emails to each follower."""
+"""The morning email of each person (plane.utils.zil_daily_email), Monday to Friday, and their mentions."""
 
 # Python imports
 import logging
-import re
-from collections import defaultdict
 
 # Third party imports
-from bs4 import BeautifulSoup
 from celery import shared_task
 
 # Django imports
-from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
 
 # Module imports
 from plane.bgtasks.agent_pipeline_task import SUPPORT_MAIL_RETRIES, nothing_was_sent, support_message
-from plane.db.models import EmailNotificationLog, Issue, User
+from plane.db.models import EmailNotificationLog, User
 from plane.utils.exception_logger import log_exception
+from plane.utils.zil_daily_email import compose, compose_mentions
+from plane.utils.zil_publications import TZ, day_of_each
 
 logger = logging.getLogger("plane.worker")
 
-# the rest is in the inbox, one click away
-MAX_ITEMS = 25
-EXCERPT = 200
-WHERE_TO_CHOOSE = "Qué te llega por mail se elige en Ops, en Configuración › Notificaciones."
-
-CHANGED = {
-    "name": "el nombre",
-    "target_date": "la fecha",
-    "start_date": "la fecha de inicio",
-    "priority": "la prioridad",
-    "labels": "las etiquetas",
-    "assignees": "los asignados",
-    "link": "los enlaces",
-    "attachment": "los archivos",
-    "parent": "el elemento padre",
-    "cycles": "el ciclo",
-    "modules": "el módulo",
-}
+DAY_SECONDS = 24 * 60 * 60
+# somebody mentioning a person in several items in a row is one email
+MENTION_WAIT = 5 * 60
 
 
 @shared_task
-def stack_email_notification():
-    """Hand each person's pending notices to one email per workspace."""
-    pending = list(
-        EmailNotificationLog.objects.filter(processed_at__isnull=True)
-        .order_by("created_at")
-        .values_list("id", "receiver_id", "entity_identifier")
+def send_daily_emails():
+    people = User.objects.filter(is_active=True, is_bot=False)
+    # nobody is going to read what was for the rest
+    EmailNotificationLog.objects.filter(processed_at__isnull=True).exclude(receiver__in=people).update(
+        processed_at=timezone.now()
     )
-    # what is about an item somebody deleted since then is not news any more
-    workspaces = dict(
-        Issue.objects.filter(pk__in={issue_id for _, _, issue_id in pending}).values_list("id", "workspace_id")
-    )
-    emails = defaultdict(list)
-    for log_id, receiver_id, issue_id in pending:
-        if issue_id in workspaces:
-            emails[(receiver_id, workspaces[issue_id])].append(str(log_id))
-
-    # Mark the logs processed before dispatching, so this update never races the
-    # send tasks' `sent_at` updates on the same rows
-    EmailNotificationLog.objects.filter(pk__in=[log_id for log_id, _, _ in pending]).update(processed_at=timezone.now())
-    for (receiver_id, _), log_ids in emails.items():
-        send_notifications_email.delay(str(receiver_id), log_ids)
-
-
-def _name(user):
-    return (user.display_name or user.first_name or user.email).strip() if user else "Alguien"
-
-
-def _short(text):
-    # joining the pieces of a text leaves a space before its commas
-    text = re.sub(r" ([,.;:!?)])", r"\1", " ".join(text.split()))
-    return text if len(text) <= EXCERPT else f"{text[:EXCERPT].rstrip()}…"
-
-
-def _said(html, names, around=None):
-    """What a comment says, with its mentions by name. `around` (a user id): only the block that
-    mentions them, since a mention in a description comes with the whole description."""
-    if not html or html == "None":
-        return ""
-    soup = BeautifulSoup(html, "html.parser")
-    block = soup
-    for mention in soup.find_all("mention-component"):
-        who = mention.get("entity_identifier")
-        if around and who == around:
-            block = mention.parent
-            around = None
-        mention.replace_with(f"@{names.get(who, 'alguien')}")
-    return _short(block.get_text(" "))
-
-
-def _and(words):
-    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} y {words[-1]}"
-
-
-def _news(logs, receiver_id, names):
-    """What happened in one item, a sentence each. Whatever ended as it was before isn't told."""
-    lines, state, changed = [], None, defaultdict(list)
-    for log in logs:
-        activity = (log.data or {}).get("issue_activity") or {}
-        field, verb = activity.get("field"), activity.get("verb")
-        who = names.get(str(log.triggered_by_id), "Alguien")
-        if field == "state":
-            state = (who, state[1] if state else activity.get("old_value"), activity.get("new_value"))
-        elif field == "mention":
-            said = _said(activity.get("new_value"), names, around=receiver_id)
-            lines.append(f"{who} te mencionó: «{said}»" if said else f"{who} te mencionó")
-        elif field == "comment":
-            said = _said(activity.get("new_value"), names)
-            if verb != "deleted" and said:
-                lines.append(f"{who} {'editó su comentario' if verb == 'updated' else 'comentó'}: «{said}»")
-        elif field == "assignees" and activity.get("new_identifier") == receiver_id:
-            lines.append(f"{who} te lo asignó")
-        else:
-            what = CHANGED.get(field, "otros datos")
-            if what not in changed[who]:
-                changed[who].append(what)
-    if state and state[1] != state[2]:
-        lines.append(f"{state[0]} lo pasó de «{state[1]}» a «{state[2]}»")
-    lines += [f"{who} cambió {_and(what)}" for who, what in changed.items()]
-    # the same thing twice in a row is one piece of news
-    return list(dict.fromkeys(lines))
-
-
-def _names(logs):
-    ids = {str(log.triggered_by_id) for log in logs}
-    for log in logs:
-        value = ((log.data or {}).get("issue_activity") or {}).get("new_value") or ""
-        if "<mention-component" in value:
-            soup = BeautifulSoup(value, "html.parser")
-            ids |= {mention.get("entity_identifier") for mention in soup.find_all("mention-component")}
-    return {str(user.id): _name(user) for user in User.objects.filter(pk__in=ids - {None, ""})}
-
-
-def compose(receiver_id, logs):
-    """(subject, paragraphs, button, link) of one person's email, or None when there is nothing to tell."""
-    names = _names(logs)
-    by_issue = defaultdict(list)
-    for log in logs:
-        by_issue[log.entity_identifier].append(log)
-    issues = Issue.objects.filter(pk__in=by_issue).select_related("project", "workspace").in_bulk()
-    news = [
-        (issues[issue_id], lines)
-        for issue_id, of_issue in by_issue.items()
-        if issue_id in issues and (lines := _news(of_issue, str(receiver_id), names))
-    ]
-    if not news:
-        return None
-
-    base = (settings.WEB_URL or "").rstrip("/")
-    first = news[0][0]
-    if len(news) == 1:
-        # control characters can't go in a subject
-        subject = " ".join(f"{first.project.identifier}-{first.sequence_id} {first.name}".split())
-        link = f"{base}/{first.workspace.slug}/browse/{first.project.identifier}-{first.sequence_id}/"
-        return subject, [f"{line}." for line in news[0][1]], "Abrir", link
-
-    projects = {issue.project_id for issue, _ in news}
-    where = f" de {first.project.name}" if len(projects) == 1 else ""
-    paragraphs = [
-        f"{issue.project.identifier}-{issue.sequence_id} {' '.join(issue.name.split())}: {'. '.join(lines)}."
-        for issue, lines in news[:MAX_ITEMS]
-    ]
-    if len(news) > MAX_ITEMS:
-        paragraphs.append(f"Y {len(news) - MAX_ITEMS} más en tus notificaciones.")
-    subject = " ".join(f"Novedades en {len(news)} elementos{where}".split())
-    return subject, paragraphs, "Ver mis notificaciones", f"{base}/{first.workspace.slug}/notifications/"
+    try:
+        posts = day_of_each()
+    except Exception as e:
+        # Metricool's part failing doesn't leave anybody without their tasks
+        log_exception(e)
+        posts = {}
+    for user_id in people.values_list("id", flat=True):
+        send_daily_email.delay(str(user_id), posts.get(str(user_id)))
 
 
 @shared_task(bind=True, max_retries=SUPPORT_MAIL_RETRIES)
-def send_notifications_email(self, receiver_id, email_notification_ids):
-    logs = EmailNotificationLog.objects.filter(pk__in=email_notification_ids, sent_at__isnull=True)
-    try:
-        receiver = User.objects.filter(pk=receiver_id, is_active=True).first()
-        email = compose(receiver_id, list(logs.order_by("created_at"))) if receiver else None
-        if email is None:
-            return
-        subject, paragraphs, button, link = email
-        message = support_message(
-            receiver.email, subject, subject, [*paragraphs, WHERE_TO_CHOOSE], button, link, "Zil Ops"
-        )
-    except Exception as e:
-        log_exception(e)
+def send_daily_email(self, user_id, posts=None):
+    now = timezone.now()
+    today = now.astimezone(TZ).date()
+    # one a day, even if the job runs twice
+    key = f"zil-daily-email:{user_id}:{today}"
+    if not cache.add(key, "1", timeout=DAY_SECONDS):
         return
     try:
-        message.send()
+        user = User.objects.get(pk=user_id)
+        logs = list(
+            EmailNotificationLog.objects.filter(receiver=user, processed_at__isnull=True).order_by("created_at")
+        )
+        email = compose(user, today, logs, posts)
+        if email is not None:
+            subject, paragraphs, button, link = email
+            support_message(user.email, subject, subject, paragraphs, button, link, "Zil Ops").send()
     except Exception as e:
+        # the news stay unprocessed: if no try gets through, they go in the next morning's
         if nothing_was_sent(e) and self.request.retries < SUPPORT_MAIL_RETRIES:
-            logger.warning("notifications mail not sent (%s), will retry", e)
+            logger.warning("daily email not sent (%s), will retry", e)
+            cache.delete(key)
             raise self.retry(countdown=60 * (self.request.retries + 1))
         log_exception(e)
         return
-    logs.update(sent_at=timezone.now())
+    EmailNotificationLog.objects.filter(pk__in=[log.pk for log in logs]).update(
+        processed_at=now, sent_at=now if email is not None else None
+    )
+
+
+@shared_task
+def send_mention_email(user_id):
+    """Everything they were mentioned in and don't know yet. What can't be sent goes in the morning email."""
+    # two that come due together would tell the same
+    key = f"zil-mention-email:{user_id}"
+    if not cache.add(key, "1", timeout=MENTION_WAIT):
+        return
+    try:
+        user = User.objects.filter(pk=user_id, is_active=True, is_bot=False).first()
+        logs = list(
+            EmailNotificationLog.objects.filter(
+                receiver_id=user_id, processed_at__isnull=True, data__issue_activity__field="mention"
+            ).order_by("created_at")
+        )
+        if user is None or not logs:
+            return
+        now = timezone.now()
+        email = compose_mentions(user, logs)
+        if email is not None:
+            subject, paragraphs, button, link = email
+            support_message(user.email, subject, subject, paragraphs, button, link, "Zil Ops").send()
+        EmailNotificationLog.objects.filter(pk__in=[log.pk for log in logs]).update(
+            processed_at=now, sent_at=now if email is not None else None
+        )
+    except Exception as e:
+        log_exception(e)
+    finally:
+        cache.delete(key)

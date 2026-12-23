@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Notificări prin e-mail",
-      "description": "Rămâi la curent cu activitățile la care ești abonat. Activează această opțiune pentru a primi notificări.",
+      "description": "Un singur e-mail în fiecare dimineață lucrătoare cu sarcinile tale, ce a rămas nefinalizat și noutățile din elementele de lucru pe care le urmărești. Alege ce include. Mențiunile ajung imediat.",
       "select_default_view": "Selectează vizualizarea implicită",
       "compact": "Compact",
       "full": "Ecran complet"

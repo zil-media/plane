@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Email notifications",
-      "description": "Stay in the loop on Work items you are subscribed to. Enable this to get notified.",
+      "description": "One email every weekday morning with your tasks, what was left pending and the news in the work items you follow. Choose what it includes. Mentions arrive right away.",
       "select_default_view": "Select default view",
       "compact": "Compact",
       "full": "Full Screen"

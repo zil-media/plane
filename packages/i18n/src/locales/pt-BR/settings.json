@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Notificações por e-mail",
-      "description": "Mantenha-se informado sobre os itens de trabalho aos quais você está inscrito. Ative isso para ser notificado.",
+      "description": "Um único e-mail nas manhãs de dias úteis com suas tarefas, o que ficou pendente e as novidades dos itens de trabalho que você segue. Escolha o que ele inclui. As menções chegam na hora.",
       "select_default_view": "Selecionar visualização padrão",
       "compact": "Compacto",
       "full": "Tela cheia"

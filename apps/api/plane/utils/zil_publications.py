@@ -971,7 +971,7 @@ def unlink_account(zil_brand_id):
 
 
 # ---------------------------------------------------------------------------
-# The morning summary
+# The posts of the day, for the morning email (plane.utils.zil_daily_email)
 # ---------------------------------------------------------------------------
 
 
@@ -981,15 +981,13 @@ def _summary_end(today):
     return datetime.combine(today + timedelta(days=days), time.min, tzinfo=TZ)
 
 
-def send_summaries(now=None):
-    """Each person's posts of the day, brand by brand, with what needs them. On Fridays, through
-    Monday and with who is on duty. Nobody gets an empty one, and an address that fails doesn't leave
-    the rest without theirs. Returns how many people it was sent to."""
-    from plane.utils.agent_pipeline import notify
-
+def day_of_each(now=None):
+    """`{user id: {attention, title, lines, slug}}`: what needs each person and their posts of the day, a
+    line per brand, for their morning email. On Fridays, through Monday and with who is on duty. Who has
+    nothing isn't there."""
     now = now or timezone.now()
     if not zil_metricool.metricool_enabled():
-        return 0
+        return {}
     today = now.astimezone(TZ).date()
     start, end = datetime.combine(today, time.min, tzinfo=TZ), _summary_end(today)
     friday = today.weekday() == 4
@@ -1008,37 +1006,32 @@ def send_summaries(now=None):
         if not posts and not alerts:
             continue
         name = brand_name(account)
-        lines = [f"{name}: {len(posts)} {'publicación' if len(posts) == 1 else 'publicaciones'}"]
-        for post in posts[:12]:
-            networks = ", ".join(NETWORK_NAMES.get(row["network"], row["network"]) for row in post.networks)
-            hour = post.publish_at.astimezone(TZ).strftime("%d/%m %H:%M" if friday else "%H:%M")
-            lines.append(f"• {hour} · {post_title(post)} · {networks}")
-        if len(posts) > 12:
-            lines.append(f"• y {len(posts) - 12} más")
-        lines += [f"Atención: {alert_lines(alert)[0]}" for alert in alerts[:8]]
-        if friday:
-            lines.append(f"Guardia: {', '.join(weekend_duty(account.zil_brand_id, now)) or 'sin Responsable asignado'}")
+        attention = [f"• {name}: {alert_lines(alert)[0]}" for alert in alerts]
+        line = ""
+        if posts:
+            hours = [
+                f"{post.publish_at.astimezone(TZ).strftime('%d/%m %H:%M' if friday else '%H:%M')}"
+                f" {KIND_NAMES.get(post.kind, 'Publicación')}"
+                for post in posts[:12]
+            ]
+            if len(posts) > 12:
+                hours.append(f"y {len(posts) - 12} más")
+            line = f"• {name}: {', '.join(hours)}"
+            if friday:
+                line += f". Guardia: {', '.join(weekend_duty(account.zil_brand_id, now)) or 'sin Responsable asignado'}"
         for user, mapping in brand_people(account.zil_brand_id, now):
-            per_person[user].append((mapping, lines))
+            per_person[user].append((mapping, attention, line))
     beat = last_beat()
     late = beat is None or now - beat > STALE
-    sent = 0
+    days = {}
     for user, brands in per_person.items():
-        lines = [line for _, brand_lines in brands for line in brand_lines]
+        attention = [alert for _, alerts, _ in brands for alert in alerts]
         if late:
-            lines.insert(0, "Ojo: Ops no está pudiendo leer Metricool, así que esto puede estar desactualizado.")
-        title = "Lo que sale hasta el lunes" if friday else "Lo que sale hoy"
-        try:
-            notify.send(
-                user.email,
-                title,
-                title,
-                [notify.greeting(user), *lines],
-                "Ver mis marcas",
-                _web(f"{brands[0][0].workspace.slug}/my-brands"),
-            )
-        except Exception:
-            logger.exception("metricool summary not sent")
-            continue
-        sent += 1
-    return sent
+            attention.insert(0, "• Ops no está pudiendo leer Metricool: lo de las marcas puede estar desactualizado.")
+        days[str(user.id)] = {
+            "attention": attention,
+            "title": "Lo que sale hasta el lunes" if friday else "Lo que sale hoy",
+            "lines": [line for _, _, line in brands if line],
+            "slug": brands[0][0].workspace.slug,
+        }
+    return days

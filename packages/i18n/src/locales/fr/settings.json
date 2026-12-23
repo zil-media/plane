@@ -46,7 +46,7 @@
     },
     "notifications": {
       "heading": "Notifications par e-mail",
-      "description": "Restez informé des éléments de travail auxquels vous êtes abonné. Activez cette option pour être notifié.",
+      "description": "Un seul e-mail chaque matin de semaine avec vos tâches, ce qui est resté en attente et les nouveautés des éléments de travail que vous suivez. Choisissez ce qu’il contient. Les mentions arrivent tout de suite.",
       "select_default_view": "Sélectionner la vue par défaut",
       "compact": "Compact",
       "full": "Plein écran"
