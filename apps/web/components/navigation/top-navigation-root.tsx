@@ -9,6 +9,7 @@ import { observer } from "mobx-react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
+import { OPS_SLOGAN } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { cn } from "@plane/utils";
 import { TopNavPowerK } from "@/components/navigation";
@@ -70,23 +71,25 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
             contrast on the light nav; fixed dark color stays dark in both themes
             (like the letter-avatar's fixed bg). Animation plays inside via
             overflow-hidden. The workspace switcher stays OUTSIDE the click area. */}
-        <button
-          type="button"
-          onClick={handleGoHome}
-          aria-label="Ir al inicio de Ops"
-          className="focus-visible:ring-primary/40 flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2"
-        >
-          <svg
-            viewBox="0 0 57 32"
-            className="h-4 w-auto shrink-0 text-secondary"
-            fill="currentColor"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
+        <Tooltip label={OPS_SLOGAN} side="bottom">
+          <button
+            type="button"
+            onClick={handleGoHome}
+            aria-label="Ir al inicio de Ops"
+            className="focus-visible:ring-primary/40 flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2"
           >
-            <path d="M12.8857 19.0928H21.4629V32H0L10.1328 19.0928H1.67871V6.18555H23.0186L12.8857 19.0928ZM39.0742 32H26.166V6.18555H39.0742V32ZM57.001 32H44.0938V0H57.001V32Z" />
-          </svg>
-          <span className="truncate text-14 font-medium text-secondary">Ops</span>
-        </button>
+            <svg
+              viewBox="0 0 57 32"
+              className="h-4 w-auto shrink-0 text-secondary"
+              fill="currentColor"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            >
+              <path d="M12.8857 19.0928H21.4629V32H0L10.1328 19.0928H1.67871V6.18555H23.0186L12.8857 19.0928ZM39.0742 32H26.166V6.18555H39.0742V32ZM57.001 32H44.0938V0H57.001V32Z" />
+            </svg>
+            <span className="truncate text-14 font-medium text-secondary">Ops</span>
+          </button>
+        </Tooltip>
         <div className="mx-1 h-5 w-px shrink-0 border-l border-subtle" />
         {/* Workspace Menu */}
         <div className="shrink-0">

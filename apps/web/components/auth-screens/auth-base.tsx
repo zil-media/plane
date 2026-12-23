@@ -7,6 +7,7 @@
 import React from "react";
 import Link from "next/link";
 import { PlaneLockup } from "@plane/blocks/icons";
+import { OPS_SLOGAN } from "@plane/constants";
 import { AuthRoot } from "@/components/account/auth-forms/auth-root";
 import { EAuthModes } from "@/helpers/authentication.helper";
 import { AuthGradient } from "./auth-gradient";
@@ -32,6 +33,7 @@ export function AuthBase({ authType }: AuthBaseProps) {
         <Link href="/" className="flex-shrink-0">
           <PlaneLockup height={64} width={114} className="text-primary" />
         </Link>
+        <p className="text-sm mt-4 text-secondary">{OPS_SLOGAN}</p>
       </div>
 
       {/* Right — form panel. Glass surface that adapts to the active theme. */}

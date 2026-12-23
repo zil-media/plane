@@ -5,6 +5,8 @@
  */
 
 export const SITE_NAME = "Zil";
+// Ops' own line, also in the header of its emails. Never translated.
+export const OPS_SLOGAN = "In Ops we trust.";
 export const SITE_TITLE = "Zil | Gestión de proyectos";
 export const SITE_DESCRIPTION = "Zil — plataforma interna de gestión de proyectos y trabajo del equipo.";
 export const SITE_KEYWORDS =
