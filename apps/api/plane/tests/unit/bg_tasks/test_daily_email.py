@@ -117,9 +117,8 @@ def task(project, person, name="Reel", days=0, state="Producción", group="start
 
 
 @pytest.fixture(autouse=True)
-def morning(settings):
-    """No Metricool, a mailbox, and a new day in each test. The links don't depend on the machine's WEB_URL."""
-    settings.WEB_URL = "http://localhost:3000"
+def morning():
+    """No Metricool, a mailbox, and a new day in each test."""
     cache.clear()
     with (
         mock.patch("plane.bgtasks.email_notification_task.day_of_each", return_value={}) as posts,
