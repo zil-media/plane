@@ -5,7 +5,7 @@
  */
 
 import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
-import { isEmpty } from "lodash-es";
+import { isEmpty, isEqual } from "lodash-es";
 import { v4 as uuidv4 } from "uuid";
 // plane imports
 import type { TIssueFilterPriorityObject, TIssuePriorities } from "@plane/constants";
@@ -325,6 +325,33 @@ export const getComputedDisplayProperties = (
   cycle: displayProperties?.cycle ?? true,
   issue_type: displayProperties?.issue_type ?? true,
 });
+
+type TViewDisplaySettings = {
+  displayFilters: IIssueDisplayFilterOptions | undefined;
+  displayProperties: IIssueDisplayProperties | undefined;
+};
+
+/**
+ * @description Whether the display settings on screen differ from the ones saved in a view.
+ * Both sides are normalized, so keys missing from (or unknown to) the saved view don't count as changes.
+ * @param {TViewDisplaySettings} current
+ * @param {TViewDisplaySettings} saved
+ * @param {IIssueDisplayFilterOptions} defaultDisplayFilters used when the saved view has no display filters
+ * @returns {boolean}
+ */
+export const hasViewDisplayChanges = (
+  current: TViewDisplaySettings,
+  saved: TViewDisplaySettings,
+  defaultDisplayFilters?: IIssueDisplayFilterOptions
+): boolean =>
+  !isEqual(
+    getComputedDisplayFilters(current.displayFilters, defaultDisplayFilters),
+    getComputedDisplayFilters(saved.displayFilters, defaultDisplayFilters)
+  ) ||
+  !isEqual(
+    getComputedDisplayProperties(current.displayProperties),
+    getComputedDisplayProperties(saved.displayProperties)
+  );
 
 export const generateWorkItemLink = ({
   workspaceSlug,

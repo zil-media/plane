@@ -5,9 +5,12 @@
 from unittest import mock
 
 import pytest
+from django.db import transaction
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from plane.authentication.utils.zil_provisioning import _upsert_membership
 from plane.db.models import User, WorkspaceMember
 
 ZIL_ENV = {"ZIL_SERVICE_SECRET": "secret"}
@@ -93,3 +96,44 @@ class TestStaffStandIn:
         assert response["users"]["provisioned"] == 0
         assert User.objects.filter(email="bot@meraki.test").count() == 1
         assert not WorkspaceMember.objects.filter(workspace=workspace, member__email="bot@meraki.test").exists()
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("nightly", [False, True])
+    def test_suspended_and_back_before_signing_in_they_can_enter(self, workspace, nightly):
+        def sync(**extra):
+            user = staff(workspace, **extra)
+            if nightly:
+                return post("/api/zil/sync/reconcile/", {"workspaces": [], "users": [user]})
+            return post("/api/zil/sync/user/", user)
+
+        sync()
+        sync(suspended=True)
+        nuevo = User.objects.get(email="nuevo@meraki.test")
+        assert not nuevo.is_active
+        sync()
+        nuevo.refresh_from_db()
+        assert nuevo.is_active and nuevo.last_logout_time is None
+        assert WorkspaceMember.objects.get(workspace=workspace, member=nuevo).is_active
+
+    @pytest.mark.django_db
+    def test_an_account_somebody_used_is_not_reopened(self, workspace):
+        post("/api/zil/sync/user/", staff(workspace))
+        User.objects.filter(email="nuevo@meraki.test").update(last_login_time=timezone.now())
+        post("/api/zil/sync/user/", staff(workspace, suspended=True))
+        post("/api/zil/sync/user/", staff(workspace))
+        assert not User.objects.get(email="nuevo@meraki.test").is_active
+
+    @pytest.mark.django_db(transaction=True)
+    def test_losing_the_race_for_a_membership_keeps_the_workspace(self, workspace):
+        nuevo = User.objects.create(email="nuevo@meraki.test", username="nuevo")
+        WorkspaceMember.objects.create(workspace=workspace, member=nuevo, role=5)
+        real, asked = WorkspaceMember.objects.filter, []
+
+        def late(*args, **kwargs):
+            asked.append(kwargs)
+            # the other sync's row isn't there yet the first time it looks
+            return real(*args, **kwargs) if len(asked) > 1 else WorkspaceMember.objects.none()
+
+        with mock.patch.object(WorkspaceMember.objects, "filter", side_effect=late), transaction.atomic():
+            member = _upsert_membership(workspace, nuevo, 15)
+        assert member.role == 15

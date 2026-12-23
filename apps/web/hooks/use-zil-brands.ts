@@ -9,8 +9,14 @@ import useSWR from "swr";
 import type { TZilClientAssetInput, TZilPortalSettings } from "@plane/types";
 import type { TZilBrandAsset, TZilBrandOps, TZilBrandOpsChanges } from "@/services/zil-brand.service";
 import { ZilBrandService } from "@/services/zil-brand.service";
+// hooks
+import { useProject } from "@/hooks/store/use-project";
+import { useProjectView } from "@/hooks/store/use-project-view";
 
 const zilBrandService = new ZilBrandService();
+
+// plane.utils.zil_client_portal.CALENDAR_VIEW
+const CONTENT_CALENDAR_VIEW = "Calendario de contenidos";
 
 /** The Zil projects (brands and "Migración") of the workspace the person is a member of. */
 export function useZilMyBrands(workspaceSlug: string | undefined) {
@@ -26,6 +32,19 @@ export function useZilMyBrands(workspaceSlug: string | undefined) {
 export function useZilProjectBrandProject(workspaceSlug: string | undefined, projectId: string | undefined) {
   const { brands } = useZilMyBrands(workspaceSlug);
   return brands.find((brand) => brand.project_id === projectId && brand.kind === "brand");
+}
+
+/** A brand project's content calendar, the saved view the client portal seeds for it: whether the project
+ * can have one, and its id once the project's views are loaded (asking for them is up to the caller). */
+export function useZilContentCalendar(workspaceSlug: string | undefined, projectId: string) {
+  const isBrandProject = !!useZilProjectBrandProject(workspaceSlug, projectId);
+  const { getPartialProjectById } = useProject();
+  const { getProjectViews } = useProjectView();
+  const canHaveOne = isBrandProject && !!getPartialProjectById(projectId)?.issue_views_view;
+  const viewId = canHaveOne
+    ? getProjectViews(projectId)?.find((view) => view.name === CONTENT_CALENDAR_VIEW)?.id
+    : undefined;
+  return { canHaveOne, viewId };
 }
 
 export function useZilProjectBrand(workspaceSlug: string | undefined, projectId: string | undefined) {

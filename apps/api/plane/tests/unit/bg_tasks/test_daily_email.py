@@ -26,6 +26,7 @@ from plane.bgtasks.notification_task import notifications, wants_email
 from plane.db.models import (
     EmailNotificationLog,
     Issue,
+    IssueActivity,
     IssueAssignee,
     IssueComment,
     Project,
@@ -34,10 +35,13 @@ from plane.db.models import (
     User,
     UserNotificationPreference,
     Workspace,
+    WorkspaceMember,
 )
 from plane.utils.zil_daily_email import (
     GREETINGS,
+    MAX_ALERTS,
     MAX_NEWS,
+    MAX_SAID,
     MAX_TASKS,
     WHERE_TO_CHOOSE,
     _closed_since_last,
@@ -71,6 +75,7 @@ def beto(db):
 def project(ana):
     workspace = Workspace.objects.create(name="Taller", slug="taller", owner=ana)
     project = Project.objects.create(name="Marca", identifier="MAR", workspace=workspace)
+    WorkspaceMember.objects.create(workspace=workspace, member=ana, role=15)
     ProjectMember.objects.create(project=project, workspace=workspace, member=ana, role=15)
     return project
 
@@ -79,7 +84,7 @@ def item(project, name="Historia"):
     return Issue.objects.create(name=name, project=project, workspace=project.workspace)
 
 
-def log(issue, receiver, actor, field, new="None", old="None", verb="updated", to=None):
+def log(issue, receiver, actor, field, new="None", old="None", verb="updated", to=None, activity=None):
     return EmailNotificationLog.objects.create(
         receiver=receiver,
         triggered_by=actor,
@@ -87,6 +92,7 @@ def log(issue, receiver, actor, field, new="None", old="None", verb="updated", t
         entity_name="issue",
         data={
             "issue_activity": {
+                "id": str(activity),
                 "field": field,
                 "verb": verb,
                 "new_value": new,
@@ -111,9 +117,8 @@ def task(project, person, name="Reel", days=0, state="Producción", group="start
 
 
 @pytest.fixture(autouse=True)
-def morning(settings):
-    """No Metricool, a mailbox, and a new day in each test. The links don't depend on the machine's WEB_URL."""
-    settings.WEB_URL = "http://localhost:3000"
+def morning():
+    """No Metricool, a mailbox, and a new day in each test."""
     cache.clear()
     with (
         mock.patch("plane.bgtasks.email_notification_task.day_of_each", return_value={}) as posts,
@@ -252,7 +257,7 @@ class TestHowTheDayComes:
 @pytest.mark.django_db
 class TestNews:
     def test_everything_new_is_in_one_email_and_what_matters_goes_first(self, project, ana, beto):
-        first, second = item(project, "Uno"), item(project, "Dos")
+        first, second = item(project, "Uno"), task(project, ana, "Dos", group="completed")
         log(first, ana, beto, "state", old="Guion", new="Producción")
         log(second, ana, beto, "assignees", new="Ana", to=ana.id)
         log(second, ana, beto, "comment", new="<p>¿Lo ves  hoy?</p>", verb="created")
@@ -293,8 +298,57 @@ class TestNews:
         lines = body(deliver()[0])
         assert (len(lines), lines[-1]) == (MAX_NEWS + 2, "• y 3 más en tus notificaciones")
 
+    def test_an_item_with_a_lot_going_on_tells_what_matters_and_the_last_of_it(self, project, ana, beto):
+        issue = item(project)
+        tag = f'<mention-component entity_identifier="{ana.id}" entity_name="user_mention"></mention-component>'
+        log(issue, ana, beto, "mention", new=f"<p>{tag} ¿va?</p>")
+        for number in range(40):
+            log(issue, ana, beto, "comment", new=f"<p>Vuelta {number} {'x' * 300}</p>", verb="created")
+        (message,) = deliver()
+        told = message.zil_letter["sections"][0]["items"][0]["lines"][0]
+        assert told.startswith("Beto te mencionó: «@Ana ¿va?». Beto comentó: «Vuelta 36 ")
+        assert told.count("comentó") == MAX_SAID - 1
+        assert told.endswith("…». Y 36 más.")
+        # what Zil takes in a line
+        assert len(told) < 2000
+
+    def test_a_comment_that_is_only_an_image_is_told(self, project, ana, beto):
+        log(item(project), ana, beto, "comment", new='<image-component src="x"></image-component>', verb="created")
+        assert body(deliver()[0])[1].startswith("• Historia: Beto comentó. MAR-")
+
+    def test_what_was_undone_since_is_not_told(self, project, ana, beto):
+        issue = item(project)
+        for said, deleted in (("Sin querer", True), ("Queda", False)):
+            comment = IssueComment.objects.create(
+                issue=issue, project=project, workspace=project.workspace, actor=beto, comment_html=f"<p>{said}</p>"
+            )
+            activity = IssueActivity.objects.create(
+                issue=issue, project=project, workspace=project.workspace, field="comment", issue_comment=comment
+            )
+            log(issue, ana, beto, "comment", new=f"<p>{said}</p>", verb="created", activity=activity.id)
+            if deleted:
+                comment.delete()
+        log(issue, ana, beto, "assignees", new="Ana", to=ana.id)
+        assert body(deliver()[0])[1].startswith("• Historia: Beto comentó: «Queda». MAR-")
+
+    def test_a_mention_on_a_new_item_does_not_quote_another_of_its_fields(self, project, ana, beto):
+        log(item(project), ana, beto, "mention", new="Beto")
+        assert body(deliver()[0])[1].startswith("• Historia: Beto te mencionó. MAR-")
+
+    def test_a_mention_of_nobody_written_through_the_api_stops_nothing(self, project, ana, beto):
+        tag = '<mention-component entity_identifier="todos"></mention-component>'
+        log(item(project), ana, beto, "comment", new=f"<p>{tag} miren</p>", verb="created")
+        assert "Beto comentó: «@alguien miren»" in body(deliver()[0])[1]
+
+    @pytest.mark.parametrize("left", [ProjectMember, WorkspaceMember])
+    def test_who_left_the_project_or_its_workspace_hears_no_more_of_it(self, project, ana, beto, left):
+        task(project, ana)
+        log(item(project), ana, beto, "comment", new="<p>Interno</p>", verb="created")
+        left.objects.filter(member=ana).update(is_active=False)
+        assert deliver() == []
+
     def test_the_same_in_many_items_is_one_line(self, project, ana, beto):
-        issues = [item(project, f"Pieza {number}") for number in range(20)]
+        issues = [task(project, ana, f"Pieza {number}", group="completed") for number in range(20)]
         for issue in issues:
             log(issue, ana, beto, "assignees", new="Ana", to=ana.id)
         first = ", ".join(f"MAR-{issue.sequence_id}" for issue in issues[:3])
@@ -393,6 +447,20 @@ class TestPosts:
         assert message.subject == f"{hello()}, Ana: 1 alerta y 1 para hoy"
         assert lines[:3] == ["OJO CON ESTO", "• Marca: Instagram está desconectado.", "PARA HOY"]
         assert lines[-2:] == ["LO QUE SALE HOY", "• Marca: 10:00 Reel"]
+
+    def test_a_brand_with_too_many_alerts_shows_the_first_ones_and_counts_them_all(self, project, ana, morning):
+        alerts = [f"Falló {number}." for number in range(60)]
+        morning.return_value = {
+            str(ana.id): {
+                "attention": [{"title": "Marca", "lines": alerts}],
+                "title": "Lo que sale hoy",
+                "brands": [],
+                "slug": "taller",
+            }
+        }
+        (message,) = deliver()
+        assert message.subject == f"{hello()}, Ana: 60 alertas"
+        assert message.zil_letter["sections"][0]["items"][0]["lines"] == [*alerts[:MAX_ALERTS], "Y 52 más"]
 
     def test_with_nothing_else_it_opens_their_brands(self, project, ana, morning):
         morning.return_value = {
