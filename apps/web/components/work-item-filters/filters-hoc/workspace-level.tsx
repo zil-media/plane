@@ -5,15 +5,15 @@
  */
 
 import { useCallback, useMemo, useState } from "react";
-import { isEqual, cloneDeep } from "lodash-es";
+import { cloneDeep } from "lodash-es";
 import { observer } from "mobx-react";
 // plane imports
 import { DEFAULT_GLOBAL_VIEWS_LIST, EUserPermissionsLevel } from "@plane/constants";
 import { setToast } from "@plane/blocks/toast";
 import type { IWorkspaceView, TWorkItemFilterExpression } from "@plane/types";
-import { EUserProjectRoles, EViewAccess } from "@plane/types";
+import { EIssueLayoutTypes, EUserProjectRoles, EViewAccess } from "@plane/types";
+import { hasViewDisplayChanges } from "@plane/utils";
 // components
-import { removeNillKeys } from "@/components/issues/issue-layouts/utils";
 import { CreateUpdateWorkspaceViewModal } from "@/components/workspace/views/modal";
 // hooks
 import { useGlobalView } from "@/hooks/store/use-global-view";
@@ -79,15 +79,20 @@ export const WorkspaceLevelWorkItemFiltersHOC = observer(function WorkspaceLevel
   );
   const createViewLabel = useMemo(() => props.saveViewOptions?.label, [props.saveViewOptions?.label]);
   const updateViewLabel = useMemo(() => props.updateViewOptions?.label, [props.updateViewOptions?.label]);
-  const hasAdditionalChanges = useMemo(
-    () =>
-      !isEqual(initialWorkItemFilters?.displayFilters, viewDetails?.display_filters) ||
-      !isEqual(
-        removeNillKeys(initialWorkItemFilters?.displayProperties),
-        removeNillKeys(viewDetails?.display_properties)
-      ),
-    [initialWorkItemFilters, viewDetails]
-  );
+  // Workspace views never use the manual order: the store shows them by creation date instead
+  const savedDisplayFilters =
+    viewDetails?.display_filters?.order_by === "sort_order"
+      ? { ...viewDetails.display_filters, order_by: "-created_at" as const }
+      : viewDetails?.display_filters;
+  // Not memoized: display settings are mutated in place in the store, so their reference doesn't change
+  const hasAdditionalChanges =
+    !!initialWorkItemFilters &&
+    !!viewDetails &&
+    hasViewDisplayChanges(
+      initialWorkItemFilters,
+      { displayFilters: savedDisplayFilters, displayProperties: viewDetails.display_properties },
+      { layout: EIssueLayoutTypes.SPREADSHEET, order_by: "-created_at" }
+    );
 
   const getDefaultViewDetailPayload: () => Partial<IWorkspaceView> = useCallback(
     () => ({
@@ -145,6 +150,7 @@ export const WorkspaceLevelWorkItemFiltersHOC = observer(function WorkspaceLevel
             title: "Success!",
             message: "Your view has been updated successfully.",
           });
+          return undefined;
         })
         .catch(() => {
           setToast({

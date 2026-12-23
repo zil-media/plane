@@ -7,7 +7,7 @@
 
 import type { CSSProperties } from "react";
 import { extractInstruction } from "@atlaskit/pragmatic-drag-and-drop-hitbox/tree-item";
-import { clone, isNil, pull, uniq, concat } from "lodash-es";
+import { clone, pull, uniq, concat } from "lodash-es";
 import scrollIntoView from "smooth-scroll-into-view-if-needed";
 import type { FC } from "react";
 import {
@@ -630,14 +630,6 @@ export const handleGroupDragDrop = async (
     return await updateIssueOnDrop(sourceIssue?.project_id, sourceIssue.id, updatedIssue, issueUpdates);
   }
 };
-
-/**
- * method that removes Null or undefined Keys from object
- * @param obj
- * @returns
- */
-export const removeNillKeys = <T,>(obj: T) =>
-  Object.fromEntries(Object.entries(obj ?? {}).filter(([key, value]) => key && !isNil(value)));
 
 /**
  * This Method returns if the grouped values are subGrouped

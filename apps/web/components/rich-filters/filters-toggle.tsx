@@ -29,7 +29,8 @@ export const FiltersToggle = observer(function FiltersToggle<P extends TFilterPr
   // derived values
   const hasAnyConditions = (filter?.allConditionsForDisplay.length ?? 0) > 0;
   const isFilterRowVisible = filter?.isVisible ?? false;
-  const hasUpdates = filter?.canUpdateView === true && filter?.hasChanges === true;
+  // canUpdateView already covers both filter changes and display-only changes
+  const hasUpdates = filter?.canUpdateView === true;
   const showFilterRowChangesPill = hasUpdates || hasAnyConditions === true;
   const showAddFilterButton = !hasAnyConditions && !isFilterRowVisible && !hasUpdates;
 
