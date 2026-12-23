@@ -35,7 +35,15 @@ from plane.db.models import (
     UserNotificationPreference,
     Workspace,
 )
-from plane.utils.zil_daily_email import MAX_NEWS, MAX_TASKS, WHERE_TO_CHOOSE, _closed_since_last, _intro
+from plane.utils.zil_daily_email import (
+    GREETINGS,
+    MAX_NEWS,
+    MAX_TASKS,
+    WHERE_TO_CHOOSE,
+    _closed_since_last,
+    _intro,
+    compose,
+)
 from plane.settings.zil_email_backend import ZilEmailBackend
 from plane.utils.zil_publications import TZ
 
@@ -107,6 +115,11 @@ def morning():
         yield posts
 
 
+def hello():
+    """Today's greeting."""
+    return GREETINGS[timezone.now().astimezone(TZ).weekday()]
+
+
 def deliver():
     """What the job hands over, sent for real to the test mailbox."""
     with mock.patch(DELAY) as delay:
@@ -132,7 +145,7 @@ class TestTasks:
         task(project, ana, "Mañana", days=1)
         (message,) = deliver()
         assert message.to == ["ana@zil.global"]
-        assert message.subject == "Buen día, Ana: 1 para hoy y 1 pendiente"
+        assert message.subject == f"{hello()}, Ana: 1 para hoy y 1 pendiente"
         assert body(message) == [
             "PARA HOY",
             f"• Reel promo: MAR-{today.sequence_id} · Marca · Producción",
@@ -169,7 +182,7 @@ class TestTasks:
             task(project, ana, f"Pieza {number}", days=-1)
         lines = body(deliver()[0])
         assert lines[0] == "QUEDÓ PENDIENTE"
-        assert mail.outbox[0].subject == f"Buen día, Ana: {MAX_TASKS + 3} pendientes"
+        assert mail.outbox[0].subject == f"{hello()}, Ana: {MAX_TASKS + 3} pendientes"
         assert (len(lines), lines[-1]) == (MAX_TASKS + 2, "• y 3 más")
 
     def test_what_was_closed_since_the_last_email_is_told(self, project, ana):
@@ -203,7 +216,7 @@ class TestHowTheDayComes:
                 [1],
                 [],
                 1,
-                "Ayer se cerró 1 de tus tareas. Hoy no vence nada: buen momento para ponerte al día.",
+                "Ayer se cerró 1 de tus tareas. ¡Bien ahí! Hoy no vence nada: buen momento para ponerte al día.",
             ),
             (TUESDAY, [1], [1], [1], 0, "Antes que nada, hay algo para resolver."),
             (
@@ -212,7 +225,7 @@ class TestHowTheDayComes:
                 [1],
                 [],
                 4,
-                "Arranca la semana. Desde el viernes se cerraron 4 de tus tareas. "
+                "Arranca la semana. Desde el viernes se cerraron 4 de tus tareas. ¡Bien ahí! "
                 "Primero lo de hoy, y después lo que quedó atrás.",
             ),
             (TUESDAY, [], [], [], 0, ""),
@@ -220,6 +233,12 @@ class TestHowTheDayComes:
     )
     def test_it_says_only_what_is_so(self, day, due, late, attention, closed, said):
         assert _intro(day, due, late, attention, closed) == said
+
+    @pytest.mark.parametrize("day, greeting", [(MONDAY, "Buen lunes, Ana"), (TUESDAY, "Buen martes, Ana")])
+    def test_the_greeting_is_of_the_day(self, project, ana, day, greeting):
+        task(project, ana, days=-400)
+        email = compose(ana, day, [])
+        assert (email["title"], email["subject"]) == (greeting, f"{greeting}: 1 pendiente")
 
 
 @pytest.mark.unit
@@ -231,7 +250,7 @@ class TestNews:
         log(second, ana, beto, "assignees", new="Ana", to=ana.id)
         log(second, ana, beto, "comment", new="<p>¿Lo ves  hoy?</p>", verb="created")
         (message,) = deliver()
-        assert message.subject == "Buen día, Ana: 2 novedades"
+        assert message.subject == f"{hello()}, Ana: 2 novedades"
         assert body(message) == [
             "LO QUE SE MOVIÓ",
             f"• Dos: Beto te lo asignó. Beto comentó: «¿Lo ves hoy?». MAR-{second.sequence_id} · Marca",
@@ -364,7 +383,7 @@ class TestPosts:
         }
         (message,) = deliver()
         lines = body(message)
-        assert message.subject == "Buen día, Ana: 1 alerta y 1 para hoy"
+        assert message.subject == f"{hello()}, Ana: 1 alerta y 1 para hoy"
         assert lines[:3] == ["OJO CON ESTO", "• Marca: Instagram está desconectado.", "PARA HOY"]
         assert lines[-2:] == ["LO QUE SALE HOY", "• Marca: 10:00 Reel"]
 
@@ -378,7 +397,7 @@ class TestPosts:
             }
         }
         (message,) = deliver()
-        assert message.subject == "Buen día, Ana: 1 marca con publicaciones"
+        assert message.subject == f"{hello()}, Ana: 1 marca con publicaciones"
         assert "http://localhost:3000/taller/my-brands/" in message.alternatives[0][0]
 
     def test_metricool_failing_leaves_nobody_without_their_tasks(self, project, ana, morning):

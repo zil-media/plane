@@ -39,6 +39,16 @@ WHERE_TO_CHOOSE = "Qué te llega por mail se elige en Ops, en Configuración ›
 
 LETTER = ("title", "intro", "numbers", "sections", "settings")
 
+GREETINGS = (
+    "Buen lunes",
+    "Buen martes",
+    "Buen miércoles",
+    "Buen jueves",
+    "Buen viernes",
+    "Buen sábado",
+    "Buen domingo",
+)
+
 # what is told first, when not everything fits
 MENTION, COMMENT, ASSIGNED, STATE, OTHER = range(5)
 
@@ -262,7 +272,9 @@ def _intro(today, due, late, attention, closed):
     said = [{0: "Arranca la semana.", 4: "Último tramo de la semana."}.get(today.weekday(), "")]
     if closed:
         since = "Desde el viernes" if today.weekday() == 0 else "Ayer"
-        said.append(f"{since} se {'cerró 1 de tus tareas' if closed == 1 else f'cerraron {closed} de tus tareas'}.")
+        said.append(
+            f"{since} se {'cerró 1 de tus tareas' if closed == 1 else f'cerraron {closed} de tus tareas'}. ¡Bien ahí!"
+        )
     if attention:
         said.append("Antes que nada, hay algo para resolver.")
     elif due and late:
@@ -329,7 +341,7 @@ def compose(user, today, logs, posts=None):
         (len(news), "novedad", "novedades"),
     ]
     counts = [count for count in counts if count[0]]
-    greeting = _to("Buen día", user)
+    greeting = _to(GREETINGS[today.weekday()], user)
     # the subject is what they have to do; the news, only when there is nothing else
     first = [_count(*count) for count in counts if count[1] != "novedad"] or [_count(*count) for count in counts]
     if not first:
