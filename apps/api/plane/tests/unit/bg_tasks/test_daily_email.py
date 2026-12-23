@@ -55,6 +55,12 @@ DELAY = "plane.bgtasks.email_notification_task.send_daily_email.delay"
 CONFIG = ("smtp", "", "", "25", "0", "0", "ops@zil.global")
 
 
+@pytest.fixture(autouse=True)
+def web_url(settings):
+    """The links are asserted whole, so they can't depend on the WEB_URL of whoever runs the suite."""
+    settings.WEB_URL = "http://localhost:3000"
+
+
 @pytest.fixture
 def ana(db):
     return User.objects.create(email="ana@zil.global", username="ana", display_name="Ana")
