@@ -9,6 +9,7 @@ import { Outlet, redirect } from "react-router";
 import { cn } from "@plane/utils";
 // local
 import { ensureTrailingSlash } from "./compat/next/helper";
+import { RouteError } from "./error/route-error";
 import { AppProvider } from "./provider";
 import type { Route } from "./+types/layout";
 
@@ -35,4 +36,12 @@ export default function AppShellLayout() {
       </div>
     </AppProvider>
   );
+}
+
+// Catches the routes' errors below the document. In root's ErrorBoundary, React unmounts `<html>`
+// and every `<head>` tag to show the error page, and if something outside the app (a browser
+// extension) already removed one of those tags, that throws "Cannot read properties of null
+// (reading 'removeChild')": the page freezes and the original error is never reported.
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  return <RouteError error={error} />;
 }

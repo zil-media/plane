@@ -4,9 +4,8 @@
  * See the LICENSE file for details.
  */
 
-import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { isRouteErrorResponse, Links, Meta, Outlet, Scripts } from "react-router";
+import { Links, Meta, Outlet, Scripts } from "react-router";
 import type { LinksFunction } from "react-router";
 import { ThemeProvider } from "next-themes";
 // plane imports
@@ -23,11 +22,8 @@ import globalStyles from "@/styles/globals.css?url";
 import type { Route } from "./+types/root";
 // components
 import { LogoSpinner } from "@/components/common/logo-spinner";
-import { reportClientError } from "@/lib/support/report-client-error";
-// lib
-import { isStaleAssetError, recoverFromStaleAsset } from "@/lib/stale-asset-error";
 // local
-import { CustomErrorComponent } from "./error";
+import { RouteError } from "./error/route-error";
 // fonts
 // eslint-disable-next-line no-unassigned-import
 import "@fontsource-variable/inter";
@@ -139,15 +135,8 @@ export function HydrateFallback() {
   );
 }
 
+// Last resort only: rendering here replaces the whole document, `<head>` included. Errors from
+// the app's routes are caught one level below, by the ErrorBoundary in app/layout.tsx.
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  useEffect(() => {
-    // Route responses (404s, redirects) are navigation, not defects.
-    if (!isRouteErrorResponse(error)) reportClientError(error);
-  }, [error]);
-  // A stale chunk failure surfaces here as React Router's own wrapper error
-  // (the failed dynamic import itself never reaches a window event) — recover
-  // the same way entry.client.tsx does instead of just showing the error page.
-  if (import.meta.env.PROD && isStaleAssetError(error)) recoverFromStaleAsset();
-
-  return <CustomErrorComponent error={error} />;
+  return <RouteError error={error} />;
 }
