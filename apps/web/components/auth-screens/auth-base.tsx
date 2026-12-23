@@ -8,6 +8,7 @@ import React from "react";
 import Link from "next/link";
 import { PlaneLockup } from "@plane/blocks/icons";
 import { OPS_SLOGAN } from "@plane/constants";
+import heaven from "@/app/assets/auth/heaven.webp?url";
 import { AuthRoot } from "@/components/account/auth-forms/auth-root";
 import { EAuthModes } from "@/helpers/authentication.helper";
 import { AuthGradient } from "./auth-gradient";
@@ -28,12 +29,14 @@ export function AuthBase({ authType }: AuthBaseProps) {
       {/* Animated brand orb gradient behind everything */}
       <AuthGradient />
 
-      {/* Left — branding panel (desktop only). Transparent so the gradient shows through. */}
-      <div className="relative z-10 hidden w-1/2 flex-col items-center justify-center p-12 lg:flex xl:p-16">
-        <Link href="/" className="flex-shrink-0">
-          <PlaneLockup height={64} width={114} className="text-primary" />
+      {/* Left — branding panel (desktop only): the heavens open and there is Zil. The painting is the same in
+          both themes, so what goes on its light is always black. */}
+      <div className="relative z-10 hidden w-1/2 flex-col items-center justify-center overflow-hidden p-12 text-black lg:flex xl:p-16">
+        <img src={heaven} alt="" className="absolute inset-0 size-full object-cover" />
+        <Link href="/" className="relative flex-shrink-0">
+          <PlaneLockup height={88} width={157} />
         </Link>
-        <p className="text-sm mt-4 text-secondary">{OPS_SLOGAN}</p>
+        <p className="relative mt-5 text-h5-medium">{OPS_SLOGAN}</p>
       </div>
 
       {/* Right — form panel. Glass surface that adapts to the active theme. */}
