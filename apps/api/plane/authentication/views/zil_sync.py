@@ -51,6 +51,7 @@ from plane.utils.zil_brand_projects import apply_user_brand_projects
 from plane.authentication.utils.zil_provisioning import (
     ensure_workspace,
     provision_staff_stand_in,
+    reopen_stand_in,
     provision_user_workspaces,
     deactivate_user,
     deactivate_workspace,
@@ -184,6 +185,8 @@ class ZilUserSyncEndpoint(ZilServiceView):
             # explicit paths (suspended → deactivate_user, BU off →
             # ZilWorkspaceSyncEndpoint), and the nightly reconcile is authoritative.
             # a brands-only call (the revocation fast path) leaves the workspaces alone
+            if request.data.get("workspaces"):
+                reopen_stand_in(user)
             if request.data.get("workspaces") is not None or brand_stats is None:
                 provision_user_workspaces(
                     user,
@@ -330,6 +333,8 @@ class ZilReconcileEndpoint(ZilServiceView):
                     deactivate_user(email)
                     users_deactivated += 1
                 else:
+                    if u.get("workspaces"):
+                        reopen_stand_in(existing)
                     # Reconcile is the authoritative nightly snapshot of desired
                     # state, so it revokes memberships not in the list. An empty
                     # list is treated as a partial/truncated payload by

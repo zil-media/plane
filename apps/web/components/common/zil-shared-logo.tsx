@@ -27,6 +27,11 @@ const SNOW_SURFACES = {
 const ZIL_PATH =
   "M12.8857 19.0928H21.4629V32H0L10.1328 19.0928H1.67871V6.18555H23.0186L12.8857 19.0928ZM39.0742 32H26.166V6.18555H39.0742V32ZM57.001 32H44.0938V0H57.001V32Z";
 
+/** The browser's own `import`: Vite wraps the ones it sees and reports their failures as a stale deploy,
+ * which reloads the page (`reload-on-stale-chunk`). This file isn't ours to deploy. */
+// oxlint-disable-next-line no-new-func, no-implied-eval
+const importFromWorkspace = new Function("url", "return import(url)") as (url: string) => Promise<TZilLogoModule>;
+
 const warn = (context: string, error: unknown) => console.warn(`[zil-logo] ${context}`, error);
 
 /**
@@ -46,7 +51,7 @@ export function useZilSharedLogo() {
     let unmountLogo: (() => void) | undefined;
     const load = async () => {
       try {
-        const shared = (await import(/* @vite-ignore */ `${getZilWorkspaceUrl()}/zil-logo.js`)) as TZilLogoModule;
+        const shared = await importFromWorkspace(`${getZilWorkspaceUrl()}/zil-logo.js`);
         if (cancelled || !hostRef.current) return;
         unmountLogo = shared.mountZilLogo(hostRef.current);
         setIsLive(true);

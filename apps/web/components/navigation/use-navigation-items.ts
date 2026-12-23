@@ -17,9 +17,9 @@ import {
   WorkItemsOutline,
 } from "@makeplane/propel/icons";
 import type { EUserProjectRoles, IPartialProject } from "@plane/types";
-import { CalendarCheck, Store } from "lucide-react";
+import { CalendarCheck, CalendarDays, FileText, Store } from "lucide-react";
 import type { TNavigationItem } from "@/components/navigation/tab-navigation-root";
-import { useZilProjectBrandProject } from "@/hooks/use-zil-brands";
+import { useZilContentCalendar, useZilProjectBrandProject } from "@/hooks/use-zil-brands";
 
 type UseNavigationItemsProps = {
   workspaceSlug: string;
@@ -40,6 +40,7 @@ export const useNavigationItems = ({
   allowPermissions,
 }: UseNavigationItemsProps): TNavigationItem[] => {
   const isBrandProject = !!useZilProjectBrandProject(workspaceSlug, projectId);
+  const { viewId: calendarViewId } = useZilContentCalendar(workspaceSlug, projectId);
   // Base navigation items
   const baseNavigation = useCallback(
     (slug: string, id: string): TNavigationItem[] => [
@@ -52,6 +53,16 @@ export const useNavigationItems = ({
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
         shouldRender: true,
         sortOrder: 1,
+      },
+      {
+        i18n_key: "sidebar.calendar",
+        key: "calendar",
+        name: "Calendar",
+        href: `/${slug}/projects/${id}/views/${calendarViewId}`,
+        icon: CalendarDays,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
+        shouldRender: !!calendarViewId,
+        sortOrder: 1.5,
       },
       {
         i18n_key: "sidebar.cycles",
@@ -104,6 +115,17 @@ export const useNavigationItems = ({
         sortOrder: 6,
       },
       {
+        i18n_key: "sidebar.scripts",
+        key: "scripts",
+        name: "Scripts",
+        href: `/${slug}/projects/${id}/scripts`,
+        icon: FileText,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        // a Zil brand's scripts, reviewed by its clients in the portal
+        shouldRender: isBrandProject,
+        sortOrder: 7,
+      },
+      {
         i18n_key: "sidebar.publications",
         key: "publications",
         name: "Publications",
@@ -112,7 +134,7 @@ export const useNavigationItems = ({
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
         // what Metricool has scheduled for a Zil brand
         shouldRender: isBrandProject,
-        sortOrder: 7,
+        sortOrder: 8,
       },
       {
         i18n_key: "sidebar.brand",
@@ -123,10 +145,10 @@ export const useNavigationItems = ({
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
         // only a Zil brand's project has a brand sheet
         shouldRender: isBrandProject,
-        sortOrder: 8,
+        sortOrder: 9,
       },
     ],
-    [project, isBrandProject]
+    [project, isBrandProject, calendarViewId]
   );
 
   // Combine, filter, and sort navigation items

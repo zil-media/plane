@@ -1440,6 +1440,15 @@ class TestDriveWarnings:
         assert link.title == "Reel v2"
         assert link.metadata == {"title": "x"}
 
+        # pointing somewhere else by now, it has its own crawl
+        IssueLink.objects.filter(pk=link.pk).update(url="https://example.test/otra")
+        with mock.patch(
+            "plane.bgtasks.work_item_link_task.crawl_google_drive_link_metadata", return_value={"title": "vieja"}
+        ):
+            crawl_work_item_link_title(str(link.id), crawled_url)
+        link.refresh_from_db()
+        assert link.metadata == {"title": "x"}
+
 
 @pytest.mark.contract
 class TestDriveStream:

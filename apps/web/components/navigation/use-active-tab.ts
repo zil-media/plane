@@ -28,11 +28,15 @@ export const useActiveTab = ({ navigationItems, pathname, workItemId, workItem, 
       const isWorkItemActive = item.key === "work_items" && workItemCondition;
       const isEpicActive = item.key === "epics" && epicCondition;
       // Pathname condition - use exact match or startsWith for better accuracy
-      const isPathnameActive = pathname === item.href || pathname.startsWith(item.href + "/");
+      const isOpen = (href: string) => pathname === href || pathname.startsWith(href + "/");
+      const isPathnameActive = isOpen(item.href);
+      // The calendar is a view of its own: Views stays unlit while it is open
+      if (item.key === "views" && navigationItems.some(({ key, href }) => key === "calendar" && isOpen(href)))
+        return false;
       // Return
       return isWorkItemActive || isEpicActive || isPathnameActive;
     },
-    [pathname, workItem, workItemId, projectId]
+    [navigationItems, pathname, workItem, workItemId, projectId]
   );
 
   // Find active item

@@ -103,7 +103,8 @@ class UserNotificationPreference(BaseModel):
     # preference fields
     # off unless somebody asks for it: every date, name and label somebody touches is in the inbox
     property_change = models.BooleanField(default=False)
-    assigned = models.BooleanField(default=True)
+    # in the database too: a version from before it existed goes on creating people
+    assigned = models.BooleanField(default=True, db_default=True)
     state_change = models.BooleanField(default=True)
     comment = models.BooleanField(default=True)
     mention = models.BooleanField(default=True)

@@ -17,6 +17,7 @@ An email is a dict: `subject`, `button`, `link` and what LETTER names, the conte
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, time, timedelta
+from uuid import UUID
 
 # Third party imports
 from bs4 import BeautifulSoup
@@ -25,7 +26,7 @@ from bs4 import BeautifulSoup
 from django.conf import settings
 
 # Module imports
-from plane.db.models import Issue, User, UserNotificationPreference
+from plane.db.models import Issue, IssueActivity, IssueAssignee, User, UserNotificationPreference
 from plane.utils.agent_pipeline import notify
 from plane.utils.zil_client_portal import SCHEDULED_STATE
 from plane.utils.zil_publications import TZ
@@ -34,6 +35,9 @@ from plane.utils.zil_publications import TZ
 MAX_ATTENTION = 8
 MAX_TASKS = 10
 MAX_NEWS = 10
+# of one item or brand
+MAX_SAID = 5
+MAX_ALERTS = 8
 EXCERPT = 160
 WHERE_TO_CHOOSE = "Qué te llega por mail se elige en Ops, en Configuración › Notificaciones."
 
@@ -72,13 +76,21 @@ CHANGED = {
 # ---------------------------------------------------------------------------
 
 
+def _projects(user):
+    """The ones they can open: they are still in the project and in its workspace, which Zil takes them
+    out of on its own."""
+    return user.member_project.filter(
+        is_active=True, workspace_id__in=user.member_workspace.filter(is_active=True).values("workspace_id")
+    ).values("project_id")
+
+
 def _assigned(user):
     """What they are assigned to, in the projects they are still in."""
     return Issue.issue_objects.filter(
         pk__in=Issue.objects.filter(issue_assignee__assignee=user, issue_assignee__deleted_at__isnull=True).values(
             "pk"
         ),
-        project_id__in=user.member_project.filter(is_active=True).values("project_id"),
+        project_id__in=_projects(user),
     )
 
 
@@ -161,7 +173,8 @@ def _short(text):
 
 def _said(html, names, around=None):
     """What a comment says, with its mentions by name. `around` (a user id): only the block that
-    mentions them, since a mention in a description comes with the whole description."""
+    mentions them, since a mention in a description comes with the whole description; nothing if none
+    does, since a new item's comes with another of its fields."""
     if not html or html == "None":
         return ""
     soup = BeautifulSoup(html, "html.parser")
@@ -172,6 +185,8 @@ def _said(html, names, around=None):
             block = mention.parent
             around = None
         mention.replace_with(f"@{names.get(who, 'alguien')}")
+    if around:
+        return ""
     return _short(block.get_text(" "))
 
 
@@ -193,9 +208,10 @@ def _news_of(logs, receiver_id, names):
             found.append((MENTION, f"{who} te mencionó: «{said}»" if said else f"{who} te mencionó"))
         elif field == "comment":
             said = _said(activity.get("new_value"), names)
-            if verb != "deleted" and said:
+            if verb != "deleted":
                 what = "editó su comentario" if verb == "updated" else "comentó"
-                found.append((COMMENT, f"{who} {what}: «{said}»"))
+                # one that is only an image says nothing to quote
+                found.append((COMMENT, f"{who} {what}: «{said}»" if said else f"{who} {what}"))
         elif field == "assignees" and activity.get("new_identifier") == receiver_id:
             found.append((ASSIGNED, f"{who} te lo asignó"))
         else:
@@ -209,6 +225,17 @@ def _news_of(logs, receiver_id, names):
     return list(dict.fromkeys(found))
 
 
+def _uuids(values):
+    """Those that are ids: what comes in through the API can bring anything."""
+    ids = set()
+    for value in values:
+        try:
+            ids.add(UUID(str(value)))
+        except ValueError:
+            continue
+    return ids
+
+
 def _names(logs):
     ids = {str(log.triggered_by_id) for log in logs}
     for log in logs:
@@ -216,21 +243,60 @@ def _names(logs):
         if "<mention-component" in value:
             soup = BeautifulSoup(value, "html.parser")
             ids |= {mention.get("entity_identifier") for mention in soup.find_all("mention-component")}
-    return {str(user.id): _name(user) for user in User.objects.filter(pk__in=ids - {None, ""})}
+    return {str(user.id): _name(user) for user in User.objects.filter(pk__in=_uuids(ids))}
+
+
+def _still_so(user, logs):
+    """Without what was undone since: a comment somebody deleted, an item that isn't theirs any more."""
+
+    def activity(log):
+        return (log.data or {}).get("issue_activity") or {}
+
+    deleted = IssueActivity.objects.filter(
+        pk__in=_uuids(activity(log).get("id") for log in logs), issue_comment__deleted_at__isnull=False
+    ).values_list("pk", flat=True)
+    deleted = {str(pk) for pk in deleted}
+    theirs = set(
+        IssueAssignee.objects.filter(
+            assignee=user, issue_id__in=[log.entity_identifier for log in logs if log.entity_identifier]
+        ).values_list("issue_id", flat=True)
+    )
+    return [
+        log
+        for log in logs
+        if activity(log).get("id") not in deleted
+        and not (
+            activity(log).get("field") == "assignees"
+            and activity(log).get("new_identifier") == str(user.id)
+            and log.entity_identifier not in theirs
+        )
+    ]
+
+
+def _first_said(found):
+    """The sentences of an item. When they are too many, the ones that matter most, the last ones first."""
+    kept = sorted(range(len(found)), key=lambda at: (found[at][0], -at))[:MAX_SAID]
+    lines = [found[at][1] for at in sorted(kept)]
+    return lines if len(found) == len(kept) else [*lines, f"Y {len(found) - len(kept)} más"]
 
 
 def _news(user, logs):
-    """[(item, sentences)] of what happened, what matters most first. An item somebody deleted since is
-    no news any more."""
+    """[(item, sentences)] of what happened, what matters most first. An item somebody deleted since, or
+    that they can't open any more, is no news."""
+    logs = _still_so(user, logs)
     names = _names(logs)
     by_issue = defaultdict(list)
     for log in logs:
         by_issue[log.entity_identifier].append(log)
-    issues = Issue.objects.filter(pk__in=by_issue).select_related("project", "workspace").in_bulk()
+    issues = (
+        Issue.objects.filter(pk__in=by_issue, project_id__in=_projects(user))
+        .select_related("project", "workspace")
+        .in_bulk()
+    )
     news = []
     for issue_id, of_issue in by_issue.items():
         if issue_id in issues and (found := _news_of(of_issue, str(user.id), names)):
-            news.append((min(rank for rank, _ in found), issues[issue_id], [line for _, line in found]))
+            news.append((min(rank for rank, _ in found), issues[issue_id], _first_said(found)))
     news.sort(key=lambda row: row[0])
     return [(issue, lines) for _, issue, lines in news]
 
@@ -334,6 +400,12 @@ def compose(user, today, logs, posts=None):
 
     posts = posts or {"attention": [], "title": "", "brands": [], "slug": ""}
     alerts = sum(len(item["lines"]) for item in posts["attention"])
+    attention = [
+        {**item, "lines": [*item["lines"][:MAX_ALERTS], f"Y {len(item['lines']) - MAX_ALERTS} más"]}
+        if len(item["lines"]) > MAX_ALERTS
+        else item
+        for item in posts["attention"]
+    ]
     counts = [
         (alerts, "alerta", "alertas"),
         (len(due), "para hoy", "para hoy"),
@@ -358,13 +430,13 @@ def compose(user, today, logs, posts=None):
     return {
         "subject": f"{greeting}: {_and(first)}",
         "title": greeting,
-        "intro": _intro(today, due, late, posts["attention"], closed),
+        "intro": _intro(today, due, late, attention, closed),
         "numbers": [
             {"value": number, "label": one if number == 1 else many, "alert": one == "alerta"}
             for number, one, many in counts
         ],
         "sections": [
-            *_section("Ojo con esto", posts["attention"], MAX_ATTENTION, "en tus marcas"),
+            *_section("Ojo con esto", attention, MAX_ATTENTION, "en tus marcas"),
             *_section("Para hoy", _task_items(due), MAX_TASKS),
             *_section("Quedó pendiente", _task_items(late, late=True), MAX_TASKS),
             *_section(posts["title"], posts["brands"], compact=True),

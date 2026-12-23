@@ -195,7 +195,9 @@ def _upsert_membership(workspace, user, role, authoritative=False):
     wm = WorkspaceMember.objects.filter(workspace=workspace, member=user).first()
     if not wm:
         try:
-            return WorkspaceMember.objects.create(workspace=workspace, member=user, role=role)
+            # its own savepoint: a lost race would leave the caller's transaction unusable
+            with transaction.atomic():
+                return WorkspaceMember.objects.create(workspace=workspace, member=user, role=role)
         except IntegrityError:
             wm = WorkspaceMember.objects.filter(workspace=workspace, member=user).first()
             if not wm:
@@ -295,6 +297,15 @@ def provision_staff_stand_in(email, name=""):
     except IntegrityError:
         return None  # made at the same time by their own sign-in: that one wins
     return user
+
+
+def reopen_stand_in(user):
+    """Someone suspended and back in Zil before they ever signed in: only Zil can have turned off an
+    account nobody used, so their first sign-in works again."""
+    if user.is_active or user.is_bot or user.last_login_time is not None:
+        return
+    user.is_active, user.last_logout_time = True, None
+    user.save(update_fields=["is_active", "last_logout_time"])
 
 
 def provision_brand_team_user(email, workspace_id, role):

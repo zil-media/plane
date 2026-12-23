@@ -27,7 +27,7 @@ export const ProjectViewsList = observer(function ProjectViewsList() {
   const { t } = useTranslation();
   // store hooks
   const { toggleCreateViewModal } = useCommandPalette();
-  const { getProjectViews, getFilteredProjectViews, loader } = useProjectView();
+  const { getProjectViews, getFilteredProjectViews } = useProjectView();
   const { allowPermissions } = useUserPermissions();
   // derived values
   const projectViews = getProjectViews(projectId?.toString());
@@ -37,7 +37,7 @@ export const ProjectViewsList = observer(function ProjectViewsList() {
     EUserPermissionsLevel.PROJECT
   );
 
-  if (loader || !projectViews || !filteredProjectViews) return <ViewListLoader />;
+  if (!projectViews || !filteredProjectViews) return <ViewListLoader />;
 
   if (filteredProjectViews.length === 0 && projectViews.length > 0) {
     return (

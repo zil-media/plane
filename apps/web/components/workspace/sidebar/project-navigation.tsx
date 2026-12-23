@@ -10,7 +10,7 @@ import { observer } from "mobx-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import useSWR from "swr";
-import { EUserPermissionsLevel, EUserPermissions } from "@plane/constants";
+import { EUserPermissionsLevel, EUserPermissions, PROJECT_VIEWS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import {
   CyclesOutline,
@@ -32,10 +32,7 @@ import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectView } from "@/hooks/store/use-project-view";
 import { useUserPermissions } from "@/hooks/store/user";
-import { useZilProjectBrandProject } from "@/hooks/use-zil-brands";
-
-// plane.utils.zil_client_portal.CALENDAR_VIEW
-const CONTENT_CALENDAR_VIEW = "Calendario de contenidos";
+import { useZilContentCalendar, useZilProjectBrandProject } from "@/hooks/use-zil-brands";
 
 export type TNavigationItem = {
   name: string;
@@ -62,8 +59,9 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
   const { isExtendedProjectSidebarOpened, toggleExtendedProjectSidebar, toggleSidebar } = useAppTheme();
   const { getPartialProjectById } = useProject();
   const isBrandProject = !!useZilProjectBrandProject(workspaceSlug, projectId);
-  const { allowPermissions } = useUserPermissions();
-  const { getProjectViews, fetchViews } = useProjectView();
+  const { allowPermissions, getProjectRoleByWorkspaceSlugAndProjectId } = useUserPermissions();
+  const { fetchViews } = useProjectView();
+  const { canHaveOne: showsCalendar, viewId: calendarViewId } = useZilContentCalendar(workspaceSlug, projectId);
   const {
     issue: { getIssueIdByIdentifier, getIssueById },
   } = useIssueDetail();
@@ -75,16 +73,14 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
     : undefined;
   const workItem = workItemId ? getIssueById(workItemId) : undefined;
   const project = getPartialProjectById(projectId);
-  // a brand project's content calendar is the saved view the client portal seeds for it
-  const showsCalendar = isBrandProject && !!project?.issue_views_view;
+  // the open project's views, asked for by its page, are the same request
   useSWR(
-    showsCalendar ? `PROJECT_VIEWS_${workspaceSlug}_${projectId}` : null,
+    showsCalendar
+      ? PROJECT_VIEWS(projectId, getProjectRoleByWorkspaceSlugAndProjectId(workspaceSlug, projectId))
+      : null,
     () => fetchViews(workspaceSlug, projectId),
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
-  const calendarViewId = showsCalendar
-    ? getProjectViews(projectId)?.find((view) => view.name === CONTENT_CALENDAR_VIEW)?.id
-    : undefined;
   // handlers
   const handleProjectClick = () => {
     if (window.innerWidth < 768) {

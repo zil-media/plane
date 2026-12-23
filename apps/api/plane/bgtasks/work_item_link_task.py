@@ -391,8 +391,8 @@ def crawl_work_item_link_title(id: str, url: str) -> None:
 
     # Only the metadata: a full save() here runs with no user, so it would wipe who pasted the link
     # (the Drive check and the client portal read the file as that person) and could put back a url
-    # or title someone changed while the crawl ran.
-    if not IssueLink.objects.filter(id=id).update(metadata=meta_data):
+    # or title someone changed while the crawl ran. A link that points somewhere else by now has its own crawl.
+    if not IssueLink.objects.filter(id=id, url=url).update(metadata=meta_data):
         logger.warning(f"IssueLink not found for the id {id} and the url {url}")
         return
 
