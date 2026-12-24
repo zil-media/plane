@@ -193,6 +193,19 @@ describe("tying a comment to where its passage reads", () => {
     expect(marked?.previousSibling?.textContent?.endsWith("que ")).toBe(true);
   });
 
+  it("ties the time the client meant, and what they read with labels or a link's address", async () => {
+    await open(
+      '<h2 data-id="h1">Hook</h2><p>firma, firma y firma. Mirá <strong>este link</strong> ya</p><h3>Música</h3><p>Tranquila</p>'
+    );
+    comments.tie("a", { quote: "firma", section: "h1", nth: 2 });
+    const marked = editor.view.dom.querySelector('[data-comment-id="a"]');
+    expect(marked?.previousSibling?.textContent).toBe("firma, firma y ");
+    comments.tie("b", { quote: "este link (https://a.com/x) ya", section: "h1" });
+    expect(comments.textOf("b")).toBe("este link ya");
+    comments.tie("c", { quote: "link (https://a.com/x) ya\nMúsica: Tranquila", section: "h1" });
+    expect(comments.textOf("c")).toBe("link ya\nMúsica\nTranquila");
+  });
+
   it("reads past the portal's label, and says when the passage isn't there", async () => {
     await open("<h2>Hook</h2><h3>En pantalla</h3><p>VENCIDO</p>");
     expect(comments.tie("a", { quote: "En pantalla: VENCIDO" })).toBe(true);
@@ -215,6 +228,16 @@ describe("inserting", () => {
     editor.commands.setTextSelection(at("uno", true));
     comments.insertBlocks("<h3>En pantalla</h3><p></p>", "block");
     expect(editor.getText({ blockSeparator: "|" })).toBe("A|uno|dos|En pantalla||B|tres");
+  });
+
+  it("stays in the script when the cursor is in the questions or the copy", async () => {
+    await open("<h2>A</h2><p>uno</p><h2>Texto del posteo</h2><p>dos</p><h2>Referencias</h2><p>tres</p>");
+    editor.commands.setTextSelection(at("tres", true));
+    comments.insertBlocks("<h3>Imagen</h3><p></p>", "block");
+    expect(editor.getText({ blockSeparator: "|" })).toBe("A|uno|Imagen||Texto del posteo|dos|Referencias|tres");
+    await open("<h2>Copy</h2><p>dos</p>");
+    comments.insertBlocks("<h3>Imagen</h3><p>x</p>", "block");
+    expect(editor.getText({ blockSeparator: "|" })).toBe("Imagen|x|Copy|dos");
   });
 
   it("goes to a section that is already there instead of adding it again", async () => {

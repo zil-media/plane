@@ -11,6 +11,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { isClosingTitle } from "../helpers/script-document";
 
 const MARK = "textComment";
 
@@ -107,15 +108,16 @@ function lineOf(blocks: { node: ProseMirrorNode; pos: number }[]) {
   return { text, at };
 }
 
+const LETTER = /[\p{L}\p{N}]/u;
+
 /** Where `words` read in a line, whole words first: "va" is not the end of "cueva". */
 function placesOf(text: string, words: string) {
   const whole: number[] = [];
   const any: number[] = [];
-  const letter = /[\p{L}\p{N}]/u;
   for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
     any.push(at);
     const joined = (inside: string, outside: string | undefined) =>
-      letter.test(inside) && !!outside && letter.test(outside);
+      LETTER.test(inside) && !!outside && LETTER.test(outside);
     if (!joined(words[0], text[at - 1]) && !joined(words[words.length - 1], text[at + words.length])) whole.push(at);
   }
   return { whole, any };
@@ -168,11 +170,32 @@ function find(doc: ProseMirrorNode, { quote, block, nth = 0, section }: TPassage
     for (const wanted of words) {
       const { whole, any } = placesOf(text, wanted);
       // with nothing to say where it was, only words that read once are surely the ones
-      const found = own.length > 0 ? (whole[0] ?? any[0]) : whole.length === 1 ? whole[0] : undefined;
+      const found =
+        own.length > 0
+          ? ((nth > 0 ? any[nth] : undefined) ?? whole[0] ?? any[0])
+          : whole.length === 1
+            ? whole[0]
+            : undefined;
       if (found !== undefined) return rangesAt(at, found, wanted.length);
     }
   }
-  return [];
+  // the client reads titles as labels ("Música: …") and links with their address: by letters alone it is the same
+  if (own.length === 0) return [];
+  const { text, at } = lineOf(own);
+  const spots: number[] = [];
+  let letters = "";
+  for (let index = 0; index < text.length; index += 1)
+    if (LETTER.test(text[index])) {
+      letters += text[index];
+      spots.push(index);
+    }
+  const wanted = Array.from(quote.replace(/\((?:https?:\/\/|mailto:|tel:)[^\s)]*\)/gi, ""))
+    .filter((letter) => LETTER.test(letter))
+    .join("");
+  const place = wanted.length > 2 ? letters.indexOf(wanted) : -1;
+  if (place < 0) return [];
+  const [first, last] = [spots[place], spots[place + wanted.length - 1]];
+  return rangesAt(at, first, last - first + 1);
 }
 
 export type TTextComments = {
@@ -475,7 +498,7 @@ export function createTextComments({
       if (!now) return;
       const { doc, selection } = now.state;
       let index = where === "end" ? doc.childCount - 1 : Math.min(selection.$from.index(0), doc.childCount - 1);
-      const lastLevel = where === "block" ? 6 : 2;
+      let lastLevel = where === "block" ? 6 : 2;
       const startsNext = (at: number) => {
         const node = doc.child(at);
         return node.type.name === "heading" && node.attrs.level <= lastLevel;
@@ -500,6 +523,37 @@ export function createTextComments({
             .run();
           return;
         }
+      }
+      const isTitle = (at: number) => {
+        const node = doc.child(at);
+        return node.type.name === "heading" && node.attrs.level <= 2;
+      };
+      if (where !== "end") {
+        const before = (at: number) => {
+          let title = at;
+          while (title >= 0 && !isTitle(title)) title -= 1;
+          return title;
+        };
+        // from the closing sections (questions, copy…) it goes to the end of the script itself
+        let over = before(index);
+        if (over >= 0 && isClosingTitle(doc.child(over).textContent)) {
+          while (over >= 0 && isTitle(over) && isClosingTitle(doc.child(over).textContent)) {
+            const title = before(over - 1);
+            // text with no title over it is the script too
+            over = title < 0 && over > 0 && !isTitle(over - 1) ? over - 1 : title;
+          }
+          index = over;
+          lastLevel = 2;
+        }
+      }
+      if (index < 0) {
+        now.commands.insertContentAt(0, html);
+        now
+          .chain()
+          .setTextSelection(TextSelection.near(now.state.doc.resolve(0)).from)
+          .focus()
+          .run();
+        return;
       }
       // after everything the title over the cursor holds: nothing below it changes its meaning
       while (index + 1 < doc.childCount && !startsNext(index + 1)) index += 1;

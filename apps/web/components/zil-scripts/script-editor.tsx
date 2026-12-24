@@ -172,14 +172,14 @@ const ScriptText = memo(function ScriptText(props: TextProps) {
       workspaceId={workspaceId}
       projectId={projectId}
       extensions={[textComments.extension]}
-      disabledExtensions={["image", "issue-embed", "ai", "slash-commands"]}
+      // what is written here goes to the client as plain text: "@Caro" is only that
+      disabledExtensions={["image", "issue-embed", "ai", "slash-commands", "mention"]}
       bubbleMenuEnabled={false}
       // ⌘ Enter goes to the next script: here it would also leave a line break behind
       editorProps={{ handleKeyDown: (_view, event) => event.key === "Enter" && (event.metaKey || event.ctrlKey) }}
       displayConfig={{ fontSize: "small-font" }}
       containerClassName="script-document mt-6 min-h-80 p-0 pb-10"
       placeholder={t("zil_scripts.document_placeholder")}
-      // what is written here goes to the client as plain text: "@Caro" is only that
       searchMentionCallback={() => Promise.resolve({})}
       // a script is text: the videos go as links under "Referencias"
       uploadFile={() => Promise.reject(new Error("Scripts take no files"))}

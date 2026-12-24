@@ -21,6 +21,7 @@ from plane.utils.zil_scripts import (
     client_script,
     client_scripts,
     client_verdicts,
+    keep_late,
     preview_scripts,
     send_review,
     window,
@@ -117,7 +118,8 @@ class PortalScriptBatchEndpoint(PortalBaseEndpoint):
 class PortalScriptVerdictEndpoint(PortalBaseEndpoint):
     """PUT {decision, comments, answers, reason, version}: keep the client's decision on one script (only
     they see it until they send the review). `version`: the copy they had in front; a decision on one that
-    is no longer the latest is refused (409 `new_version`), they haven't read what it would count for."""
+    is no longer the latest is refused (409 `new_version`), they haven't read what it would count for; what
+    they wrote with it is kept."""
 
     def put(self, request, project_id, batch_id, script_id):
         try:
@@ -136,7 +138,11 @@ class PortalScriptVerdictEndpoint(PortalBaseEndpoint):
                 return Response(
                     {"error": "This script is not waiting for your review"}, status=status.HTTP_409_CONFLICT
                 )
+            verdict = ZilScriptVerdict.objects.select_for_update().filter(
+                script=script, actor=request.user
+            ).first() or ZilScriptVerdict(script=script, actor=request.user, created_by=request.user)
             if request.data.get("version") not in (None, script.version):
+                keep_late(verdict, script, request.data)
                 return Response(
                     {"error": "The team sent a new version of this script", "code": "new_version"},
                     status=status.HTTP_409_CONFLICT,
@@ -145,9 +151,6 @@ class PortalScriptVerdictEndpoint(PortalBaseEndpoint):
                 data = clean_verdict(script, request.data)
             except ScriptError as exc:
                 return _bad(exc)
-            verdict = ZilScriptVerdict.objects.select_for_update().filter(
-                script=script, actor=request.user
-            ).first() or ZilScriptVerdict(script=script, actor=request.user, created_by=request.user)
             verdict.decision = data["decision"]
             verdict.comments = data["comments"]
             verdict.answers = data["answers"]

@@ -301,6 +301,8 @@ export type TZilPortalScriptComment = {
   id: string;
   part_id: string;
   quote: string;
+  /** which of the times those words read in the part */
+  nth?: number;
   text: string;
 };
 

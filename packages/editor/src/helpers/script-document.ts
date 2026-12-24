@@ -79,6 +79,9 @@ const nameOf = (title: string) =>
     .replace(/\s*[:.]$/, "")
     .toLowerCase();
 
+/** Whether a title opens one of the sections that go after the script itself (questions, copy…). */
+export const isClosingTitle = (title: string) => SECTIONS.has(nameOf(title));
+
 /** A part's title as its name and its time. */
 export function readTitle(title: string): { label: string; time: string } {
   const text = squash(title);

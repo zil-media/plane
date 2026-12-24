@@ -21,7 +21,10 @@ import type { TZilScriptComment } from "@/services/zil-scripts.service";
 
 const GAP = 10;
 
-const same = (one: string, other: string) => passageText(one) === passageText(other);
+/** A quote is kept up to a length: past this, the start says whether it is the same passage. */
+const COMPARED = 4000;
+const same = (one: string, other: string) =>
+  passageText(one).slice(0, COMPARED) === passageText(other).slice(0, COMPARED);
 
 const when = (iso: string, locale: string) =>
   iso
@@ -147,7 +150,7 @@ function CommentCard({ comment, active, now, onReply, onResolve, onReopen }: Car
         <p
           className={cn(
             "border-l-2 border-strong pl-2 text-12 break-words text-tertiary",
-            !active && "line-clamp-2",
+            active ? "max-h-40 overflow-y-auto" : "line-clamp-2",
             edited && "line-through"
           )}
         >
@@ -158,7 +161,12 @@ function CommentCard({ comment, active, now, onReply, onResolve, onReopen }: Car
       {edited && (
         <div className="border-l-2 border-success-strong pl-2">
           <p className="text-11 font-medium text-success-primary">{t("zil_scripts.comments.now")}</p>
-          <p className="text-12 break-words whitespace-pre-wrap text-secondary">
+          <p
+            className={cn(
+              "text-12 break-words whitespace-pre-wrap text-secondary",
+              active ? "max-h-40 overflow-y-auto" : "line-clamp-4"
+            )}
+          >
             {passage || t("zil_scripts.comments.text_removed")}
           </p>
         </div>

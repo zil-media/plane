@@ -48,7 +48,7 @@ import { readImportDraft } from "./import-draft";
 import { ZilImportScriptsModal } from "./import-modal";
 import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
-import { commentsOf, missingOf, openClientComments, textKey } from "./script-document";
+import { commentsOf, missingOf, onlyComments, openClientComments, textKey } from "./script-document";
 import { ZilScriptEditor } from "./script-editor";
 import type { TCommentChange, TCommentDraft } from "./script-editor";
 import { ZilScriptHistory } from "./script-history";
@@ -85,12 +85,16 @@ const STATUS_TONE: Record<TZilScriptReviewStatus, string> = {
   discarded: "bg-layer-3 text-secondary",
 };
 
-type TDraft = { batchId: string; script: TZilScript };
+/** `before`: the script as it was when this unsaved stretch started. */
+type TDraft = { batchId: string; script: TZilScript; before: TZilScript };
 /** How a save ended: kept, given up for another person's text, or not kept (try again or change something). */
 type TSaveResult = "saved" | "replaced" | "failed" | "refused";
 type TSaveState = "saved" | "saving" | "failed";
 
 const RETRY_AFTER = 5000;
+
+/** Complete, and with what the client asked for taken care of. */
+const isReady = (script: TZilScript) => missingOf(script).length === 0 && openClientComments(script).length === 0;
 
 /**
  * Waits for typing to stop before saving (and saves right away when leaving the script). One save at a
@@ -124,8 +128,8 @@ class Autosaver {
     return this.refused.size > 0 ? "failed" : this.drafts.size > 0 ? "saving" : "saved";
   }
 
-  queue(batchId: string, script: TZilScript) {
-    this.drafts.set(script.id, { batchId, script });
+  queue(batchId: string, script: TZilScript, before: TZilScript) {
+    this.drafts.set(script.id, { batchId, script, before: this.drafts.get(script.id)?.before ?? before });
     this.refused.delete(script.id);
     this.onState("saving");
     this.later(800);
@@ -164,6 +168,11 @@ class Autosaver {
       else if (result === "refused") {
         if (!changed) this.refused.add(id);
       } else if (result === "replaced" || !changed) this.drafts.delete(id);
+      else {
+        // typed while it was being saved: a stretch that starts from what was just saved
+        const now = this.drafts.get(id);
+        if (now) this.drafts.set(id, { ...now, before: draft.script });
+      }
     }
     if (failed) this.later(RETRY_AFTER);
     this.onState(failed ? "failed" : this.state);
@@ -276,14 +285,8 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   );
   const script: TZilScript | undefined = scripts[index];
   // what "Enviar" sends: complete scripts not sent yet, and those the team fixed after the client's changes
-  const ready = scripts.filter(
-    (item) =>
-      (item.status === "draft" || item.unsent_changes) &&
-      missingOf(item).length === 0 &&
-      // what the client asked for is taken care of first
-      openClientComments(item).length === 0
-  );
-  const readyTotal = scripts.filter((item) => missingOf(item).length === 0).length;
+  const ready = scripts.filter((item) => (item.status === "draft" || item.unsent_changes) && isReady(item));
+  const readyTotal = scripts.filter(isReady).length;
   const picked = scripts.filter((item) => selected.has(item.id));
   const pickedReady = ready.filter((item) => selected.has(item.id));
   // a new tab starts with nothing picked
@@ -355,9 +358,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const { state: saveState } = useAutosave(
     projectId,
     useCallback(
-      async ({ batchId: home, script: next }: TDraft): Promise<TSaveResult> => {
+      async ({ batchId: home, script: next, before }: TDraft): Promise<TSaveResult> => {
         try {
-          const saved = await service.updateScript(workspaceSlug, projectId, home, next);
+          const saved = await service.updateScript(workspaceSlug, projectId, home, next, onlyComments(before, next));
           ownSaves.current.set(saved.id, textKey(saved));
           told.current.delete(saved.id);
           // what the server works out (sent or not, status, version) follows; the text stays as typed
@@ -385,6 +388,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             let sent = next;
             for (let last = saver.drafts.get(next.id)?.script; last && last !== sent; ) {
               sent = last;
+              if (onlyComments(before, last)) break;
               // oxlint-disable-next-line no-await-in-loop
               await service
                 .updateScript(workspaceSlug, projectId, home, { ...last, loaded_at: next.loaded_at })
@@ -393,12 +397,14 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             }
             saver.forget(theirs.id);
             await patch(theirs.id, () => theirs);
-            setToast({ type: "warning", title: t("zil_scripts.conflict") });
+            // who only commented lost nothing: the comment goes on beside the text that came in
+            if (!onlyComments(before, sent)) setToast({ type: "warning", title: t("zil_scripts.conflict") });
             return "replaced";
           }
           if (body?.error === "Script not found") {
             // a teammate deleted it
             void mutate();
+            setToast({ type: "warning", title: t("zil_scripts.deleted_meanwhile") });
             return "replaced";
           }
           const why = {
@@ -429,9 +435,24 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   });
   const setBatch = (next: TZilScriptBatch) => {
     const adopted = adoptBatch.current(next);
-    return mutate((now) => now && { batches: now.batches.map((item) => (item.id === adopted.id ? adopted : item)) }, {
-      revalidate: false,
-    });
+    return mutate(
+      (now) => {
+        // a save that ended while this answer was on its way is newer than what it brings
+        const here = new Map(now?.batches.flatMap((item) => item.scripts).map((item) => [item.id, item]));
+        const scriptsNow = adopted.scripts.map((theirs) => {
+          const mine = here.get(theirs.id);
+          return mine && Date.parse(mine.loaded_at) > Date.parse(theirs.loaded_at)
+            ? { ...theirs, ...written(mine), loaded_at: mine.loaded_at }
+            : theirs;
+        });
+        return (
+          now && {
+            batches: now.batches.map((item) => (item.id === adopted.id ? { ...adopted, scripts: scriptsNow } : item)),
+          }
+        );
+      },
+      { revalidate: false }
+    );
   };
   // the comment being written on each script
   const [commentDrafts, setCommentDrafts] = useState<Record<string, TCommentDraft | null>>({});
@@ -524,6 +545,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     if (!batch) return;
     setShooting(true);
     try {
+      await saver.flush();
       const next = await service.shootBatch(workspaceSlug, projectId, batch.id);
       await setBatch(next);
       setToast({ type: "success", title: t("zil_scripts.shoot_built", { count: next.shoot?.pieces ?? 0 }) });
@@ -551,6 +573,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       // the one that took its place (or the one before, at the end)
       setBatchId(batch.id);
       setScriptId(rest[Math.min(index, rest.length - 1)]?.id ?? null);
+      setSelected((now) => new Set(Array.from(now).filter((id) => id !== script.id)));
       setConfirmingDelete(false);
       setToast({ type: "success", title: t("zil_scripts.deleted") });
     } catch (deleteError) {
@@ -603,14 +626,27 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         setToast({ type: "error", title: t("zil_scripts.save_error") });
         return;
       }
-      const sent = await service.sendBatch(workspaceSlug, projectId, batch.id, ids);
-      await setBatch(sent);
+      const answer = await service.sendBatch(
+        workspaceSlug,
+        projectId,
+        batch.id,
+        scripts.filter((item) => ids.includes(item.id))
+      );
+      await setBatch(answer);
       setConfirmingSend(false);
       setSendIds(null);
       setSelected(new Set());
+      // why each of those that stayed did
+      const stayed = (["changed", "to_fix", "missing", "already"] as const)
+        .filter((reason) => (answer[reason] ?? 0) > 0)
+        .map((reason) => t(`zil_scripts.stayed.${reason}`, { count: answer[reason] }));
       setToast(
-        sent.to_fix
-          ? { type: "warning", title: t("zil_scripts.sent_some", { count: sent.to_fix }) }
+        stayed.length > 0
+          ? {
+              type: "warning",
+              title: t("zil_scripts.sent_count", { count: answer.sent ?? 0 }),
+              message: stayed.join(" "),
+            }
           : { type: "success", title: t("zil_scripts.sent") }
       );
     } catch (sendError) {
@@ -729,7 +765,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       {/* one tab per batch, oldest first, like the months of a doc's tabs */}
       <nav className="flex flex-shrink-0 items-end gap-1 overflow-x-auto border-b border-subtle px-4 pt-2">
         {orderBy(batches, (item) => item.created_at).map((item) => {
-          const done = item.scripts.filter((s) => missingOf(s).length === 0).length;
+          const done = item.scripts.filter(isReady).length;
           return (
             <button
               key={item.id}
@@ -772,7 +808,6 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         <aside className="flex w-56 flex-shrink-0 flex-col border-r border-subtle xl:w-72">
           <div className="flex-1 overflow-y-auto py-2">
             {scripts.map((item, at) => {
-              const isReady = missingOf(item).length === 0;
               const isPicked = selected.has(item.id);
               const toFix = openClientComments(item).length;
               return (
@@ -836,7 +871,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                       <span className={cn("rounded-sm px-1 py-0.5 text-10 font-medium", STATUS_TONE[item.status])}>
                         {t(`zil_scripts.status.${item.status}`)}
                       </span>
-                    ) : isReady ? (
+                    ) : isReady(item) ? (
                       <Check
                         className="size-3.5 flex-shrink-0 text-success-primary"
                         aria-label={t("zil_scripts.ready")}
@@ -1044,7 +1079,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   }}
                   onChange={(next) => {
                     void patch(next.id, (now) => ({ ...now, ...written(next) }));
-                    saver.queue(batch.id, next);
+                    saver.queue(batch.id, next, script);
                   }}
                 />
               </div>

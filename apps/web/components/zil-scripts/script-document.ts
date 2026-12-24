@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
+import { isEqual } from "lodash-es";
+// plane imports
 import type { TPassage } from "@plane/editor";
 import { SCRIPT_TITLES, scriptDocument } from "@plane/editor";
 // services
@@ -32,6 +34,24 @@ export function documentOf(script: TZilScript): string {
     if (!comments.some((comment) => comment.id === mark.getAttribute("data-comment-id")))
       mark.replaceWith(...Array.from(mark.childNodes));
   return body.innerHTML;
+}
+
+/** Whether from one text to the other only the comments changed: nothing was written. */
+export function onlyComments(before: TZilScript, after: TZilScript): boolean {
+  const said = ({ code, title, details, publish_date, objective, parts, questions, boxes }: TZilScript) => ({
+    code,
+    title,
+    details,
+    publish_date,
+    objective,
+    parts,
+    questions: questions.map((item) => item.text),
+    boxes,
+  });
+  // the format counts, not what the editor adds to each block
+  const written = (script: TZilScript) =>
+    documentOf({ ...script, comments: [] }).replace(/<([a-z0-9]+)[^>]*>/g, "<$1>");
+  return isEqual(said(before), said(after)) && written(before) === written(after);
 }
 
 /** Where a comment's passage is. An answer is about its question, wherever that is written. */

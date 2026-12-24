@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { ChevronDown, CircleHelp, MessageSquare, Trash2 } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
@@ -23,13 +23,28 @@ import { cn } from "@plane/utils";
 const TEXTAREA =
   "w-full resize-none rounded-md border border-subtle bg-surface-1 p-3 text-13 text-primary placeholder:text-placeholder focus:border-accent-strong focus:outline-none";
 
-/** The text of a part with the passages the client commented marked. */
-function Marked({ text, quotes }: { text: string; quotes: string[] }) {
+/** Where `words` read in `text`, each time. */
+function placesOf(text: string, words: string) {
+  const places: number[] = [];
+  for (let at = words ? text.indexOf(words) : -1; at >= 0; at = text.indexOf(words, at + 1)) places.push(at);
+  return places;
+}
+
+/** The text of a part with the passages the client commented marked. `before`: what the part says over it. */
+function Marked({
+  text,
+  before = "",
+  comments,
+}: {
+  text: string;
+  before?: string;
+  comments: TZilPortalScriptComment[];
+}) {
   // in reading order (inserted by position: apps/space can't use toSorted)
   const found: { quote: string; at: number }[] = [];
-  for (const quote of quotes) {
-    const at = quote ? text.indexOf(quote) : -1;
-    if (at < 0) continue;
+  for (const { quote, nth = 0 } of comments) {
+    const at = placesOf(text, quote)[nth - placesOf(before, quote).length];
+    if (at === undefined) continue;
     const index = found.findIndex((item) => item.at > at);
     found.splice(index < 0 ? found.length : index, 0, { quote, at });
   }
@@ -50,6 +65,7 @@ function Marked({ text, quotes }: { text: string; quotes: string[] }) {
 }
 
 /** One timed part: its name and time, what is said (big), the on-screen text and what is shown. */
+type TUnadded = RefObject<Map<string, Omit<TZilPortalScriptComment, "id">>>;
 type TPartChange = { new?: boolean; voice?: string; screen?: string; visual?: string };
 
 function ScriptPart({
@@ -59,6 +75,7 @@ function ScriptPart({
   change,
   onComment,
   onRemoveComment,
+  unadded,
 }: {
   part: TZilPortalScriptPart;
   comments: TZilPortalScriptComment[];
@@ -67,10 +84,12 @@ function ScriptPart({
   change?: TPartChange;
   onComment: (comment: Omit<TZilPortalScriptComment, "id">) => void;
   onRemoveComment: (id: string) => void;
+  unadded?: TUnadded;
 }) {
   const { t } = useTranslation();
   const body = useRef<HTMLDivElement>(null);
   const [quote, setQuote] = useState<string | null>(null);
+  const [nth, setNth] = useState(0);
   const [text, setText] = useState("");
   const [showBefore, setShowBefore] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -86,17 +105,41 @@ function ScriptPart({
     const selection = window.getSelection();
     const picked = selection?.toString().trim() ?? "";
     if (!picked || !selection?.anchorNode || !body.current?.contains(selection.anchorNode)) return;
+    // which of the times it reads, without the labels
+    const range = selection.getRangeAt(0);
+    const over = document.createRange();
+    over.setStart(body.current, 0);
+    over.setEnd(range.startContainer, range.startOffset);
+    const before = over.cloneContents();
+    for (const label of Array.from(before.querySelectorAll("[data-label]"))) label.remove();
+    const said = before.textContent ?? "";
+    setNth(placesOf(said + picked, picked).filter((at) => at < said.trimEnd().length).length);
     setQuote(picked.slice(0, 500));
+    readsNow.current = reads;
   };
+  // the team can send another version with the box open: words that aren't there any more aren't quoted
+  const reads = [part.voice, part.screen, part.visual].filter(Boolean).join("\n");
+  const readsNow = useRef(reads);
+  const about = quote && (reads === readsNow.current || reads.includes(quote)) ? { quote, nth } : { quote: "", nth: 0 };
+  // deciding takes the one still being written along
+  useEffect(() => {
+    const open = unadded?.current;
+    if (!open) return;
+    if (quote && text.trim()) open.set(part.id, { part_id: part.id, ...about, text: text.trim() });
+    else open.delete(part.id);
+  });
+  useEffect(() => {
+    const open = unadded?.current;
+    return () => void open?.delete(part.id);
+  }, [unadded, part.id]);
   const add = () => {
     if (!quote || !text.trim()) return;
-    onComment({ part_id: part.id, quote, text: text.trim() });
+    onComment({ part_id: part.id, ...about, text: text.trim() });
     setQuote(null);
     setText("");
     window.getSelection()?.removeAllRanges();
   };
 
-  const quotes = comments.map((comment) => comment.quote);
   return (
     <div className={cn("border-l-2 py-0.5 pl-4", change ? "border-accent-strong" : "border-subtle")}>
       <p className="flex flex-wrap items-center gap-x-2 text-12 text-tertiary">
@@ -139,19 +182,27 @@ function ScriptPart({
       >
         {part.voice && (
           <p className="text-14 leading-relaxed whitespace-pre-wrap text-primary">
-            <Marked text={part.voice} quotes={quotes} />
+            <Marked text={part.voice} comments={comments} />
           </p>
         )}
         {part.screen && (
           <p className="text-13 leading-relaxed whitespace-pre-wrap text-secondary">
-            <span className="text-tertiary">{t("zil_portal.scripts.part_on_screen")}: </span>
-            <Marked text={part.screen} quotes={quotes} />
+            <span data-label className="text-tertiary">
+              {t("zil_portal.scripts.part_on_screen")}:{" "}
+            </span>
+            <Marked text={part.screen} before={part.voice ?? ""} comments={comments} />
           </p>
         )}
         {part.visual && (
           <p className="text-13 leading-relaxed whitespace-pre-wrap text-secondary">
-            <span className="text-tertiary">{t("zil_portal.scripts.part_visual")}: </span>
-            <Marked text={part.visual} quotes={quotes} />
+            <span data-label className="text-tertiary">
+              {t("zil_portal.scripts.part_visual")}:{" "}
+            </span>
+            <Marked
+              text={part.visual}
+              before={[part.voice, part.screen].filter(Boolean).join("\n")}
+              comments={comments}
+            />
           </p>
         )}
       </div>
@@ -218,6 +269,8 @@ type Props = {
   /** false when the script's window for changes closed: the client can't comment on passages */
   commentable?: boolean;
   onChange: (verdict: TZilPortalScriptVerdict) => void;
+  /** the comments being written, not added yet, by part */
+  unadded?: TUnadded;
 };
 
 /**
@@ -225,7 +278,7 @@ type Props = {
  * and the goal; the script part by part; what the team needs confirmed; the references, open; and
  * folded under them the copy and, last, how it will be shot.
  */
-export function PortalScriptSheet({ script, verdict, editable, commentable = true, onChange }: Props) {
+export function PortalScriptSheet({ script, verdict, editable, commentable = true, onChange, unadded }: Props) {
   const { t } = useTranslation();
   const comment = (value: Omit<TZilPortalScriptComment, "id">) =>
     onChange({ ...verdict, comments: [...verdict.comments, { ...value, id: crypto.randomUUID() }] });
@@ -284,7 +337,8 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
           </h5>
           {script.previous_feedback.comments?.map((item) => (
             <p key={`${item.part_id}-${item.quote}-${item.text}`} className="text-13 text-secondary">
-              <span className="font-medium text-primary">«{item.quote}»</span> {item.text}
+              {item.quote && <span className="font-medium text-primary">«{item.quote}» </span>}
+              {item.text}
             </p>
           ))}
           {script.previous_feedback.answers?.map((item) => (
@@ -309,6 +363,7 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
             change={script.changes?.[part.id]}
             onComment={comment}
             onRemoveComment={removeComment}
+            unadded={unadded}
           />
         ))}
         {script.body_html && (

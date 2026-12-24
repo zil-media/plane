@@ -1274,7 +1274,7 @@
       "see_before": "Ver cómo estaba",
       "hide_before": "Ocultar cómo estaba",
       "before": "Antes:",
-      "new_version": "El equipo mandó una versión nueva de «{title}». Leela y decidí de nuevo.",
+      "new_version": "El equipo mandó una versión nueva de {title}. Leela y decidí de nuevo. Lo que comentaste sigue ahí.",
       "no_more_changes": "Ya no podés pedir cambios en este guion: aprobalo o descartalo.",
       "errors": {
         "changes_closed": "En algún guion ya no se pueden pedir cambios. Aprobalo o descartalo y volvé a enviar.",
@@ -1421,7 +1421,7 @@
       "restore_text": "Pasa a ser el texto del guion. El texto de ahora queda guardado en el historial, y el cliente no ve nada hasta que lo envíes.",
       "restored": "Restauramos la versión. Revisala y enviala cuando esté lista.",
       "aside": "no se guardó",
-      "aside_title": "Lo que escribía {author} cuando otra persona guardó antes",
+      "aside_title": "Lo que escribía {author} cuando el guion cambió en otra pantalla",
       "back": "Volver al guion",
       "empty": "Todavía no hay versiones guardadas.",
       "show_changes": "Mostrar cambios",
@@ -1433,7 +1433,8 @@
     "approved_hint": "El cliente lo aprobó: la publicación pasó a Producción.",
     "unsent_hint": "Cambiaste el guion desde la v{version} que tiene el cliente. «Enviar» le manda la v{next}.",
     "unsent": "Sin enviar",
-    "conflict": "Otra persona cambió este guion mientras escribías. Cargamos su versión; lo que escribiste quedó en el Historial.",
+    "conflict": "Este guion cambió en otra pantalla mientras escribías. Cargamos esa versión; lo que escribiste quedó en el Historial.",
+    "deleted_meanwhile": "Alguien borró este guion mientras lo escribías.",
     "import": {
       "open": "Importar guiones",
       "title": "Importar guiones",
@@ -1478,7 +1479,13 @@
     "save_error": "No pudimos guardar los últimos cambios. Seguimos intentando: no cierres la página.",
     "not_saved": "Sin guardar",
     "too_many": "El guion tiene demasiados títulos o preguntas (hasta 30 de cada uno). Juntá algunos para que se guarde.",
-    "sent_some": "{count, plural, one{Enviado. Un guion quedó: tiene cambios que pidió el cliente sin resolver.} other{Enviado. # guiones quedaron: tienen cambios que pidió el cliente sin resolver.}}",
+    "sent_count": "{count, plural, =0{No salió ningún guion} one{Enviamos un guion al cliente} other{Enviamos # guiones al cliente}}",
+    "stayed": {
+      "changed": "{count, plural, one{Un guion cambió en otra pantalla: releelo y volvé a enviarlo.} other{# guiones cambiaron en otra pantalla: releelos y volvé a enviarlos.}}",
+      "to_fix": "{count, plural, one{Un guion quedó: tiene cambios que pidió el cliente sin resolver.} other{# guiones quedaron: tienen cambios que pidió el cliente sin resolver.}}",
+      "missing": "{count, plural, one{A un guion le falta algo para estar listo.} other{A # guiones les falta algo para estar listos.}}",
+      "already": "{count, plural, one{Un guion ya lo tiene el cliente tal como está.} other{# guiones ya los tiene el cliente tal como están.}}"
+    },
     "document_placeholder": "Escribí el guion. Con «Insertar» sumás tramos, preguntas para el cliente o referencias",
     "client_sees": "El cliente ve",
     "toolbar": {

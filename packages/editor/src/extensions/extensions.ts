@@ -115,7 +115,7 @@ export const CoreEditorExtensions = (args: TArguments): Extensions => {
     TableHeader,
     TableCell,
     TableRow,
-    CustomMentionExtension(mentionHandler),
+    ...(disabledExtensions.includes("mention") ? [] : [CustomMentionExtension(mentionHandler)]),
     CustomPlaceholderExtension({ placeholder, showPlaceholderOnEmpty }),
     CharacterCount,
     CustomColorExtension,

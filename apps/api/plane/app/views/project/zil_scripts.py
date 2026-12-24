@@ -198,7 +198,10 @@ class ZilScriptDetailEndpoint(BaseAPIView):
 
 
 class ZilScriptBatchSendEndpoint(BaseAPIView):
-    """POST {scripts: [ids]} → send those that are ready to the brand's clients (one email)."""
+    """POST {scripts: [ids], seen: {id: loaded_at}, window} → send those that are ready to the brand's clients
+    (one email). Answers the batch with how many went (`sent`) and how many stayed, by reason: `to_fix` (the
+    client still has something waiting on them), `changed` (their text changed after `seen`), `missing`
+    (incomplete) and `already` (the client has that same text)."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id, batch_id):
@@ -211,11 +214,17 @@ class ZilScriptBatchSendEndpoint(BaseAPIView):
         if not isinstance(ids, list):
             return Response({"scripts": "A list of script ids"}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            _, to_fix = send_scripts(batch, ids, request.user)
+            seen = request.data.get("seen")
+            sent, stayed = send_scripts(
+                batch,
+                ids,
+                request.user,
+                seen if isinstance(seen, dict) else None,
+                str(request.data.get("window") or "")[:64],
+            )
         except ScriptError as exc:
             return _bad(exc)
-        # `to_fix`: those that stayed because the client still has something waiting on them
-        return Response({**team_batch(batch), "to_fix": to_fix})
+        return Response({**team_batch(batch), "sent": sent, **stayed})
 
 
 class ZilScriptBatchShootEndpoint(BaseAPIView):
@@ -267,7 +276,7 @@ class ZilScriptVersionsEndpoint(BaseAPIView):
         if script is None:
             return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
         try:
-            restore_version(script, request.data.get("version"), request.user)
+            restore_version(script, request.data.get("version"), request.user, request.data.get("window"))
         except ScriptError as exc:
             return _bad(exc)
         # as of the save: a teammate's that lands while this answers is newer

@@ -1274,7 +1274,7 @@
       "see_before": "See how it was",
       "hide_before": "Hide how it was",
       "before": "Before:",
-      "new_version": "The team sent a new version of “{title}”. Read it and decide again.",
+      "new_version": "The team sent a new version of {title}. Read it and decide again. What you commented is still there.",
       "no_more_changes": "You can't ask for changes on this script any more: approve or discard it.",
       "errors": {
         "changes_closed": "Changes can't be asked for on one of the scripts any more. Approve or discard it and send again.",
@@ -1421,7 +1421,7 @@
       "restore_text": "It becomes the script's text. The current text stays in the history, and the client sees nothing until you send it.",
       "restored": "Version restored. Check it and send it when it's ready.",
       "aside": "not saved",
-      "aside_title": "What {author} was writing when someone else saved first",
+      "aside_title": "What {author} was writing when the script changed on another screen",
       "back": "Back to the script",
       "empty": "No saved versions yet.",
       "show_changes": "Show changes",
@@ -1433,7 +1433,8 @@
     "approved_hint": "The client approved it: the post moved to Production.",
     "unsent_hint": "You changed the script since the v{version} the client has. \"Send\" sends them v{next}.",
     "unsent": "Not sent",
-    "conflict": "Someone else changed this script while you were writing. We loaded their version; what you wrote is in the History.",
+    "conflict": "This script changed on another screen while you were writing. We loaded that version; what you wrote is in the History.",
+    "deleted_meanwhile": "Someone deleted this script while you were writing it.",
     "import": {
       "open": "Import scripts",
       "title": "Import scripts",
@@ -1478,7 +1479,13 @@
     "save_error": "We couldn't save the latest changes. We keep trying: don't close the page.",
     "not_saved": "Not saved",
     "too_many": "The script has too many titles or questions (up to 30 of each). Merge some so it can be saved.",
-    "sent_some": "{count, plural, one{Sent. One script stayed: the client still has changes waiting on it.} other{Sent. # scripts stayed: the client still has changes waiting on them.}}",
+    "sent_count": "{count, plural, =0{No script was sent} one{We sent one script to the client} other{We sent # scripts to the client}}",
+    "stayed": {
+      "changed": "{count, plural, one{One script changed on another screen: read it again and send it.} other{# scripts changed on another screen: read them again and send them.}}",
+      "to_fix": "{count, plural, one{One script stayed: the client still has changes waiting on it.} other{# scripts stayed: the client still has changes waiting on them.}}",
+      "missing": "{count, plural, one{One script is missing something to be ready.} other{# scripts are missing something to be ready.}}",
+      "already": "{count, plural, one{The client already has one script just as it is.} other{The client already has # scripts just as they are.}}"
+    },
     "document_placeholder": "Write the script. \"Insert\" adds parts, questions for the client or references",
     "client_sees": "The client sees",
     "toolbar": {

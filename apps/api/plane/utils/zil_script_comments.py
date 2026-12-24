@@ -94,7 +94,7 @@ def _whole(value, limit):
     return text
 
 
-def _nth(value):
+def nth_of(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10_000 else 0
 
 
@@ -123,7 +123,7 @@ def add_comment(script, data, user):
             "text": text,
             "quote": "" if parent else _text(data.get("quote"), MAX_QUOTE),
             "block": "" if parent else _text(data.get("block"), 64),
-            "nth": _nth(data.get("nth")),
+            "nth": nth_of(data.get("nth")),
             "created_by": user,
             "updated_by": user,
         },
@@ -162,11 +162,15 @@ def settle_comment(script, comment_id, data, user):
 
 def keep_client_comments(script, sent, user):
     """What the client asked for on the copy they reviewed (`sent.feedback`), one comment per thing: each
-    passage they marked and each question they answered."""
+    passage they marked and, unless they approved it, each question they answered."""
     feedback = sent.feedback or {}
-    asked = [(c.get("part_id") or "", c.get("quote") or "", c.get("text")) for c in feedback.get("comments") or []]
-    asked += [("", a.get("question") or "", a.get("answer")) for a in feedback.get("answers") or []]
-    for part_id, quote, text in asked:
+    asked = [
+        (c.get("part_id") or "", c.get("quote") or "", nth_of(c.get("nth")), c.get("text"))
+        for c in feedback.get("comments") or []
+    ]
+    if feedback.get("decision") != "approved":
+        asked += [("", a.get("question") or "", 0, a.get("answer")) for a in feedback.get("answers") or []]
+    for part_id, quote, nth, text in asked:
         # one by one: each has its own moment, so they keep the order the client wrote them in
         ZilScriptComment.objects.create(
             script=script,
@@ -175,6 +179,7 @@ def keep_client_comments(script, sent, user):
             version=sent.number,
             part_id=str(part_id)[:64],
             quote=quote,
+            nth=nth,
             text=text or "",
             created_by=user,
             updated_by=user,

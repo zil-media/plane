@@ -33,6 +33,7 @@ from plane.tests.contract.app.test_zil_scripts import (  # noqa: F401 (fixtures)
     kfc,
     new_batch,
     portal_url,
+    resolve_all,
     save,
     sent_batch,
     service_key,
@@ -40,6 +41,7 @@ from plane.tests.contract.app.test_zil_scripts import (  # noqa: F401 (fixtures)
     versions,
     write,
 )
+from plane.utils.zil_scripts import ScriptError, delete_script
 
 MARK = '<span data-comment-id="{}">{}</span>'
 
@@ -238,6 +240,46 @@ class TestTwoPeople:
 
         rows = versions(cm, workspace, kfc.project, batch, both)
         assert [row["content"]["title"] for row in rows if row["kind"] == "aside"] == ["Uno y más"]
+
+    @pytest.mark.django_db
+    def test_each_text_that_lost_its_turn_is_kept(self, workspace, kfc, cm, lauti):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+        both = listed(cm, workspace, kfc.project)
+        mine = panel(cm, workspace, kfc.project, batch, both, title="De Caro").data
+        theirs = panel(lauti, workspace, kfc.project, batch, both, title="Uno").data["script"]
+        # Caro goes on in the same row of the history, and Lauti loses again over the text that came in
+        assert panel(cm, workspace, kfc.project, batch, mine, title="De Caro, más").status_code == 200
+        assert panel(lauti, workspace, kfc.project, batch, theirs, title="Dos").status_code == 409
+
+        rows = versions(cm, workspace, kfc.project, batch, both)
+        assert [row["content"]["title"] for row in rows if row["kind"] == "aside"] == ["Dos", "Uno"]
+
+    @pytest.mark.django_db
+    def test_one_person_in_two_windows_does_not_write_over_themselves(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+        both = listed(cm, workspace, kfc.project)
+        here = panel(cm, workspace, kfc.project, batch, both, title="Acá", window="a")
+        assert here.status_code == 200
+        # a save whose answer never came back is tried again from the same window
+        assert panel(cm, workspace, kfc.project, batch, both, title="Acá sí", window="a").status_code == 200
+
+        there = panel(cm, workspace, kfc.project, batch, both, title="Allá", window="b")
+        assert there.status_code == 409 and there.data["script"]["title"] == "Acá sí"
+        rows = versions(cm, workspace, kfc.project, batch, both)
+        assert [row["content"]["title"] for row in rows if row["kind"] == "aside"] == ["Allá"]
+        after = panel(cm, workspace, kfc.project, batch, there.data["script"], title="Allá otra vez", window="b")
+        assert after.status_code == 200
+
+    @pytest.mark.django_db
+    def test_a_script_that_was_just_sent_is_not_deleted(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = ZilScript.objects.select_related("issue").get(pk=batch["scripts"][0]["id"])
+        ZilScript.objects.filter(pk=script.pk).update(status=ZilScript.REVIEW)
+        with pytest.raises(ScriptError):
+            delete_script(script)
+        assert ZilScript.objects.filter(pk=script.pk).exists()
 
     @pytest.mark.django_db
     def test_the_history_follows_who_wrote_after_whom(self, workspace, kfc, cm, lauti):
@@ -472,3 +514,88 @@ class TestClientComments:
         (after,) = listed(cm, workspace, kfc.project)["comments"]
         same = ("from", "author", "quote", "text", "part_id", "version", "resolved")
         assert {key: after[key] for key in same} == {key: before[key] for key in same}
+
+
+@pytest.mark.contract
+class TestRoundTrip:
+    """What the client writes always gets to the team, whatever is sent meanwhile."""
+
+    @pytest.mark.django_db
+    def test_what_the_client_was_writing_goes_on_with_the_next_version(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        hook, *rest = script["parts"]
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        url = f"{base}{script['id']}/verdict/"
+
+        def said(pk, quote, part=hook):
+            return {"id": pk, "part_id": part["id"], "quote": quote, "text": f"Sobre {pk}"}
+
+        first = [said("a", hook["voice"]), said("b", rest[-1]["voice"], rest[-1])]
+        body = {"decision": "approved", "comments": first, "version": 1}
+        assert cliente.put(url, body, format="json").status_code == 200
+        parts = [{**hook, "voice": "Todo distinto"}, *rest]
+        save(cm, workspace, kfc.project, batch, {**script, "parts": parts})
+        assert send(cm, workspace, kfc.project, batch, script).status_code == 200
+
+        # their page still has v1: what they add there is kept too, and is no decision on v2
+        late = {**body, "comments": [*first, said("c", rest[-1]["voice"], rest[-1])]}
+        assert cliente.put(url, late, format="json").data["code"] == "new_version"
+        verdict = cliente.get(base).data["verdicts"][script["id"]]
+        assert verdict["decision"] is None
+        assert [(c["id"], c["quote"]) for c in verdict["comments"]] == [
+            ("a", ""),
+            ("b", rest[-1]["voice"]),
+            ("c", rest[-1]["voice"]),
+        ]
+
+    @pytest.mark.django_db
+    def test_a_comment_on_an_approved_script_gets_to_the_team(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        ask_changes(cliente, kfc.project, batch, script, text="Ojo con el logo", decision="approved")
+        now = listed(cm, workspace, kfc.project)
+        assert now["status"] == "approved"
+        assert [comment["text"] for comment in now["comments"]] == ["Ojo con el logo"]
+        assert IssueComment.objects.filter(issue_id=now["issue_id"], comment_html__contains="Ojo con el logo").exists()
+
+    @pytest.mark.django_db
+    def test_a_version_they_never_reviewed_hides_no_change(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        hook, body, *rest = script["parts"]
+        ask_changes(cliente, kfc.project, batch, script)
+        resolve_all(cm, workspace, kfc.project, batch, script)
+        save(cm, workspace, kfc.project, batch, {**script, "parts": [{**hook, "voice": "Dos"}, body, *rest]})
+        send(cm, workspace, kfc.project, batch, script)
+        both = [{**hook, "voice": "Dos"}, {**body, "voice": "Tres"}, *rest]
+        save(cm, workspace, kfc.project, batch, {**script, "parts": both})
+        send(cm, workspace, kfc.project, batch, script)
+        seen = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["batch"]["scripts"][0]
+        assert seen["version"] == 3 and set(seen["changes"]) == {hook["id"], body["id"]}
+        assert seen["previous_feedback"]["version"] == 1
+
+    @pytest.mark.django_db
+    def test_nobody_sends_a_text_they_did_not_see(self, workspace, kfc, cm, lauti, emails):
+        batch = new_batch(cm, workspace, kfc.project, count=2)
+        for item in batch["scripts"]:
+            save(cm, workspace, kfc.project, batch, write(item))
+        ready, empty = cm.get(team_url(workspace, kfc.project)).data["batches"][0]["scripts"]
+        assert panel(lauti, workspace, kfc.project, batch, ready, title="Frase a med").status_code == 200
+        ZilScript.objects.filter(pk=empty["id"]).update(content={})
+        url = team_url(workspace, kfc.project, f"{batch['id']}/send/")
+        body = {"scripts": [ready["id"], empty["id"]], "seen": {ready["id"]: ready["loaded_at"]}}
+        answer = cm.post(url, body, format="json").data
+        assert (answer["sent"], answer["changed"], answer["missing"]) == (0, 1, 1)
+        now = next(item for item in answer["scripts"] if item["id"] == ready["id"])
+        again = cm.post(url, {**body, "seen": {ready["id"]: now["loaded_at"]}}, format="json").data
+        assert (again["sent"], again["changed"]) == (1, 0)
+
+    @pytest.mark.django_db
+    def test_only_commenting_over_a_newer_text_leaves_nothing_aside(self, workspace, kfc, cm, lauti):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+        both = listed(cm, workspace, kfc.project)
+        assert panel(cm, workspace, kfc.project, batch, both, title="De Caro").status_code == 200
+        assert panel(lauti, workspace, kfc.project, batch, both, only_marks=True).status_code == 409
+        assert not ZilScriptVersion.objects.filter(kind=ZilScriptVersion.ASIDE).exists()

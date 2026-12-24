@@ -124,8 +124,13 @@ export type TZilScriptBatch = {
   shoot?: { issue_id: string; path: string; pieces: number } | null;
   /** approved scripts of the batch in no tanda yet: what "Armar tanda" takes */
   approved_pending?: number;
-  /** after sending: how many of the chosen stayed, with something the client asked for still to fix */
+  /** after sending: how many went, and how many of the chosen stayed: with something the client asked for
+   * still to fix, changed after this panel loaded them, incomplete, or already sent like that */
+  sent?: number;
   to_fix?: number;
+  changed?: number;
+  missing?: number;
+  already?: number;
 };
 
 /** A new batch; `already_saved` when it's the one an import had been saved as before. */
@@ -149,6 +154,9 @@ export type TZilScriptImport = {
   /** read without Claude: each script with its text as it came */
   plain: boolean;
 };
+
+/** This window: the same person can have a script open in two, and one doesn't write over the other. */
+const WINDOW = crypto.randomUUID();
 
 /**
  * The scripts of a brand (the "Guiones" tab): batches written directly in Ops, one post per script.
@@ -216,9 +224,15 @@ export class ZilScriptsService extends APIService {
     workspaceSlug: string,
     projectId: string,
     batchId: string,
-    script: TZilScript
+    script: TZilScript,
+    /** nothing was written, only commented: a newer text leaves nothing of this one to keep */
+    onlyMarks = false
   ): Promise<TZilScript> {
-    return this.put(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${script.id}/`, script)
+    return this.put(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${script.id}/`, {
+      ...script,
+      window: WINDOW,
+      only_marks: onlyMarks,
+    })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -290,6 +304,7 @@ export class ZilScriptsService extends APIService {
   ): Promise<TZilScript> {
     return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/versions/`, {
       version: versionId,
+      window: WINDOW,
     })
       .then((response) => response?.data)
       .catch((error) => {
@@ -311,9 +326,14 @@ export class ZilScriptsService extends APIService {
     workspaceSlug: string,
     projectId: string,
     batchId: string,
-    scriptIds: string[]
+    scripts: TZilScript[]
   ): Promise<TZilScriptBatch> {
-    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/send/`, { scripts: scriptIds })
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/send/`, {
+      scripts: scripts.map((script) => script.id),
+      // a text that changed since is not sent without being seen
+      seen: Object.fromEntries(scripts.map((script) => [script.id, script.loaded_at])),
+      window: WINDOW,
+    })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

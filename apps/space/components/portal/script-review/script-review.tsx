@@ -15,7 +15,12 @@ import { Loader } from "@plane/blocks/skeleton";
 import { setToast } from "@plane/blocks/toast";
 import { useTranslation } from "@plane/i18n";
 import { SitesPortalService } from "@plane/services";
-import type { TZilPortalScript, TZilPortalScriptDecision, TZilPortalScriptVerdict } from "@plane/types";
+import type {
+  TZilPortalScript,
+  TZilPortalScriptComment,
+  TZilPortalScriptDecision,
+  TZilPortalScriptVerdict,
+} from "@plane/types";
 import { cn } from "@plane/utils";
 // local imports
 import { ReviewBanner } from "../changes";
@@ -92,32 +97,46 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   // saves waiting for the typing to pause, and saves on their way: all done before "Enviar revisión"
   const waiting = useRef<Record<string, () => Promise<void>>>({});
   const inFlight = useRef<Set<Promise<void>>>(new Set());
+  const newest = useRef<Record<string, () => Promise<void>>>({});
 
   // the scripts the client touched since opening the batch: their verdict on screen is the newest
   const edited = useRef<Set<string>>(new Set());
   // the version of each script on screen: a newer one starts clean, whatever they had decided
   const versions = useRef<Map<string, number | undefined>>(new Map());
+  // the script on screen (none: the summary)
+  const shown = useRef<{ id?: string }>({});
+  const onRenewed = useEffectEvent((renewed: TZilPortalScript[]) => {
+    // nothing about to be confirmed counts for a text they haven't read
+    setUndo(null);
+    setConfirmingSend(false);
+    if (renewed.some((item) => item.id === shown.current.id)) setDiscarding(false);
+    setToast({
+      type: "info",
+      title: t("zil_portal.scripts.new_version", { title: renewed.map((item) => `«${item.title}»`).join(", ") }),
+    });
+  });
+  // comments being written on the script on screen, not added yet
+  const unadded = useRef<Map<string, Omit<TZilPortalScriptComment, "id">>>(new Map());
+  const [sheet, setSheet] = useState(0);
   // what the server keeps, each time it answers (a reopened batch first shows the copy cached from
   // before, then the fresh one), and where the client left off: the first script without a decision,
   // once per batch
   useEffect(() => {
     if (!data || !batchId) return;
-    const renewed = data.batch.scripts.findIndex(
+    const renewed = data.batch.scripts.filter(
       (item) => versions.current.has(item.id) && versions.current.get(item.id) !== item.version
     );
-    for (const item of data.batch.scripts) {
-      if (versions.current.has(item.id) && versions.current.get(item.id) !== item.version)
-        edited.current.delete(item.id);
-      versions.current.set(item.id, item.version);
-    }
-    if (renewed >= 0) {
-      setUndo(null);
-      setIndex(renewed);
-      setToast({
-        type: "info",
-        title: t("zil_portal.scripts.new_version", { title: data.batch.scripts[renewed].title }),
+    // what they had written on it comes back from the server, without their decision
+    for (const item of renewed) edited.current.delete(item.id);
+    versions.current = new Map(data.batch.scripts.map((item) => [item.id, item.version]));
+    if (renewed.length > 0) onRenewed(renewed);
+    // others can come in or go: the one on screen stays (past the last one is the summary)
+    const { id: onScreen } = shown.current;
+    if (loadedFor.current === batchId)
+      setIndex((at) => {
+        const now = data.batch.scripts.findIndex((item) => item.id === onScreen);
+        return now >= 0 ? now : onScreen ? Math.min(at, data.batch.scripts.length) : data.batch.scripts.length;
       });
-    }
     setVerdicts((current) => {
       const next = { ...data.verdicts };
       for (const id of edited.current) if (current[id]) next[id] = current[id];
@@ -127,7 +146,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     loadedFor.current = batchId;
     const first = data.batch.scripts.findIndex((script) => !data.verdicts[script.id]?.decision);
     setIndex(first < 0 ? data.batch.scripts.length : first);
-  }, [data, batchId, t]);
+  }, [data, batchId]);
   useEffect(() => {
     if (!batchId) {
       loadedFor.current = null;
@@ -143,6 +162,9 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
 
   const review = data?.batch.review ?? null;
   const script: TZilPortalScript | undefined = scripts[index];
+  useEffect(() => {
+    shown.current = { id: script?.id };
+  }, [script?.id]);
   // each script has its own rounds and time; once they're over, it can still be approved or discarded
   const scriptReview = script?.review ?? review;
   const changesAllowed = scriptReview ? scriptReview.open : true;
@@ -166,12 +188,17 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
         .catch(async (saveError: { data?: { code?: string } } | undefined) => {
           // the team sent another version meanwhile: it comes in, and says so
           if (saveError?.data?.code === "new_version") await mutate();
-          else setToast({ type: "error", title: t("zil_portal.send_error") });
+          else {
+            // it goes again with the next one, or before sending the review
+            if (newest.current[scriptId] === send) waiting.current[scriptId] = send;
+            setToast({ type: "error", title: t("zil_portal.send_error") });
+          }
         });
       inFlight.current.add(request);
       void request.finally(() => inFlight.current.delete(request));
       return request;
     };
+    newest.current[scriptId] = send;
     if (now) void send();
     else {
       waiting.current[scriptId] = send;
@@ -192,9 +219,21 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     const behind = scripts.findIndex((item) => !decided[item.id]?.decision);
     setIndex(ahead >= 0 ? ahead : behind >= 0 && behind !== from ? behind : scripts.length);
   };
+  /** The verdict with the comments they were still writing: deciding adds them. */
+  const complete = (): TZilPortalScriptVerdict => ({
+    ...verdict,
+    comments: [
+      ...verdict.comments,
+      ...Array.from(unadded.current.values(), (comment) => ({ ...comment, id: crypto.randomUUID() })),
+    ],
+  });
   const decide = (decision: TZilPortalScriptDecision, extra: Partial<TZilPortalScriptVerdict> = {}) => {
     if (!script) return;
-    const next = { ...verdict, ...extra, decision };
+    const next = { ...complete(), ...extra, decision };
+    if (unadded.current.size > 0) {
+      unadded.current.clear();
+      setSheet((at) => at + 1);
+    }
     save(script.id, next);
     advance(index, { ...verdicts, [script.id]: next });
     return next;
@@ -215,7 +254,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
       setNoMoreChanges(true);
       return;
     }
-    if (!hasFeedback(verdict)) {
+    if (!hasFeedback(complete())) {
       setNeedFeedback(true);
       return;
     }
@@ -235,6 +274,11 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     setSending(true);
     try {
       await saveAll();
+      // one that couldn't be saved would be left out without them knowing (the notice is already up)
+      if (Object.keys(waiting.current).length > 0) {
+        setConfirmingSend(false);
+        return;
+      }
       // a decision on a version that isn't the last any more doesn't count: they read the new one first
       const now = await mutate();
       if (
@@ -438,8 +482,9 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                 </p>
               )}
               <PortalScriptSheet
-                key={script.id}
+                key={`${script.id}-${sheet}`}
                 script={script}
+                unadded={unadded}
                 verdict={verdict}
                 editable={editable}
                 commentable={changesAllowed}
