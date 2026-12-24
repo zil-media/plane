@@ -74,8 +74,13 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   );
   const scripts = data?.batch.scripts ?? [];
   const [verdicts, setVerdicts] = useState<Record<string, TZilPortalScriptVerdict>>({});
-  // the script on screen; scripts.length is the summary
-  const [index, setIndex] = useState(0);
+  // the script on screen, by its id: others can come in before it, or go; scripts.length is the summary
+  const [place, setPlace] = useState<{ at: number; id?: string; summary?: boolean }>({ at: 0 });
+  const found = place.id ? scripts.findIndex((item) => item.id === place.id) : -1;
+  const index = place.summary ? scripts.length : found >= 0 ? found : Math.min(place.at, scripts.length);
+  const goTo = (at: number, list = scripts) => setPlace({ at, id: list[at]?.id, summary: at >= list.length });
+  // a new version of a script came in: said on the page, a floating notice would cover the buttons on a phone
+  const [notice, setNotice] = useState<string | null>(null);
   const [needFeedback, setNeedFeedback] = useState(false);
   const [noMoreChanges, setNoMoreChanges] = useState(false);
   const [undo, setUndo] = useState<{
@@ -110,11 +115,9 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     setUndo(null);
     setConfirmingSend(false);
     if (renewed.some((item) => item.id === shown.current.id)) setDiscarding(false);
-    setToast({
-      type: "info",
-      title: t("zil_portal.scripts.new_version", { title: renewed.map((item) => `«${item.title}»`).join(", ") }),
-    });
+    setNotice(t("zil_portal.scripts.new_version", { title: renewed.map((item) => `«${item.title}»`).join(", ") }));
   });
+  const onLoaded = useEffectEvent(goTo);
   // comments being written on the script on screen, not added yet
   const unadded = useRef<Map<string, Omit<TZilPortalScriptComment, "id">>>(new Map());
   const [sheet, setSheet] = useState(0);
@@ -130,13 +133,6 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     for (const item of renewed) edited.current.delete(item.id);
     versions.current = new Map(data.batch.scripts.map((item) => [item.id, item.version]));
     if (renewed.length > 0) onRenewed(renewed);
-    // others can come in or go: the one on screen stays (past the last one is the summary)
-    const { id: onScreen } = shown.current;
-    if (loadedFor.current === batchId)
-      setIndex((at) => {
-        const now = data.batch.scripts.findIndex((item) => item.id === onScreen);
-        return now >= 0 ? now : onScreen ? Math.min(at, data.batch.scripts.length) : data.batch.scripts.length;
-      });
     setVerdicts((current) => {
       const next = { ...data.verdicts };
       for (const id of edited.current) if (current[id]) next[id] = current[id];
@@ -145,10 +141,11 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     if (loadedFor.current === batchId) return;
     loadedFor.current = batchId;
     const first = data.batch.scripts.findIndex((script) => !data.verdicts[script.id]?.decision);
-    setIndex(first < 0 ? data.batch.scripts.length : first);
+    onLoaded(first < 0 ? data.batch.scripts.length : first, data.batch.scripts);
   }, [data, batchId]);
   useEffect(() => {
     if (!batchId) {
+      setNotice(null);
       loadedFor.current = null;
       edited.current = new Set();
       versions.current = new Map();
@@ -185,13 +182,23 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
       const request: Promise<void> = portalService
         .saveScriptVerdict(projectId, batchId, scriptId, next, version)
         .then(() => undefined)
-        .catch(async (saveError: { data?: { code?: string } } | undefined) => {
+        .catch(async (saveError: { status?: number; data?: { code?: string } } | undefined) => {
           // the team sent another version meanwhile: it comes in, and says so
-          if (saveError?.data?.code === "new_version") await mutate();
-          else {
+          if (saveError?.data?.code === "new_version") {
+            await mutate();
+            // what they had just decided was the last one: back to it, there is something to read
+            setPlace((now) => (now.summary ? { at: 0, id: scriptId } : now));
+            return;
+          }
+          setToast({ type: "error", title: t("zil_portal.send_error") });
+          const status = saveError?.status ?? 0;
+          if (status >= 400 && status < 500) {
+            // the server won't take it (another person already decided on it, it is gone): what it has stands
+            edited.current.delete(scriptId);
+            await mutate();
+          } else if (newest.current[scriptId] === send) {
             // it goes again with the next one, or before sending the review
-            if (newest.current[scriptId] === send) waiting.current[scriptId] = send;
-            setToast({ type: "error", title: t("zil_portal.send_error") });
+            waiting.current[scriptId] = send;
           }
         });
       inFlight.current.add(request);
@@ -217,7 +224,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   const advance = (from: number, decided: Record<string, TZilPortalScriptVerdict>) => {
     const ahead = scripts.findIndex((item, at) => at > from && !decided[item.id]?.decision);
     const behind = scripts.findIndex((item) => !decided[item.id]?.decision);
-    setIndex(ahead >= 0 ? ahead : behind >= 0 && behind !== from ? behind : scripts.length);
+    goTo(ahead >= 0 ? ahead : behind >= 0 && behind !== from ? behind : scripts.length);
   };
   /** The verdict with the comments they were still writing: deciding adds them. */
   const complete = (): TZilPortalScriptVerdict => ({
@@ -230,6 +237,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   const decide = (decision: TZilPortalScriptDecision, extra: Partial<TZilPortalScriptVerdict> = {}) => {
     if (!script) return;
     const next = { ...complete(), ...extra, decision };
+    setNotice(null);
     if (unadded.current.size > 0) {
       unadded.current.clear();
       setSheet((at) => at + 1);
@@ -242,7 +250,8 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
   const approve = () => {
     if (!script) return;
     const at = index;
-    const previous = verdict;
+    // undoing brings back the comment they were writing too
+    const previous = { ...complete(), decision: verdict.decision };
     decide("approved");
     // "Deshacer" sits in the screen, under the bar (a floating notice would cover the buttons on a phone)
     window.clearTimeout(undoTimer.current);
@@ -380,7 +389,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setIndex((at) => Math.max(0, at - 1))}
+                    onClick={() => goTo(Math.max(0, index - 1))}
                     disabled={index === 0}
                     aria-label={t("zil_portal.scripts.previous_script")}
                     className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
@@ -394,7 +403,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                   </span>
                   <button
                     type="button"
-                    onClick={() => setIndex((at) => Math.min(scripts.length, at + 1))}
+                    onClick={() => goTo(Math.min(scripts.length, index + 1))}
                     disabled={onSummary}
                     aria-label={t("zil_portal.scripts.next_script")}
                     className="rounded-sm p-0.5 text-tertiary hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
@@ -412,6 +421,11 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                 />
               </div>
             )}
+            {notice && (
+              <p role="status" className="rounded-md bg-accent-subtle px-3 py-1.5 text-13 text-accent-primary">
+                {notice}
+              </p>
+            )}
             {undo && (
               <div className="flex items-center justify-between gap-3 rounded-md bg-success-subtle px-3 py-1.5 text-13 text-success-primary">
                 <span className="flex items-center gap-1.5">
@@ -423,7 +437,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                   className="font-medium hover:underline"
                   onClick={() => {
                     save(undo.scriptId, undo.previous);
-                    setIndex(undo.at);
+                    goTo(undo.at);
                     setUndo(null);
                   }}
                 >
@@ -461,7 +475,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                   <li key={item.id}>
                     <button
                       type="button"
-                      onClick={() => setIndex(at)}
+                      onClick={() => goTo(at)}
                       className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-layer-1"
                     >
                       <span className="w-12 flex-shrink-0 text-12 text-tertiary">{item.code}</span>
@@ -513,7 +527,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                       size="lg"
                       stretch="auto"
                       label={t("zil_portal.scripts.review_pending")}
-                      onClick={() => setIndex(scripts.findIndex((item) => !verdicts[item.id]?.decision))}
+                      onClick={() => goTo(scripts.findIndex((item) => !verdicts[item.id]?.decision))}
                     />
                   )}
                   <Button
@@ -543,7 +557,7 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
                       <MenuContent side="top" align="start" sizing="auto">
                         <MenuItem
                           label={t("zil_portal.scripts.later")}
-                          onClick={() => setIndex((at) => Math.min(scripts.length, at + 1))}
+                          onClick={() => goTo(Math.min(scripts.length, index + 1))}
                         />
                         <MenuItem
                           variant="danger"

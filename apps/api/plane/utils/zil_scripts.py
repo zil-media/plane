@@ -941,9 +941,9 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
             script.save(update_fields=["status", "version", "sent_at", "updated_by", "updated_at"])
             # the client decides again on a new version; what they had written and not sent goes on with it
             for verdict in ZilScriptVerdict.objects.filter(script=script):
-                carry_over(verdict, script.content or {})
-                verdict.decision, verdict.reason = "", ""
-                if verdict.comments or verdict.answers or verdict.reactions:
+                carry_over(verdict, sent_copy.content if sent_copy else {}, script.content or {})
+                verdict.decision = ""
+                if wrote(verdict):
                     verdict.save()
                 else:
                     verdict.delete(soft=False)
@@ -1106,8 +1106,8 @@ def _previous(script, sent, content):
             "-number"
         )
     )
-    # the last one they reviewed: the team may have sent another before they looked
-    before = next((copy for copy in copies if (copy.feedback or {}).get("decision")), copies[0] if copies else None)
+    # the last one they reviewed (the team may have sent another before they looked), or the first of all
+    before = next((copy for copy in copies if (copy.feedback or {}).get("decision")), copies[-1] if copies else None)
     if before is None:
         return {"changes": {}, "previous_feedback": None}
     feedback = before.feedback or {}
@@ -1158,14 +1158,15 @@ def client_verdicts(scripts, user):
     return out
 
 
-def clean_verdict(script, raw):
-    """The client's decision, checked against the copy they were sent (its parts and questions)."""
+def clean_verdict(script, raw, content=None):
+    """The client's decision, checked against the copy they were sent (its parts and questions); `content`:
+    that copy, when it isn't the last one."""
     if not isinstance(raw, dict):
         raise ScriptError("Invalid verdict")
     decision = raw.get("decision") or ""
     if decision not in ("approved", "changes", "discarded", ""):
         raise ScriptError("Invalid decision")
-    content = client_content(script)
+    content = client_content(script) if content is None else content
     part_ids = {part["id"] for part in content.get("parts") or []}
     question_ids = {question["id"] for question in content.get("questions") or []}
     comments = raw.get("comments") if isinstance(raw.get("comments"), list) else []
@@ -1195,53 +1196,71 @@ def clean_verdict(script, raw):
     }
 
 
-def _letters(text):
-    return re.sub(r"[\W_]+", "", str(text or "")).lower()
+def _said(text):
+    """The words of a text, one after another: how it is laid out doesn't make it another text."""
+    return f" {' '.join(re.findall(r'\w+', str(text or '').lower()))} "
 
 
-def carry_over(verdict, content, late=()):
-    """What the client wrote on a copy goes on with the next one (`content`); what they decided is up to the
-    caller. A comment on words that aren't there any more stays, without them. `late`: comments that came in
-    for the earlier copy."""
+def _kept_questions(before, content):
+    """The questions of `before` that `content` still asks: the same id with other words is another question."""
+    was = {question["id"]: question.get("text") for question in (before or {}).get("questions") or []}
+    return {q["id"] for q in content.get("questions") or [] if q["id"] in was and q.get("text") == was[q["id"]]}
+
+
+def carry_over(verdict, before, content, late=()):
+    """What the client wrote on a copy (`before`) goes on with the next one (`content`); what they decided is
+    up to the caller. A comment follows its words to the part they are in now, and stays without them when they
+    aren't there any more. `late`: comments that came in for the earlier copy."""
     parts = content.get("parts") or []
     reads = {
-        part["id"]: _letters(f"{part.get('voice')} En pantalla: {part.get('screen')} Imagen: {part.get('visual')}")
+        part["id"]: _said(f"{part.get('voice')} En pantalla: {part.get('screen')} Imagen: {part.get('visual')}")
         for part in parts
     }
     had = {comment.get("id") for comment in verdict.comments or []}
     comments = []
     for comment in [*(verdict.comments or []), *(item for item in late if item.get("id") not in had)]:
-        there = _letters(comment.get("quote")) in reads.get(comment.get("part_id"), "")
-        if parts and comment.get("part_id") not in reads:
-            comment = {**comment, "part_id": parts[0]["id"]}
-        comments.append(comment if there else {**comment, "quote": "", "nth": 0})
+        own, quote = comment.get("part_id"), _said(comment.get("quote"))
+        if quote not in reads.get(own, ""):
+            moved = next((part_id for part_id, text in reads.items() if quote.strip() and quote in text), None)
+            if moved:
+                comment = {**comment, "part_id": moved, "nth": 0}
+            else:
+                comment = {**comment, "part_id": own if own in reads else next(iter(reads), ""), "quote": "", "nth": 0}
+        comments.append(comment)
     verdict.comments = comments if parts else []
-    questions = {question["id"] for question in content.get("questions") or []}
+    questions = _kept_questions(before, content)
     verdict.answers = {key: value for key, value in (verdict.answers or {}).items() if key in questions}
     references = set(reference_lines(content))
     verdict.reactions = {key: value for key, value in (verdict.reactions or {}).items() if key in references}
 
 
+def wrote(verdict):
+    """Whether the client left anything on it besides a decision."""
+    return bool(verdict.comments or verdict.answers or verdict.reactions or verdict.reason)
+
+
 def keep_late(verdict, script, raw):
     """What the client wrote on a copy that is no longer the last (`raw`, as their page sent it): kept on the
-    last one beside what they already have there. Their decision there, if any, stands."""
-    comments = raw.get("comments") if isinstance(raw.get("comments"), list) else []
-    # checked like any other, wherever its part went
-    parts = client_content(script).get("parts") or []
-    known = {part["id"] for part in parts}
-    late = []
-    for comment in comments:
-        if not isinstance(comment, dict) or not parts:
-            continue
-        moved = comment.get("part_id") not in known
-        late.append({**comment, **({"part_id": parts[0]["id"], "quote": "", "nth": 0} if moved else {})})
+    last one beside what they already have there, the newest over the oldest. Their decision there, if any,
+    stands."""
+    content = client_content(script)
+    earlier = ZilScriptVersion.objects.filter(
+        script=script, kind=ZilScriptVersion.SENT, number=raw["version"] if type(raw["version"]) is int else None
+    ).first()
+    before = (earlier.content if earlier is not None else None) or {}
     try:
-        data = clean_verdict(script, {"comments": late, "answers": raw.get("answers")})
+        # checked against the copy they had in front
+        data = clean_verdict(script, {**raw, "decision": ""}, before)
     except ScriptError:
         return
-    verdict.answers = {**data["answers"], **{k: v for k, v in (verdict.answers or {}).items() if v}}
-    carry_over(verdict, client_content(script), data["comments"])
-    if verdict.comments or verdict.answers or not verdict._state.adding:
+    kept = _kept_questions(before, content)
+    answers = {key: value for key, value in data["answers"].items() if value and key in kept}
+    verdict.answers = {**(verdict.answers or {}), **answers}
+    verdict.reactions = {**(verdict.reactions or {}), **data["reactions"]}
+    # why they were discarding it: there again if they still want to
+    verdict.reason = verdict.reason or data["reason"]
+    carry_over(verdict, content, content, data["comments"])
+    if wrote(verdict) or not verdict._state.adding:
         verdict.save()
 
 

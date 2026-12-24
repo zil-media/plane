@@ -550,6 +550,27 @@ class TestRoundTrip:
         ]
 
     @pytest.mark.django_db
+    def test_what_came_in_late_is_the_newest(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        asks = {"questions": [{"id": "q1", "text": "¿Usamos la pantalla real?"}]}
+        save(cm, workspace, kfc.project, batch, {**write(batch["scripts"][0]), **asks})
+        script = listed(cm, workspace, kfc.project)
+        send(cm, workspace, kfc.project, batch, script)
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        url = f"{base}{script['id']}/verdict/"
+        cliente.put(url, {"decision": "", "answers": {"q1": "Sí, pero"}, "version": 1}, format="json")
+        save(cm, workspace, kfc.project, batch, {**script, "title": "Otro"})
+        send(cm, workspace, kfc.project, batch, script)
+        odd = {"id": {}, "part_id": {}, "quote": [], "text": "Suelto"}
+        late = {"decision": "discarded", "reason": "No va", "answers": {"q1": "Sí, pero con la real"}}
+        assert cliente.put(url, {**late, "comments": [odd], "version": 1}, format="json").status_code == 409
+        verdict = cliente.get(base).data["verdicts"][script["id"]]
+        assert verdict["decision"] is None and verdict["reason"] == "No va"
+        assert verdict["answers"] == {"q1": "Sí, pero con la real"}
+        # one on no part of the script is no comment
+        assert verdict["comments"] == []
+
+    @pytest.mark.django_db
     def test_a_comment_on_an_approved_script_gets_to_the_team(self, workspace, kfc, cm, cliente):
         batch = sent_batch(cm, workspace, kfc.project, count=1)
         script = batch["scripts"][0]
@@ -599,3 +620,32 @@ class TestRoundTrip:
         assert panel(cm, workspace, kfc.project, batch, both, title="De Caro").status_code == 200
         assert panel(lauti, workspace, kfc.project, batch, both, only_marks=True).status_code == 409
         assert not ZilScriptVersion.objects.filter(kind=ZilScriptVersion.ASIDE).exists()
+
+    @pytest.mark.django_db
+    def test_what_goes_on_follows_its_words_and_its_question(self, workspace, kfc, cm, cliente):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        first = write(batch["scripts"][0])
+        hook, body, *rest = first["parts"]
+        hook = {**hook, "voice": "La firma vale"}
+        asks = [{"id": "q1", "text": "¿Grabamos el lunes?"}, {"id": "q2", "text": "¿Con logo?"}]
+        save(cm, workspace, kfc.project, batch, {**first, "parts": [hook, body, *rest], "questions": asks})
+        script = listed(cm, workspace, kfc.project)
+        send(cm, workspace, kfc.project, batch, script)
+        base = portal_url(kfc.project, f"{batch['id']}/")
+        said = [
+            {"id": "a", "part_id": hook["id"], "quote": "La firma vale", "text": "Uno"},
+            {"id": "b", "part_id": body["id"], "quote": "firma", "text": "Dos"},
+        ]
+        answer = {"decision": "", "comments": said, "answers": {"q1": "Sí", "q2": "No"}, "version": 1}
+        assert cliente.put(f"{base}{script['id']}/verdict/", answer, format="json").status_code == 200
+        parts = [{**body, "voice": "Confirmamos"}, *rest, {**hook, "id": "pasted"}]
+        asks = [{"id": "q1", "text": "¿Bajamos el precio?"}, asks[1]]
+        save(cm, workspace, kfc.project, batch, {**script, "parts": parts, "questions": asks})
+        send(cm, workspace, kfc.project, batch, script)
+
+        verdict = cliente.get(base).data["verdicts"][script["id"]]
+        assert verdict["answers"] == {"q2": "No"}
+        assert [(c["part_id"], c["quote"]) for c in verdict["comments"]] == [
+            ("pasted", "La firma vale"),
+            ("pasted", "firma"),
+        ]

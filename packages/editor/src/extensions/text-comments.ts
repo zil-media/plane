@@ -109,6 +109,7 @@ function lineOf(blocks: { node: ProseMirrorNode; pos: number }[]) {
 }
 
 const LETTER = /[\p{L}\p{N}]/u;
+const WORD = /[\p{L}\p{N}]+/gu;
 
 /** Where `words` read in a line, whole words first: "va" is not the end of "cueva". */
 function placesOf(text: string, words: string) {
@@ -179,23 +180,31 @@ function find(doc: ProseMirrorNode, { quote, block, nth = 0, section }: TPassage
       if (found !== undefined) return rangesAt(at, found, wanted.length);
     }
   }
-  // the client reads titles as labels ("Música: …") and links with their address: by letters alone it is the same
+  // the client reads titles as labels ("Música: …") and links with their address: the same words, one after another
   if (own.length === 0) return [];
   const { text, at } = lineOf(own);
-  const spots: number[] = [];
-  let letters = "";
-  for (let index = 0; index < text.length; index += 1)
-    if (LETTER.test(text[index])) {
-      letters += text[index];
-      spots.push(index);
-    }
-  const wanted = Array.from(quote.replace(/\((?:https?:\/\/|mailto:|tel:)[^\s)]*\)/gi, ""))
-    .filter((letter) => LETTER.test(letter))
-    .join("");
-  const place = wanted.length > 2 ? letters.indexOf(wanted) : -1;
-  if (place < 0) return [];
-  const [first, last] = [spots[place], spots[place + wanted.length - 1]];
-  return rangesAt(at, first, last - first + 1);
+  const said = Array.from(text.matchAll(WORD), (match) => ({ word: match[0], from: match.index }));
+  const inOrder = (piece: string, from: number) => {
+    const wanted = piece.replace(/\((?:https?:\/\/|mailto:|tel:)[^\s)]*\)/gi, "").match(WORD) ?? [];
+    for (let place = from; wanted.length > 0 && place + wanted.length <= said.length; place += 1)
+      if (wanted.every((word, index) => said[place + index].word === word)) {
+        const last = said[place + wanted.length - 1];
+        return { next: place + wanted.length, from: said[place].from, to: last.from + last.word.length };
+      }
+    return null;
+  };
+  const whole = inOrder(quote, 0) ?? inOrder(passageText(quote), 0);
+  if (whole) return rangesAt(at, whole.from, whole.to - whole.from);
+  // a whole part: each line under the name it has here, which is not always the label they saw
+  const ranges: TRange[] = [];
+  let next = 0;
+  for (const line of quote.split("\n").filter((item) => item.trim())) {
+    const place = inOrder(line, next) ?? inOrder(passageText(line), next);
+    if (!place) return [];
+    ranges.push(...rangesAt(at, place.from, place.to - place.from));
+    ({ next } = place);
+  }
+  return ranges;
 }
 
 export type TTextComments = {
@@ -238,6 +247,8 @@ export function createTextComments({
 }): TTextComments {
   let editor: Editor | null = null;
   let composing = () => false;
+  /** what was cut last, to know its blocks when they are pasted */
+  let cutBlocks: { type: string; text: string; id: string }[] = [];
 
   const extension = Mark.create({
     name: MARK,
@@ -269,6 +280,28 @@ export function createTextComments({
     },
     addProseMirrorPlugins() {
       return [
+        // A block that was cut is the same one where it is pasted: the client's part keeps its comments. (What
+        // is cut leaves an empty block behind with its id, and what is pasted comes with a new one.)
+        new Plugin({
+          appendTransaction: (transactions, before, { doc, tr }) => {
+            if (cutBlocks.length === 0 || !transactions.some((item) => item.getMeta("paste"))) return null;
+            const had = new Set<string>();
+            before.doc.descendants((node) => void (node.attrs.id && had.add(node.attrs.id)));
+            const blocks: { node: ProseMirrorNode; pos: number }[] = [];
+            doc.descendants((node, pos) => void (node.isTextblock && blocks.push({ node, pos })));
+            for (const { type, text, id } of cutBlocks) {
+              const left = blocks.find(({ node }) => node.attrs.id === id);
+              const pasted = blocks.find(
+                ({ node }) => node.type.name === type && node.textContent === text && !had.has(node.attrs.id)
+              );
+              if (!pasted || left === pasted || left?.node.content.size) continue;
+              tr.setNodeAttribute(pasted.pos, "id", id);
+              if (left) tr.setNodeAttribute(left.pos, "id", pasted.node.attrs.id);
+            }
+            cutBlocks = [];
+            return tr.docChanged ? tr : null;
+          },
+        }),
         new Plugin<TPluginState>({
           key: pluginKey,
           view: (view) => {
@@ -357,6 +390,14 @@ export function createTextComments({
           },
           props: {
             handleDOMEvents: {
+              cut: (view) => {
+                cutBlocks = [];
+                view.state.selection.content().content.descendants((node) => {
+                  if (node.isTextblock && node.attrs.id && node.content.size > 0)
+                    cutBlocks.push({ type: node.type.name, text: node.textContent, id: node.attrs.id });
+                });
+                return false;
+              },
               compositionend: (view) => {
                 window.setTimeout(() => {
                   if (view.isDestroyed || view.composing) return;
@@ -546,23 +587,14 @@ export function createTextComments({
           lastLevel = 2;
         }
       }
-      if (index < 0) {
-        now.commands.insertContentAt(0, html);
-        now
-          .chain()
-          .setTextSelection(TextSelection.near(now.state.doc.resolve(0)).from)
-          .focus()
-          .run();
-        return;
-      }
       // after everything the title over the cursor holds: nothing below it changes its meaning
-      while (index + 1 < doc.childCount && !startsNext(index + 1)) index += 1;
+      while (index >= 0 && index + 1 < doc.childCount && !startsNext(index + 1)) index += 1;
       let from = 0;
       for (let at = 0; at < index; at += 1) from += doc.child(at).nodeSize;
-      const block = doc.child(index);
-      const to = from + block.nodeSize;
+      const block = index < 0 ? null : doc.child(index);
+      const to = block ? from + block.nodeSize : 0;
       // an empty paragraph there is replaced, not left above
-      const empty = block.type.name === "paragraph" && block.content.size === 0;
+      const empty = block?.type.name === "paragraph" && block.content.size === 0;
       const start = empty ? from : to;
       now.commands.insertContentAt({ from: start, to }, html);
       // the cursor goes to the first thing left to write in what was added

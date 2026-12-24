@@ -111,6 +111,10 @@ Los dos caminos terminan en lo mismo: un lote con una publicación por guion y s
 - Al margen van los comentarios (`ZilScriptComment`): lo que pidió el cliente, uno por frase o respuesta, y los del
   equipo, que el portal nunca muestra. Un guion con pedidos del cliente sin resolver no se puede volver a enviar;
   cada uno guarda quién lo resolvió, cuándo y cómo quedó la frase, y se ve en el historial de esa versión.
+- Nadie escribe encima de otro: un guardado que parte de un texto viejo (otra persona, o la misma en otra ventana)
+  queda aparte en el historial, y no se envía un guion que cambió desde que se lo vio.
+- El cliente decide sobre la última versión. Si llega otra mientras revisa, lo que escribió sigue con ella y la
+  decisión se toma de nuevo. Lo que comenta al aprobar también le llega al equipo.
 
 **Desde un Google Doc** (queda para después: primero que el equipo escriba directo en Ops)
 

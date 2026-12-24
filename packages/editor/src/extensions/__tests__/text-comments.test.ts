@@ -5,6 +5,7 @@
  */
 
 import { Editor } from "@tiptap/core";
+import { Slice } from "@tiptap/pm/model";
 import { StarterKit } from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTextComments } from "../text-comments";
@@ -132,6 +133,27 @@ describe("what isn't writing it again", () => {
     expect(where("c")).toBe("dos");
   });
 
+  it("a block that is cut and pasted somewhere else is the same block", async () => {
+    await open('<h2 data-id="a">Hook</h2><p data-id="b">uno</p><h2 data-id="c">Cierre</h2><p data-id="d">fin</p>');
+    const ids = () => {
+      const found: Record<string, string> = {};
+      editor.state.doc.forEach((node) => (found[node.textContent] = node.attrs.id));
+      return found;
+    };
+    select("Hook", "uno");
+    const slice = editor.state.selection.content();
+    for (const { props } of editor.state.plugins)
+      (props.handleDOMEvents?.cut as ((view: unknown) => void) | undefined)?.(editor.view);
+    editor.view.dispatch(editor.state.tr.deleteSelection());
+    const pasted = Slice.fromJSON(
+      editor.schema,
+      JSON.parse(JSON.stringify(slice).replace(/"id":"[ab]"/g, '"id":null'))
+    );
+    const end = editor.state.doc.content.size;
+    editor.view.dispatch(editor.state.tr.replaceRange(end, end, pasted).setMeta("paste", true));
+    expect(ids()).toMatchObject({ Hook: "a", uno: "b", Cierre: "c", fin: "d" });
+  });
+
   it("moving it takes its comment along", async () => {
     await open("<p>uno dos tres</p><p>fin</p>");
     select("dos");
@@ -204,6 +226,13 @@ describe("tying a comment to where its passage reads", () => {
     expect(comments.textOf("b")).toBe("este link ya");
     comments.tie("c", { quote: "link (https://a.com/x) ya\nMúsica: Tranquila", section: "h1" });
     expect(comments.textOf("c")).toBe("link ya\nMúsica\nTranquila");
+    expect(comments.tie("d", { quote: "tran, qui", section: "h1" })).toBe(false);
+    // the portal calls it by the kind of text it is
+    comments.tie("e", {
+      quote: "firma, firma y firma. Mirá este link (https://a.com/x) ya\nImagen: Tranquila",
+      section: "h1",
+    });
+    expect(comments.textOf("e")).toBe("firma, firma y firma. Mirá este link ya\nTranquila");
   });
 
   it("reads past the portal's label, and says when the passage isn't there", async () => {
@@ -236,7 +265,8 @@ describe("inserting", () => {
     comments.insertBlocks("<h3>Imagen</h3><p></p>", "block");
     expect(editor.getText({ blockSeparator: "|" })).toBe("A|uno|Imagen||Texto del posteo|dos|Referencias|tres");
     await open("<h2>Copy</h2><p>dos</p>");
-    comments.insertBlocks("<h3>Imagen</h3><p>x</p>", "block");
+    comments.insertBlocks("<h3>Imagen</h3><p></p>", "block");
+    type("x");
     expect(editor.getText({ blockSeparator: "|" })).toBe("Imagen|x|Copy|dos");
   });
 
