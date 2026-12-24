@@ -186,6 +186,18 @@ class TestTwoPeople:
         assert panel(cm, workspace, kfc.project, batch, now, title="De Caro").status_code == 200
 
     @pytest.mark.django_db
+    def test_what_goes_on_being_written_over_the_same_text_is_one_row_aside(self, workspace, kfc, cm, lauti):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+        both = listed(cm, workspace, kfc.project)
+        assert panel(cm, workspace, kfc.project, batch, both, title="De Caro").status_code == 200
+        for title in ("Uno", "Uno y más"):
+            assert panel(lauti, workspace, kfc.project, batch, both, title=title).status_code == 409
+
+        rows = versions(cm, workspace, kfc.project, batch, both)
+        assert [row["content"]["title"] for row in rows if row["kind"] == "aside"] == ["Uno y más"]
+
+    @pytest.mark.django_db
     def test_the_history_follows_who_wrote_after_whom(self, workspace, kfc, cm, lauti):
         batch = new_batch(cm, workspace, kfc.project, count=1)
         script = batch["scripts"][0]

@@ -12,6 +12,17 @@ import type { TZilScript, TZilScriptComment } from "@/services/zil-scripts.servi
 /** The script's comments (none for a moment while a deploy has the panel ahead of the API). */
 export const commentsOf = (script: Pick<TZilScript, "comments">): TZilScriptComment[] => script.comments ?? [];
 
+/** What tells one text of a script from another (one never opened as a document has only its boxes). */
+export const textKey = ({ body_html, parts, questions, boxes }: TZilScript): string =>
+  body_html ||
+  JSON.stringify([
+    parts,
+    questions.map((item) => item.text),
+    boxes.copy.text,
+    boxes.references.text,
+    boxes.production.text,
+  ]);
+
 /** The document the script opens as: its own, or laid out from the boxes it was written in. */
 export function documentOf(script: TZilScript): string {
   const { body } = new DOMParser().parseFromString(script.body_html || scriptDocument(script), "text/html");

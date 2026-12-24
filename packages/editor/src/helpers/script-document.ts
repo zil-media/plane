@@ -56,17 +56,20 @@ const INLINE_TRACK = /^(en pantalla|texto en pantalla|imagen|visual)\s*:\s*/i;
 const UNIT = String.raw`(?:segundos|segs|seg|s|minutos?|min|"|'')\.?`;
 const MOMENT = String.raw`\d{1,3}(?::\d{2})?`;
 /** "5 s", "0:05", "0–5", "3s-7s", "22 a 30 seg". */
-const SPAN = String.raw`${MOMENT}\s*(?:${UNIT})?(?:\s*(?:[-–—]|a)\s*${MOMENT}\s*(?:${UNIT})?)?`;
-/** After a "·" or in brackets, any of them is the time. */
-const SET_APART = new RegExp(String.raw`^(.*?)\s*(?:·\s*(${SPAN})|\(\s*(${SPAN})\s*\))\s*$`, "i");
+const SPAN = String.raw`${MOMENT}\s*(?:${UNIT})?(?:\s*(?:[-–—]|al?|hasta)\s*${MOMENT}\s*(?:${UNIT})?)?`;
+/** After a "·" or in brackets, any of them is the time; a number alone is not ("Escena · 2"). */
+const SET_APART = new RegExp(
+  String.raw`^(.*?)\s*(?:·\s*(?!\d+\s*$)(${SPAN})|\(\s*(?!\d+\s*\))(${SPAN})\s*\))\s*$`,
+  "i"
+);
 /** Loose at the end, only a stretch that says it is one ("5-22 s", "0:00-0:05")... */
 const LOOSE = new RegExp(
-  String.raw`^(.*?)\s+(${MOMENT}\s*(?:${UNIT})?\s*(?:[-–—]|a)\s*${MOMENT}\s*${UNIT}|\d{1,2}:\d{2}\s*(?:[-–—]|a)\s*\d{1,2}:\d{2})\s*$`,
+  String.raw`^(.*?)\s+(${MOMENT}\s*(?:${UNIT})?\s*(?:[-–—]|al?|hasta)\s*${MOMENT}\s*${UNIT}|\d{1,2}:\d{2}\s*(?:[-–—]|al?|hasta)\s*\d{1,2}:\d{2})\s*$`,
   "i"
 );
 /** ...or any, after the names parts always have ("Cuerpo 5-22", never "Escena 2-3" nor "Hook 2"). */
 const USUAL = new RegExp(
-  String.raw`^(hook|gancho|cuerpo|desarrollo|cierre|cta|llamado|intro)\s+(${MOMENT}\s*(?:${UNIT}|(?:${UNIT})?\s*(?:[-–—]|a)\s*${MOMENT}\s*(?:${UNIT})?))\s*$`,
+  String.raw`^(hook|gancho|cuerpo|desarrollo|cierre|cta|llamado|intro)\s*:?\s+(${MOMENT}\s*(?:${UNIT}|(?:${UNIT})?\s*(?:[-–—]|al?|hasta)\s*${MOMENT}\s*(?:${UNIT})?))\s*$`,
   "i"
 );
 
@@ -81,7 +84,8 @@ export function readTitle(title: string): { label: string; time: string } {
   const text = squash(title);
   const found = SET_APART.exec(text) ?? USUAL.exec(text) ?? LOOSE.exec(text);
   const time = (found?.[2] ?? found?.[3] ?? "").trim();
-  return found?.[1]?.trim() && time ? { label: found[1].trim(), time } : { label: text, time: "" };
+  const label = (found?.[1] ?? "").replace(/\s*:\s*$/, "").trim();
+  return label && time ? { label, time } : { label: text, time: "" };
 }
 
 const escape = (text: string) =>
@@ -158,7 +162,7 @@ function linesOf(block: Element): { id: string | null; text: string }[] {
         .join(" ")
     );
     const text = cells.filter(Boolean).join(" · ");
-    return text ? [{ id: null, text }] : [];
+    return text ? [{ id: block.querySelector("[data-id]")?.getAttribute("data-id") ?? null, text }] : [];
   }
   const found: { id: string | null; text: string }[] = [];
   let run: Node[] = [];
@@ -228,7 +232,8 @@ function read(
       track = "voice";
       if (!known) {
         const { label, time } = readTitle(text);
-        parts.push({ id: id ?? crypto.randomUUID(), label, time, voice: "", screen: "", visual: "" });
+        // read twice, the same document says the same
+        parts.push({ id: id ?? `part-${parts.length + 1}`, label, time, voice: "", screen: "", visual: "" });
       }
       continue;
     }
@@ -244,7 +249,7 @@ function read(
     }
     const found = linesOf(block);
     if (section === "questions")
-      for (const line of found) questions.push({ id: line.id ?? crypto.randomUUID(), text: line.text });
+      for (const line of found) questions.push({ id: line.id ?? `question-${questions.length + 1}`, text: line.text });
     else if (section) boxes[section].push(...found.map((line) => line.text));
     else if (track === "voice" && found.length > 1) say(found.map((line) => line.text).join("\n"));
     else for (const line of found) say(line.text);

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Check, RotateCcw } from "lucide-react";
 import { orderBy } from "lodash-es";
 // plane imports
+import { passageText } from "@plane/editor";
 import type { TTextComments } from "@plane/editor";
 import { useTranslation } from "@plane/i18n";
 import { Avatar } from "@makeplane/propel/components/avatar";
@@ -20,7 +21,7 @@ import type { TZilScriptComment } from "@/services/zil-scripts.service";
 
 const GAP = 10;
 
-const same = (one: string, other: string) => one.replace(/\s+/g, " ").trim() === other.replace(/\s+/g, " ").trim();
+const same = (one: string, other: string) => passageText(one) === passageText(other);
 
 const when = (iso: string, locale: string) =>
   iso

@@ -364,7 +364,7 @@ def _read_out(content):
     boxes = content.get("boxes") or {}
     return (
         content.get("parts") or [],
-        content.get("questions") or [],
+        [question.get("text") for question in content.get("questions") or []],
         {box: (boxes.get(box) or {}).get("text") or "" for box in BOXES},
     )
 
@@ -653,6 +653,8 @@ def delete_script(script):
     if held([script.issue_id], DELETE):
         raise ScriptError(MESSAGES[DELETE], code=CODE)
     with transaction.atomic():
+        # the script first, as a save does: one of the two waits instead of both
+        ZilScript.objects.select_for_update().filter(pk=script.pk).first()
         # the post goes to Ops' trash like any deleted work item; the script goes with it
         script.issue.delete()
         script.delete()
@@ -701,6 +703,12 @@ def _seen_before(script, seen, user):
 def _set_aside(script, content, user):
     """Someone else saved first: what this person was writing goes to the history, to bring it back."""
     if user is None or _same_text((ZilScript.objects.get(pk=script.pk)).content, content):
+        return
+    last = ZilScriptVersion.objects.filter(script=script).order_by("-created_at").first()
+    if last is not None and last.kind == ZilScriptVersion.ASIDE and last.author_id == user.id:
+        # they went on writing over the same text before theirs came in
+        last.content = content
+        last.save(update_fields=["content", "updated_at"])
         return
     ZilScriptVersion.objects.create(
         script=script, kind=ZilScriptVersion.ASIDE, content=content, author=user, created_by=user, updated_by=user
@@ -760,7 +768,9 @@ def _write(script, content, code, script_date, seen, user, record):
     issue = script.issue
     with transaction.atomic():
         # Claude can take seconds: whoever saved meanwhile is there now, and the next save waits for this one
-        now = ZilScript.objects.select_for_update().get(pk=script.pk)
+        now = ZilScript.objects.select_for_update().filter(pk=script.pk).first()
+        if now is None:
+            raise ScriptError("Script not found")
         if _seen_before(script, seen, user):
             raise ScriptConflict()
         before = now.content

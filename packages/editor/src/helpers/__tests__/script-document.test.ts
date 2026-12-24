@@ -80,7 +80,11 @@ describe("what is written comes out", () => {
     ["Cuerpo 5-22", "Cuerpo", "5-22"],
     ["Prueba social (5 a 9 seg)", "Prueba social", "5 a 9 seg"],
     ["Cierre · 1 min", "Cierre", "1 min"],
+    ["Hook: 0-5 s", "Hook", "0-5 s"],
+    ["Hook 0 al 5 s", "Hook", "0 al 5 s"],
     ["Hook 2", "Hook 2", ""],
+    ["Hook (2)", "Hook (2)", ""],
+    ["Escena · 2", "Escena · 2", ""],
     ["Escena 2-3", "Escena 2-3", ""],
     ["Atención 24-7", "Atención 24-7", ""],
     ["Temporada 2025-2026", "Temporada 2025-2026", ""],
@@ -109,6 +113,12 @@ describe("what is written comes out", () => {
       "<h2>Hook</h2><h3>Música alegre</h3><h3>En pantalla: 50% OFF</h3><h3>Voz en off</h3><p>Hola</p>"
     );
     expect(parts[0]).toMatchObject({ visual: "Música alegre", screen: "50% OFF", voice: "Hola" });
+  });
+
+  it("says the same read twice", () => {
+    const html =
+      "<h2>Hook</h2><p>a</p><h2>Preguntas para el cliente</h2><table><tbody><tr><td><p>¿Sí?</p></td></tr></tbody></table>";
+    expect(read(html)).toEqual(read(html));
   });
 
   it("says where a link goes", () => {

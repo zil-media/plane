@@ -27,7 +27,7 @@ import type { TZilScript, TZilScriptComment } from "@/services/zil-scripts.servi
 // local imports
 import { ZilScriptComments } from "./script-comments";
 import { ZilScriptDetails } from "./script-details";
-import { commentsOf, documentOf, missingOf, passageOf } from "./script-document";
+import { commentsOf, documentOf, missingOf, passageOf, textKey } from "./script-document";
 import { ZilScriptToolbar } from "./script-toolbar";
 
 /** How a commented passage looks in the text: the client's, the team's, and the picked one stronger. */
@@ -204,6 +204,10 @@ type Props = {
   projectId: string;
   script: TZilScript;
   onChange: (script: TZilScript) => void;
+  /** the text the server kept of this panel's last save, once (its HTML can differ from the editor's) */
+  takeOwnSave: (id: string) => string | undefined;
+  /** the text changed somewhere else (another person's edit): the document has to open again with it */
+  onStale: (id: string) => void;
   /** a comment being written, kept by the panel: it outlives the document opening again */
   draft: TCommentDraft | null;
   onDraft: (draft: TCommentDraft | null) => void;
@@ -222,7 +226,8 @@ type Props = {
  * one, before the script goes back; what each asked for and how it ended stays on the comment.
  */
 export function ZilScriptEditor(props: Props) {
-  const { workspaceSlug, projectId, script, onChange, draft, onDraft, onComments, onSend } = props;
+  const { workspaceSlug, projectId, script, onChange, takeOwnSave, onStale, draft, onDraft, onComments, onSend } =
+    props;
   const { t } = useTranslation();
   const { getWorkspaceBySlug } = useWorkspace();
   const { data: user } = useUser();
@@ -234,14 +239,26 @@ export function ZilScriptEditor(props: Props) {
   const [tick, setTick] = useState(0);
   // where the passage being selected is, for the button at the sheet's edge
   const [selectionTop, setSelectionTop] = useState<number | null>(null);
+  const frame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (frame.current !== null) window.cancelAnimationFrame(frame.current);
+      frame.current = null;
+    },
+    []
+  );
   const [textComments] = useState(() =>
     createTextComments({
       onPick: setActiveId,
+      // once per frame, however fast the text changes: typing never waits for the page around it
       onUpdate: () => {
-        setTick((value) => value + 1);
-        const selection = textComments.selection();
-        const top = page.current?.getBoundingClientRect().top ?? 0;
-        setSelectionTop(selection ? selection.top - top : null);
+        frame.current ??= window.requestAnimationFrame(() => {
+          frame.current = null;
+          setTick((value) => value + 1);
+          const selection = textComments.selection();
+          const top = page.current?.getBoundingClientRect().top ?? 0;
+          setSelectionTop(selection ? selection.top - top : null);
+        });
       },
     })
   );
@@ -259,8 +276,20 @@ export function ZilScriptEditor(props: Props) {
     latest.current = { ...latest.current, ...changes };
     report.current(latest.current);
   }, []);
+  // the text open here, as it came in and as it was last written
+  const openText = useRef({ came: textKey(script), written: "" });
+  const textNow = textKey(script);
+  const stale = useRef(onStale);
+  stale.current = onStale;
+  useEffect(() => {
+    const own = takeOwnSave(script.id);
+    const { came, written } = openText.current;
+    if (textNow === came || textNow === written || textNow === own) openText.current.came = textNow;
+    else stale.current(script.id);
+  }, [script.id, textNow, takeOwnSave]);
   const onWrite = useCallback(
     (html: string) => {
+      openText.current.written = html;
       const { parts, questions, boxes } = readOut(html);
       const kept = latest.current.boxes;
       update({
@@ -400,6 +429,7 @@ export function ZilScriptEditor(props: Props) {
               <TextArea
                 value={script.title}
                 onChange={(event) => update({ title: event.target.value })}
+                maxLength={255}
                 onKeyDown={(event) => {
                   // from the title, Enter goes to the text like in a doc
                   if (event.key !== "Enter" || event.metaKey || event.ctrlKey) return;

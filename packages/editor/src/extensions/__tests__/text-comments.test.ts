@@ -101,6 +101,65 @@ describe("a commented passage", () => {
   });
 });
 
+const where = (id: string) =>
+  [...editor.view.dom.querySelectorAll(`[data-comment-id="${id}"]`)].map((element) => element.textContent).join("|");
+
+describe("what isn't writing it again", () => {
+  it("undoing gives back the passage as it was", async () => {
+    await open("<p>uno dos tres</p>");
+    for (const word of ["uno", "dos"]) {
+      select(word);
+      comments.add(word);
+    }
+    select("s tres");
+    editor.commands.deleteSelection();
+    editor.commands.undo();
+    select("uno dos tres");
+    editor.commands.deleteSelection();
+    editor.commands.undo();
+    expect(editor.getText()).toBe("uno dos tres");
+    expect([where("uno"), where("dos")]).toEqual(["uno", "dos"]);
+  });
+
+  it("cutting it with what is around and pasting it back keeps it as it was", async () => {
+    await open("<p>uno dos tres</p><p>fin</p>");
+    select("dos");
+    comments.add("c");
+    select("uno dos tres");
+    const slice = editor.state.selection.content();
+    editor.view.dispatch(editor.state.tr.deleteSelection());
+    editor.view.dispatch(editor.state.tr.replaceSelection(slice));
+    expect(where("c")).toBe("dos");
+  });
+
+  it("moving it takes its comment along", async () => {
+    await open("<p>uno dos tres</p><p>fin</p>");
+    select("dos");
+    comments.add("c");
+    select("dos");
+    const slice = editor.state.selection.content();
+    const tr = editor.state.tr.deleteSelection();
+    editor.view.dispatch(tr.replaceRange(tr.mapping.map(at("fin", true)), tr.mapping.map(at("fin", true)), slice));
+    expect(editor.getText({ blockSeparator: "|" })).toBe("uno  tres|findos");
+    expect(where("c")).toBe("dos");
+  });
+
+  it("rewriting one paragraph of a passage keeps the others", async () => {
+    await open("<p>uno</p><p>dos</p>");
+    editor.commands.selectAll();
+    comments.add("c");
+    select("dos");
+    type("nuevo");
+    expect(comments.textOf("c")).toBe("uno\nnuevo");
+  });
+
+  it("code takes no comment", async () => {
+    await open("<pre><code>uno</code></pre>");
+    select("uno");
+    expect(comments.add("c")).toBe(false);
+  });
+});
+
 describe("tying a comment to where its passage reads", () => {
   it("finds it across formatting, line breaks and blocks, without counting as an edit", async () => {
     await open("<h2>Hook</h2><p>uno <strong>dos</strong><br>tres</p><p>cuatro</p>");
@@ -119,6 +178,19 @@ describe("tying a comment to where its passage reads", () => {
     expect(first.getAttribute("data-comment-id")).toBe("b");
     expect(second.getAttribute("data-comment-id")).toBe("a");
     expect(editor.view.dom.querySelectorAll('[data-id="p1"] [data-comment-id]')).toHaveLength(0);
+  });
+
+  it("never marks the same words somewhere else", async () => {
+    await open(
+      '<h2 data-id="h1">Hook</h2><p>otra cosa</p><h2 data-id="h2">Cierre</h2><p>Comprá ahora, Cierre en la cueva que va</p>'
+    );
+    expect(comments.tie("a", { quote: "Comprá ahora", section: "h1" })).toBe(false);
+    expect(comments.tie("b", { quote: "Importante: otra cosa", section: "h1" })).toBe(false);
+    comments.tie("c", { quote: "Cierre", section: "h2" });
+    expect(editor.view.dom.querySelector('h2 [data-comment-id="c"]')).toBeNull();
+    comments.tie("d", { quote: "va", section: "h2" });
+    const marked = editor.view.dom.querySelector('[data-comment-id="d"]');
+    expect(marked?.previousSibling?.textContent?.endsWith("que ")).toBe(true);
   });
 
   it("reads past the portal's label, and says when the passage isn't there", async () => {

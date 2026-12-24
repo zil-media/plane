@@ -26,7 +26,8 @@ def carry_client_comments(apps, schema_editor):
             continue
         # who sent that review, and when: the same review left its comments on the post, with these words
         _, quote, text = asked[0]
-        words = f"«{escape(quote)}»" if feedback.get("comments") and quote else escape(quote or text or "")
+        first = next((line for line in (text or "").splitlines() if line.strip()), "")
+        words = f"«{escape(quote)}»" if feedback.get("comments") and quote else escape(quote or first)
         said = (
             IssueComment.objects.filter(
                 issue_id=script.issue_id,

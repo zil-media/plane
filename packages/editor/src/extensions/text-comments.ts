@@ -21,8 +21,8 @@ type TCommentStyles = Record<string, string>;
 
 type TPluginState = {
   styles: TCommentStyles;
-  /** the passages being written again, and where they end: what is typed there is still the passage */
-  rewriting: Record<string, number>;
+  /** the stretches being written again: what is typed at their end is still the passage */
+  rewriting: ({ id: string } & TRange)[];
 };
 
 const pluginKey = new PluginKey<TPluginState>("textComments");
@@ -62,6 +62,10 @@ const textIn = (doc: ProseMirrorNode, range: TRange) =>
   });
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** What a client selected, without the label the portal writes before the text ("En pantalla: …"). */
+export const passageText = (quote: string) =>
+  plain(quote).replace(/^(en pantalla|texto en pantalla|imagen|lo que se ve|on screen|image|visual)\s*:\s*/i, "");
 
 /** Some blocks' text as one line, with the position of each of its characters. */
 function lineOf(blocks: { node: ProseMirrorNode; pos: number }[]) {
@@ -103,47 +107,69 @@ function lineOf(blocks: { node: ProseMirrorNode; pos: number }[]) {
   return { text, at };
 }
 
+/** Where `words` read in a line, whole words first: "va" is not the end of "cueva". */
+function placesOf(text: string, words: string) {
+  const whole: number[] = [];
+  const any: number[] = [];
+  const letter = /[\p{L}\p{N}]/u;
+  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+    any.push(at);
+    const joined = (inside: string, outside: string | undefined) =>
+      letter.test(inside) && !!outside && letter.test(outside);
+    if (!joined(words[0], text[at - 1]) && !joined(words[words.length - 1], text[at + words.length])) whole.push(at);
+  }
+  return { whole, any };
+}
+
 /** The passage's stretches in the text as it is now (none when it doesn't read there any more). */
 function find(doc: ProseMirrorNode, { quote, block, nth = 0, section }: TPassage): TRange[] {
-  const blocks: { node: ProseMirrorNode; pos: number; id: string | null; section: string | null }[] = [];
-  let title: string | null = null;
+  type TBlock = { node: ProseMirrorNode; pos: number; id: string | null; section: string | null; title: boolean };
+  const blocks: TBlock[] = [];
+  let over: string | null = null;
   doc.forEach((top, start) => {
-    if (top.type.name === "heading" && top.attrs.level <= 2) title = top.attrs.id ?? null;
-    if (top.isTextblock) blocks.push({ node: top, pos: start, id: top.attrs.id ?? null, section: title });
+    const title = top.type.name === "heading";
+    if (title && top.attrs.level <= 2) over = top.attrs.id ?? null;
+    if (top.isTextblock) blocks.push({ node: top, pos: start, id: top.attrs.id ?? null, section: over, title });
     else
       top.descendants((node, offset) => {
         if (!node.isTextblock) return true;
-        blocks.push({ node, pos: start + 1 + offset, id: node.attrs.id ?? null, section: title });
+        blocks.push({ node, pos: start + 1 + offset, id: node.attrs.id ?? null, section: over, title: false });
         return false;
       });
   });
-  const wanted = plain(quote);
-  if (!wanted) return [];
-  // the client selects over the portal's own label too ("En pantalla: …")
-  const bare = wanted.replace(/^[^:]{3,20}:\s+/, "");
-  const start = blocks.findIndex((item) => block && item.id === block);
-  const own = blocks.filter((item) => section && item.section === section);
-  // from its own block on, then its section, then anywhere
-  const places = [start >= 0 ? blocks.slice(start) : [], own, blocks];
-  for (const [index, place] of places.entries()) {
+  const words = [...new Set([plain(quote), passageText(quote)])].filter(Boolean);
+  const rangesAt = (at: (TRange | null)[], from: number, size: number) => {
+    const ranges: TRange[] = [];
+    for (const spot of at.slice(from, from + size)) {
+      const last = ranges.at(-1);
+      if (!spot) continue;
+      if (last && spot.from <= last.to) last.to = Math.max(last.to, spot.to);
+      else ranges.push({ ...spot });
+    }
+    return ranges;
+  };
+  const start = blocks.findIndex((item) => !!block && item.id === block);
+  if (start >= 0) {
+    // from its own block on: a passage can go over to the next ones, but it starts in this one
+    const { text, at } = lineOf(blocks.slice(start));
+    const end = lineOf([blocks[start]]).text.length;
+    for (const wanted of words) {
+      const places = placesOf(text, wanted).any.filter((place) => place < end);
+      const place = places[nth] ?? places[0];
+      if (place !== undefined) return rangesAt(at, place, wanted.length);
+    }
+    return [];
+  }
+  const own = blocks.filter((item) => !!section && item.section === section);
+  // the text before the titles: a title can say the same words
+  for (const place of own.length > 0 ? [own.filter((item) => !item.title), own] : [blocks]) {
     if (place.length === 0) continue;
     const { text, at } = lineOf(place);
-    for (const words of bare === wanted ? [wanted] : [wanted, bare]) {
-      let found = text.indexOf(words);
-      for (let turn = 0; index === 0 && turn < nth && found >= 0; turn += 1) {
-        const next = text.indexOf(words, found + 1);
-        if (next < 0) break;
-        found = next;
-      }
-      if (found < 0) continue;
-      const ranges: TRange[] = [];
-      for (const spot of at.slice(found, found + words.length)) {
-        const last = ranges.at(-1);
-        if (!spot) continue;
-        if (last && spot.from <= last.to) last.to = Math.max(last.to, spot.to);
-        else ranges.push({ ...spot });
-      }
-      return ranges;
+    for (const wanted of words) {
+      const { whole, any } = placesOf(text, wanted);
+      // with nothing to say where it was, only words that read once are surely the ones
+      const found = own.length > 0 ? (whole[0] ?? any[0]) : whole.length === 1 ? whole[0] : undefined;
+      if (found !== undefined) return rangesAt(at, found, wanted.length);
     }
   }
   return [];
@@ -188,6 +214,7 @@ export function createTextComments({
   onUpdate: () => void;
 }): TTextComments {
   let editor: Editor | null = null;
+  let composing = () => false;
 
   const extension = Mark.create({
     name: MARK,
@@ -221,27 +248,32 @@ export function createTextComments({
       return [
         new Plugin<TPluginState>({
           key: pluginKey,
-          view: () => ({
-            update: ({ state }, before) => {
-              if (
-                state.doc !== before.doc ||
-                !state.selection.eq(before.selection) ||
-                state.storedMarks !== before.storedMarks
-              )
-                onUpdate();
-            },
-          }),
+          view: (view) => {
+            composing = () => view.composing;
+            return {
+              update: ({ state }, before) => {
+                if (
+                  state.doc !== before.doc ||
+                  !state.selection.eq(before.selection) ||
+                  state.storedMarks !== before.storedMarks
+                )
+                  onUpdate();
+              },
+            };
+          },
           state: {
-            init: () => ({ styles: {}, rewriting: {} }),
+            init: () => ({ styles: {}, rewriting: [] }),
             apply: (tr, value) => {
               const meta: Partial<TPluginState> | undefined = tr.getMeta(pluginKey);
               let { rewriting } = value;
-              // the cursor went somewhere else: what is typed next is not the passage
-              if (tr.selectionSet && !tr.docChanged) rewriting = {};
+              // the cursor went somewhere else, or the text went back: what is typed next is not the passage
+              if ((tr.selectionSet && !tr.docChanged) || tr.getMeta("history$")) rewriting = [];
               else if (tr.docChanged)
-                rewriting = Object.fromEntries(
-                  Object.entries(rewriting).map(([id, pos]) => [id, tr.mapping.map(pos, -1)])
-                );
+                rewriting = rewriting.map(({ id, from, to }) => ({
+                  id,
+                  from: tr.mapping.map(from, -1),
+                  to: tr.mapping.map(to, -1),
+                }));
               return { styles: value.styles, rewriting, ...meta };
             },
           },
@@ -249,23 +281,27 @@ export function createTextComments({
           // shows how it ended. What is typed after one nobody touched is not.
           appendTransaction: (transactions, before, now) => {
             if (!transactions.some((tr) => tr.docChanged)) return null;
-            const was = pluginKey.getState(before)?.rewriting ?? {};
-            const passages = new Map<string, { from: number; to: number; writing: boolean }>();
-            for (const [id, list] of rangesOf(before.doc))
-              passages.set(id, { from: list[0].from, to: list[list.length - 1].to, writing: id in was });
-            for (const [id, pos] of Object.entries(was))
-              if (!passages.has(id)) passages.set(id, { from: pos, to: pos, writing: true });
-            if (passages.size === 0) return null;
-            const touched = new Set<string>();
+            // going back over the text brings its marks back too
+            if (transactions.some((tr) => tr.getMeta("history$"))) return null;
+            const was = pluginKey.getState(before)?.rewriting ?? [];
+            const passages: ({ id: string; writing: boolean } & TRange)[] = [];
+            for (const [id, ranges] of rangesOf(before.doc))
+              for (const { from, to } of ranges)
+                passages.push({ id, from, to, writing: was.some((item) => item.id === id && item.to === to) });
+            for (const item of was)
+              if (!passages.some(({ id, to }) => id === item.id && to === item.to))
+                passages.push({ ...item, writing: true });
+            if (passages.length === 0) return null;
+            const touched = new Set<(typeof passages)[number]>();
             for (const map of transactions.flatMap((tr: Transaction) => tr.mapping.maps))
-              for (const [id, passage] of passages) {
+              for (const passage of passages) {
                 let written = false;
                 map.forEach((start, end) => {
                   if (end > start ? start < passage.to && end > passage.from : passage.writing && start === passage.to)
                     written = true;
                 });
                 if (written) {
-                  touched.add(id);
+                  touched.add(passage);
                   passage.writing = true;
                 }
                 passage.from = map.map(passage.from, -1);
@@ -273,24 +309,46 @@ export function createTextComments({
               }
             if (touched.size === 0) return null;
             const tr = now.tr;
-            const rewriting = { ...pluginKey.getState(now)?.rewriting };
-            const size = now.doc.content.size;
-            for (const id of touched) {
-              const passage = passages.get(id);
-              if (!passage) continue;
-              const from = Math.min(passage.from, size);
-              const to = Math.min(passage.to, size);
+            const here = rangesOf(now.doc);
+            const had = rangesOf(before.doc);
+            const rewriting: TPluginState["rewriting"] = [];
+            for (const { id, from, to } of touched) {
+              const ranges = here.get(id) ?? [];
+              // it was moved (dragged, or cut and pasted): it is there with its mark
+              if (ranges.some((range) => range.to <= from || range.from >= to) && (from === to || !had.has(id)))
+                continue;
+              if (!had.has(id) && ranges.some((range) => range.from > from)) continue;
               // a new paragraph after it is not the passage any more
-              const written = to > from && now.doc.resolve(from).sameParent(now.doc.resolve(to));
-              if (written) tr.addMark(from, to, now.schema.marks[MARK].create({ commentId: id }));
-              if (written || to === from) rewriting[id] = to;
-              else delete rewriting[id];
+              if (to > from && !now.doc.resolve(from).sameParent(now.doc.resolve(to))) continue;
+              const mark = now.schema.marks[MARK].create({ commentId: id });
+              // an accent being composed breaks if its text is touched: it is marked once it is there
+              if (to > from && !composing()) tr.addMark(from, to, mark);
+              rewriting.push({ id, from, to });
             }
-            return tr.setMeta(pluginKey, { rewriting });
+            tr.setMeta(pluginKey, { rewriting });
+            // what comes next is typed with the mark already on
+            if (now.selection.empty && !composing())
+              for (const { id, to } of rewriting)
+                if (to === now.selection.from) tr.addStoredMark(now.schema.marks[MARK].create({ commentId: id }));
+            return tr;
           },
           props: {
+            handleDOMEvents: {
+              compositionend: (view) => {
+                window.setTimeout(() => {
+                  if (view.isDestroyed || view.composing) return;
+                  const { tr, schema } = view.state;
+                  for (const { id, from, to } of pluginKey.getState(view.state)?.rewriting ?? [])
+                    if (to > from) tr.addMark(from, to, schema.marks[MARK].create({ commentId: id }));
+                  if (tr.docChanged) view.dispatch(tr);
+                }, 60);
+                return false;
+              },
+            },
             // a copy of a commented passage is only text; one that was cut takes its comment along
             transformPasted: (slice, view) => {
+              // dragged to another place: the original goes
+              if ((view.dragging as { move?: boolean } | null)?.move) return slice;
               const here = rangesOf(view.state.doc);
               const strip = (fragment: Fragment): Fragment => {
                 const nodes: ProseMirrorNode[] = [];
@@ -335,7 +393,10 @@ export function createTextComments({
       const { from, to } = now.state.selection;
       const mark = now.schema.marks[MARK].create({ commentId: id });
       // undoing goes back over what was written, never over what was commented
-      now.view.dispatch(now.state.tr.addMark(from, to, mark).setMeta("addToHistory", false));
+      const tr = now.state.tr.addMark(from, to, mark).setMeta("addToHistory", false);
+      // code takes no marks
+      if (!rangesOf(tr.doc).has(id)) return false;
+      now.view.dispatch(tr);
       return true;
     },
     tie: (id, passage) => {
@@ -405,12 +466,7 @@ export function createTextComments({
         // how many times the same words read before it in its block
         const { text, at } = lineOf([{ node, pos }]);
         const first = plain(quote.split("\n")[0]);
-        let nth = 0;
-        for (let spot = text.indexOf(first); spot >= 0 && first; spot = text.indexOf(first, spot + 1)) {
-          if ((at[spot]?.from ?? 0) >= from) break;
-          nth += 1;
-        }
-        passage.nth = nth;
+        passage.nth = placesOf(text, first).any.filter((place) => (at[place]?.from ?? 0) < from).length;
       }
       return { ...passage, top: now.view.coordsAtPos(from).top };
     },

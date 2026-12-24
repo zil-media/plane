@@ -180,7 +180,8 @@ class ZilScriptDetailEndpoint(BaseAPIView):
             )
         except ScriptError as exc:
             return _bad(exc)
-        return Response(team_script(script))
+        # as of the save: a teammate's that lands while this answers is newer
+        return Response(team_script(script, loaded_at=script.updated_at))
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def delete(self, request, slug, project_id, batch_id, script_id):
@@ -269,7 +270,8 @@ class ZilScriptVersionsEndpoint(BaseAPIView):
             restore_version(script, request.data.get("version"), request.user)
         except ScriptError as exc:
             return _bad(exc)
-        return Response(team_script(script))
+        # as of the save: a teammate's that lands while this answers is newer
+        return Response(team_script(script, loaded_at=script.updated_at))
 
 
 class ZilScriptCommentsEndpoint(BaseAPIView):
