@@ -444,8 +444,10 @@ export function createTextComments({
               // on an empty line, that is its place
               if ($from.depth === 0 || $from.parent.content.size === 0) {
                 if (view.state.selection.empty) return false;
-                const line = $from.depth === 0 ? $from.pos : $from.before(1);
-                tr.insert(line, slice.content);
+                // over a whole line: it goes, and the part doesn't take what was under it
+                const at = $from.depth === 0 ? $from.pos : betweenParts(tr.doc, $from.pos);
+                tr.insert(at, slice.content);
+                if ($from.depth > 0) tr.delete($from.before(1), $from.after(1));
               } else tr.insert(betweenParts(tr.doc, $from.pos), slice.content);
               view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
               return true;

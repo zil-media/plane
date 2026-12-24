@@ -168,21 +168,31 @@ describe("what isn't writing it again", () => {
 
   it("a whole part pasted on the title of another doesn't join it", async () => {
     await open('<h2 data-id="a">Hook</h2><p data-id="b">uno</p><h2 data-id="c">Cierre</h2><p data-id="d">fin</p>');
-    const part = editor.schema.nodeFromJSON({
-      type: "doc",
-      content: [
-        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Nuevo" }] },
-        { type: "paragraph", content: [{ type: "text", text: "dice" }] },
-      ],
-    }).content;
+    const part = () =>
+      editor.schema.nodeFromJSON({
+        type: "doc",
+        content: [
+          { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Nuevo" }] },
+          { type: "paragraph", content: [{ type: "text", text: "dice" }] },
+        ],
+      }).content;
+    const pasteHere = () =>
+      editor.state.plugins.some(({ props }) =>
+        props.handlePaste?.call({} as never, editor.view, {} as never, new Slice(part(), 1, 1))
+      );
     const paste = (pos: number) => {
       editor.commands.setTextSelection(pos);
-      for (const { props } of editor.state.plugins)
-        if (props.handlePaste?.call({} as never, editor.view, {} as never, new Slice(part, 1, 1))) return;
+      pasteHere();
     };
     paste(at("Hook"));
     paste(at("uno", true));
     expect(editor.getText({ blockSeparator: "|" })).toBe("Nuevo|dice|Hook|uno|Nuevo|dice|Cierre|fin");
+    // over a line, only the line goes
+    await open("<h2>A</h2><p>uno</p><p>dos</p><h2>B</h2><p>tres</p>");
+    select("uno");
+    pasteHere();
+    expect(editor.getText({ blockSeparator: "|" })).toBe("A|dos|Nuevo|dice|B|tres");
+    await open("<h2>Nuevo</h2><p>dice</p><h2>Hook</h2><p>uno</p><h2>Nuevo</h2><p>dice</p><h2>Cierre</h2><p>fin</p>");
     // at the end of a title it doesn't take what that title has under it
     paste(at("Cierre", true));
     expect(editor.getText({ blockSeparator: "|" })).toBe("Nuevo|dice|Hook|uno|Nuevo|dice|Cierre|fin|Nuevo|dice");
