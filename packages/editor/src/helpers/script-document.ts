@@ -88,6 +88,9 @@ export function readTitle(title: string): { label: string; time: string } {
   return label && time ? { label, time } : { label: text, time: "" };
 }
 
+/** The longest name a part can have: past it, a title is a paragraph that was given that format. */
+const LONGEST_NAME = 255;
+
 const escape = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -232,8 +235,16 @@ function read(
       track = "voice";
       if (!known) {
         const { label, time } = readTitle(text);
-        // read twice, the same document says the same
-        parts.push({ id: id ?? `part-${parts.length + 1}`, label, time, voice: "", screen: "", visual: "" });
+        const long = label.length > LONGEST_NAME;
+        parts.push({
+          // read twice, the same document says the same
+          id: id ?? `part-${parts.length + 1}`,
+          label: long ? "" : label,
+          time,
+          voice: long ? label : "",
+          screen: "",
+          visual: "",
+        });
       }
       continue;
     }

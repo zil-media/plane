@@ -145,9 +145,13 @@ export class SitesPortalService extends APIService {
     projectId: string,
     batchId: string,
     scriptId: string,
-    verdict: TZilPortalScriptVerdict
+    verdict: TZilPortalScriptVerdict,
+    /** the copy the client had in front: refused when the team sent a newer one */
+    version?: number
   ): Promise<TZilPortalScriptVerdict> {
-    return this.read(this.put(`/api/public/portal/${projectId}/scripts/${batchId}/${scriptId}/verdict/`, verdict));
+    return this.read(
+      this.put(`/api/public/portal/${projectId}/scripts/${batchId}/${scriptId}/verdict/`, { ...verdict, version })
+    );
   }
 
   /** Send the whole review of a batch to the team (after the client confirmed). */

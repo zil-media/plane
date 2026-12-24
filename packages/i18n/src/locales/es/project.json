@@ -1274,6 +1274,7 @@
       "see_before": "Ver cómo estaba",
       "hide_before": "Ocultar cómo estaba",
       "before": "Antes:",
+      "new_version": "El equipo mandó una versión nueva de «{title}». Leela y decidí de nuevo.",
       "no_more_changes": "Ya no podés pedir cambios en este guion: aprobalo o descartalo.",
       "errors": {
         "changes_closed": "En algún guion ya no se pueden pedir cambios. Aprobalo o descartalo y volvé a enviar.",

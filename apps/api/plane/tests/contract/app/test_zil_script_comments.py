@@ -139,6 +139,48 @@ class TestDocument:
         save(other, workspace, kfc.project, batch, {**script, "body_html": marked.replace("tres", "tres cuatro")})
         assert len(versions(cm, workspace, kfc.project, batch, script)) == before + 1
 
+    @pytest.mark.django_db
+    def test_the_first_comment_on_a_script_written_in_boxes_is_not_a_new_text(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+        before = len(versions(cm, workspace, kfc.project, batch, script))
+        ZilScriptVersion.objects.filter(script_id=script["id"]).update(author=None, updated_at=script["loaded_at"])
+
+        before_document = ZilScript.objects.get(pk=script["id"]).content
+        laid_out = f"<h2 data-id='p1'>Hook</h2><p>{MARK.format(uuid.uuid4(), 'Uno')}</p>"
+        save(cm, workspace, kfc.project, batch, {**script, "body_html": laid_out})
+        assert len(versions(cm, workspace, kfc.project, batch, script)) == before
+        # a bold word, even with nothing else changed, is
+        ZilScript.objects.filter(pk=script["id"]).update(content=before_document)
+        save(cm, workspace, kfc.project, batch, {**script, "body_html": laid_out.replace("Hook", "<strong>H</strong>")})
+        assert len(versions(cm, workspace, kfc.project, batch, script)) == before + 1
+
+    @pytest.mark.django_db
+    def test_a_part_that_was_cut_and_pasted_is_not_new_for_the_client(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        hook, *rest = script["parts"]
+        assert hook["label"] not in [part["label"] for part in rest]
+        moved = [*rest, {**hook, "id": "pasted"}, {**hook, "id": "other", "voice": "Otra"}]
+        save(cm, workspace, kfc.project, batch, {**script, "parts": moved})
+        send(cm, workspace, kfc.project, batch, script)
+        seen = cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["batch"]["scripts"][0]
+        assert seen["changes"] == {"other": {"new": True}}
+
+    @pytest.mark.django_db
+    def test_a_decision_on_a_version_that_is_not_the_last_does_not_count(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        url = portal_url(kfc.project, f"{batch['id']}/{script['id']}/verdict/")
+        assert cliente.put(url, {"decision": "approved", "version": 1}, format="json").status_code == 200
+        save(cm, workspace, kfc.project, batch, {**script, "title": "Otro"})
+        assert send(cm, workspace, kfc.project, batch, script).status_code == 200
+
+        late = cliente.put(url, {"decision": "approved", "version": 1}, format="json")
+        assert late.status_code == 409 and late.data["code"] == "new_version"
+        assert cliente.get(portal_url(kfc.project, f"{batch['id']}/")).data["verdicts"] == {}
+        assert cliente.put(url, {"decision": "approved", "version": 2}, format="json").status_code == 200
+
 
 def panel(cm, workspace, project, batch, script, **changes):
     """A save the way the panel sends it, from the script as it was loaded."""

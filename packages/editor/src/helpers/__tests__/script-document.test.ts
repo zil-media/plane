@@ -30,6 +30,12 @@ const script = (over: Partial<TScriptContent> = {}): TScriptContent => ({
 /** What the client gets out of `html`, for a script that starts from nothing. */
 const read = (html: string) => scriptReader(script({ parts: [] }), "")(html);
 
+it("keeps whole a paragraph that was made a title", () => {
+  const long = "Una frase larga. ".repeat(20).trim();
+  const { parts } = read(`<h2>${long}</h2><p>Sigue</p>`);
+  expect(parts).toMatchObject([{ label: "", voice: `${long}\n\nSigue` }]);
+});
+
 describe("a script written in boxes", () => {
   const old = script({
     parts: [

@@ -87,6 +87,8 @@ MAX_BODY = 500_000
 BODY_ATTRIBUTES = {**ATTRIBUTES, "span": {*ATTRIBUTES.get("span", ()), "data-comment-id"}}
 # what a pasted or converted document can carry and Postgres refuses to store: NUL, half an emoji
 UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+# the tags the panel lays out a script written in boxes with
+LAID_OUT = {"h2", "h3", "p", "br", "ul", "li"}
 SCRIPT_STATE = "Guion"
 APPROVED_STATE = "Producción"
 DISCARDED_STATE = "Idea"
@@ -372,8 +374,11 @@ def _read_out(content):
 def _same_text(before, after):
     """Whether a save changed nothing but which passages have a comment: that is no new text, neither for
     the history nor for whoever else is writing."""
-    was, now = (before or {}).get("body_html"), (after or {}).get("body_html")
-    return _comparable(before) == _comparable(after) and _words(was) == _words(now)
+    was, now = (before or {}).get("body_html"), _words((after or {}).get("body_html"))
+    if _comparable(before) != _comparable(after):
+        return False
+    # the first document of a script written in boxes is those boxes laid out, unless it has a format of its own
+    return _words(was) == now if was else set(re.findall(r"<([a-z0-9]+)", now)) <= LAID_OUT
 
 
 def last_sent(script):
@@ -959,10 +964,17 @@ def client_content(script, sent=None):
 
 def _what_changed(before, after):
     """{part id: {"new": true} | {field: text before}} for the parts of `after` that differ from `before`."""
-    old = {part.get("id"): part for part in (before or {}).get("parts") or []}
+    was, now = ((content or {}).get("parts") or [] for content in (before, after))
+    old = {part.get("id"): part for part in was}
+    # one moved by cutting and pasting comes with another id: it is the part of the same name that is missing
+    ids = {part.get("id") for part in now}
+    gone = {}
+    for part in was:
+        if part.get("id") not in ids and part.get("label"):
+            gone.setdefault(part["label"], part)
     changes = {}
-    for part in (after or {}).get("parts") or []:
-        previous = old.get(part.get("id"))
+    for part in now:
+        previous = old.get(part.get("id")) or gone.pop(part.get("label"), None)
         if previous is None:
             changes[part["id"]] = {"new": True}
             continue

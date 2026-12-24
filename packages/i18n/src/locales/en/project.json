@@ -1274,6 +1274,7 @@
       "see_before": "See how it was",
       "hide_before": "Hide how it was",
       "before": "Before:",
+      "new_version": "The team sent a new version of “{title}”. Read it and decide again.",
       "no_more_changes": "You can't ask for changes on this script any more: approve or discard it.",
       "errors": {
         "changes_closed": "Changes can't be asked for on one of the scripts any more. Approve or discard it and send again.",

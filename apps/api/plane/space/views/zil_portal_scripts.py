@@ -115,8 +115,9 @@ class PortalScriptBatchEndpoint(PortalBaseEndpoint):
 
 
 class PortalScriptVerdictEndpoint(PortalBaseEndpoint):
-    """PUT {decision, comments, answers, reason}: keep the client's decision on one script (only they
-    see it until they send the review)."""
+    """PUT {decision, comments, answers, reason, version}: keep the client's decision on one script (only
+    they see it until they send the review). `version`: the copy they had in front; a decision on one that
+    is no longer the latest is refused (409 `new_version`), they haven't read what it would count for."""
 
     def put(self, request, project_id, batch_id, script_id):
         try:
@@ -128,13 +129,22 @@ class PortalScriptVerdictEndpoint(PortalBaseEndpoint):
         script = client_scripts(project).filter(batch_id=batch_id, pk=script_id).first()
         if script is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        if script.status != ZilScript.REVIEW:
-            return Response({"error": "This script is not waiting for your review"}, status=status.HTTP_409_CONFLICT)
-        try:
-            data = clean_verdict(script, request.data)
-        except ScriptError as exc:
-            return _bad(exc)
         with transaction.atomic():
+            # the team may be sending the next version right now: this waits for it, or it waits for this
+            script = client_scripts(project).select_for_update(of=("self",)).get(pk=script.pk)
+            if script.status != ZilScript.REVIEW:
+                return Response(
+                    {"error": "This script is not waiting for your review"}, status=status.HTTP_409_CONFLICT
+                )
+            if request.data.get("version") not in (None, script.version):
+                return Response(
+                    {"error": "The team sent a new version of this script", "code": "new_version"},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            try:
+                data = clean_verdict(script, request.data)
+            except ScriptError as exc:
+                return _bad(exc)
             verdict = ZilScriptVerdict.objects.select_for_update().filter(
                 script=script, actor=request.user
             ).first() or ZilScriptVerdict(script=script, actor=request.user, created_by=request.user)
