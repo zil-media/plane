@@ -40,11 +40,11 @@ from plane.db.models import (
     ZilPostReview,
     ZilPublication,
     ZilPublicationTarget as Target,
-    ZilScript,
 )
 from plane.utils import zil_metricool, zil_publication_media as media
 from plane.utils.zil_client_portal import STATUS_REVIEW, simple_status
 from plane.utils.zil_metricool import MetricoolError
+from plane.utils.zil_scripts import post_copies
 from plane.utils.zil_publication_rules import BLOCK, NEAR, NETWORKS, NOTE, WARN, check, text_for
 
 TZ = ZoneInfo(zil_metricool.TIMEZONE)
@@ -183,10 +183,9 @@ def _is_label(line, pattern):
 
 
 def _item_text(issue):
-    script = ZilScript.objects.filter(issue_id=issue.id).first()
-    copy = str((((script.content or {}).get("boxes") or {}).get("copy") or {}).get("text") or "") if script else ""
-    if copy.strip():
-        return {"from": "script", "before": copy.strip(), "text": copy.strip(), "sure": True}
+    copy = post_copies([issue.id]).get(issue.id)
+    if copy:
+        return {"from": "script", "before": copy, "text": copy, "sure": True}
     before, text, sure = copy_from(issue.description_html)
     return {"from": "description", "before": before, "text": text, "sure": sure}
 
@@ -457,14 +456,16 @@ def record_approval(issue):
 
 
 def client_copy(issue):
-    """The texts the client reads in the portal: [{"networks", "text"}], one per different text, or None
-    while nobody of the team looked at the ficha."""
+    """The texts the client reads in the portal: [{"networks", "text"}], one per different text. While nobody
+    of the team looked at the ficha, what it takes from the script (what they approve is what they read);
+    None: the description."""
     publication = ZilPublication.objects.filter(issue_id=issue.id).first()
     prepared = publication is not None and (
         publication.reviewed_at is not None or "text" in (publication.source.get("own") or [])
     )
     if not prepared:
-        return None
+        item = _item_text(issue)
+        return [{"networks": [], "text": item["text"]}] if item["from"] == "script" else None
     out = {}
     for network in publication.networks or [""]:
         text = text_for({"text": publication.text, "texts": publication.texts}, network)

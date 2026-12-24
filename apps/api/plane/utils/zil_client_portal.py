@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import re
+from html import unescape
 import secrets
 from datetime import datetime, timedelta, timezone as dt_timezone
 
@@ -623,7 +624,9 @@ def client_access(mapping):
 def has_copy(description_html):
     """Whether a post's description says anything: text, or an image (the client reads it as the post's copy)."""
     html = description_html or ""
-    return bool(strip_tags(html).strip()) or bool(re.search(r"<(img|image-component)\b", html, flags=re.IGNORECASE))
+    return bool(unescape(strip_tags(html)).strip()) or bool(
+        re.search(r"<(img|image-component)\b", html, flags=re.IGNORECASE)
+    )
 
 
 def comment_text(comment):
@@ -915,13 +918,14 @@ def unsent_review_error(project_id, state, instance=None):
 def post_gaps(issue):
     """What a post still lacks before the client sees it, as codes (they warn, they never block)."""
     from plane.utils.zil_publication_sheet import client_copy
-    from plane.utils.zil_scripts import approved_copies
 
     gaps = []
     if issue.id not in media_issue_ids([issue.id]):
         gaps.append("media")
-    # what they read under the video: the ficha's text, the description or the copy of the script they approved
-    if not ((issue.description_stripped or "").strip() or client_copy(issue) or approved_copies([issue.id])):
+    # what they read under the video: the ficha's text, the script's copy or the description
+    if not (
+        (issue.description_stripped or "").strip() or any(shown["text"].strip() for shown in client_copy(issue) or [])
+    ):
         gaps.append("copy")
     if issue.target_time is None:
         gaps.append("time")

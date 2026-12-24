@@ -21,6 +21,7 @@ export const SCRIPT_TITLES = {
   copy: "Texto del posteo",
   references: "Referencias",
   production: "Producción",
+  voice: "Voz",
   screen: "En pantalla",
   visual: "Imagen",
 } as const;

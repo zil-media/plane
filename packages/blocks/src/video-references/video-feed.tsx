@@ -4,10 +4,10 @@
  * See the LICENSE file for details.
  */
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, MouseEvent } from "react";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { ChevronDown, ChevronUp, ExternalLink, Play, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, LoaderCircle, Play, Volume2, VolumeX, X } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import type { TVideoEmbed } from "@plane/utils";
@@ -16,7 +16,7 @@ import { cn } from "@plane/utils";
 import { messageOf, remoteOf } from "./player";
 import type { TPlayerCommand } from "./player";
 import { EMOJI, PROVIDER_NAME, VIDEO_REACTIONS, stillness, usePoster } from "./shared";
-import type { TVideoReaction } from "./shared";
+import type { TReference, TVideoReaction } from "./shared";
 
 /** What goes over a video: it reads on a light one and on black. */
 const OVER = "bg-black/45 text-on-color ring-1 ring-white/25 backdrop-blur-sm";
@@ -24,6 +24,8 @@ const ROUND =
   "grid size-10 flex-shrink-0 place-items-center rounded-full bg-black/45 text-on-color ring-1 ring-white/25 backdrop-blur-sm transition-transform hover:scale-110 active:scale-95 disabled:pointer-events-none disabled:opacity-30";
 /** Two taps this close are one: "me encanta", like on the phone. */
 const DOUBLE_TAP = 280;
+/** Without a word from a player in this long, it isn't going to play here. */
+const PATIENCE = 12_000;
 
 /** Instagram's embed is a card: the video goes under its header, whole inside a box of up to 4:5. */
 const CARD = { header: 54, footer: 320, tallest: 1.25 };
@@ -84,6 +86,7 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
   // what is written with `/p/` can be a square: its cover says
   const [ratio, setRatio] = useState(video.vertical ? 16 / 9 : 9 / 16);
   const poster = usePoster(video);
+  const slide = useRef<HTMLElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   // the player starts with the sound as it was; from there it is told
   const [remote, setRemote] = useState(() => remoteOf(video, sound));
@@ -98,10 +101,13 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
       remote && frame.current?.contentWindow?.postMessage(remote.say(command), remote.origin),
     [remote]
   );
+  const silence = useRef<number | undefined>(undefined);
   const onNews = useEffectEvent((event: MessageEvent) => {
     if (!remote || event.source !== frame.current?.contentWindow) return;
     const message = messageOf(event.data);
-    const news = message && remote.read(message);
+    if (!message) return;
+    window.clearTimeout(silence.current);
+    const news = remote.read(message);
     if (news === "ready") {
       say(sound ? "unmute" : "mute");
       say("play");
@@ -113,6 +119,10 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
       say("play");
     } else if (news === "failed") setFailed(true);
   });
+  const onSilence = useEffectEvent(() => {
+    // the ones that aren't told anything don't answer either: that they loaded is enough
+    if (remote || !loaded) setFailed(true);
+  });
   const startOver = useEffectEvent(() => {
     setRemote(remoteOf(video, sound));
     setLoaded(false);
@@ -122,15 +132,20 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
   useEffect(() => {
     if (!active) return;
     startOver();
+    silence.current = window.setTimeout(() => onSilence(), PATIENCE);
     window.addEventListener("message", onNews);
-    return () => window.removeEventListener("message", onNews);
+    // what had the focus in the one before went with it
+    if (document.activeElement === document.body) slide.current?.focus({ preventScroll: true });
+    return () => {
+      window.clearTimeout(silence.current);
+      window.removeEventListener("message", onNews);
+    };
   }, [active]);
   useEffect(() => {
     if (active && loaded) say(sound ? "unmute" : "mute");
   }, [active, loaded, sound, say]);
 
   // some players take the focus when they start, and with it the arrows and Escape: it comes back
-  const slide = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!active || (!remote && !card)) return;
     const back = () =>
@@ -141,8 +156,12 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
     return () => window.removeEventListener("blur", back);
   }, [active, remote, card]);
 
+  const reactedAt = useRef(0);
   const react = (value: TVideoReaction) => {
     if (!onReact) return;
+    // two quick touches on the same one mean it twice, not that they changed their mind
+    if (reaction === value && Date.now() - reactedAt.current < 600) return;
+    reactedAt.current = Date.now();
     onReact(reaction === value ? null : value);
     if (reaction !== value) setBurst({ emoji: EMOJI[value], id: Date.now() });
   };
@@ -152,7 +171,9 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
   };
   const tap = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(tap.current), []);
-  const onTap = () => {
+  const onTap = (event: MouseEvent) => {
+    // from the keyboard there are no double touches
+    if (event.detail === 0) return toggle();
     if (tap.current !== undefined) {
       window.clearTimeout(tap.current);
       tap.current = undefined;
@@ -198,7 +219,7 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
         <div
           style={{ "--ratio": ratio, aspectRatio: 1 / ratio } as CSSProperties}
           // as big as it fits, whole; on a computer it leaves room for what is beside it
-          className="relative w-[min(100cqw,calc(100cqh/var(--ratio)))] overflow-hidden bg-black md:w-[min(1100px,calc(100cqw-14rem),calc((100cqh-3rem)/var(--ratio)))] md:rounded-lg"
+          className="relative w-[min(100cqw,calc(100cqh/var(--ratio)))] overflow-hidden bg-black md:w-[min(1100px,calc(100cqw-20rem),calc((100cqh-3rem)/var(--ratio)))] md:rounded-lg"
         >
           {poster && (
             <img
@@ -238,7 +259,7 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
             />
           )}
           {failed && (
-            <p className="absolute inset-x-6 top-1/2 z-[1] -translate-y-1/2 rounded-lg bg-black/70 p-4 text-center text-14">
+            <p className="absolute top-1/2 right-20 left-6 z-[1] -translate-y-1/2 rounded-lg bg-black/70 p-4 text-center text-14 md:right-6">
               {t("zil_video.failed", { provider: name })}
             </p>
           )}
@@ -257,11 +278,16 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
               )}
             </button>
           )}
+          {active && !loaded && !failed && (
+            <span className="pointer-events-none absolute inset-0 z-[1] grid place-items-center">
+              <LoaderCircle className="size-8 animate-spin text-on-color" aria-hidden="true" />
+            </span>
+          )}
           {burst && <Burst key={burst.id} emoji={burst.emoji} onDone={() => setBurst(null)} />}
         </div>
 
         {/* what they think of it, at hand of the thumb */}
-        <div className="absolute right-1 bottom-24 z-[2] flex flex-col items-center gap-2.5 md:right-auto md:bottom-6 md:left-full md:ml-4">
+        <div className="absolute right-1 bottom-24 z-[2] flex flex-col items-center gap-2.5 md:right-auto md:bottom-6 md:left-full md:ml-4 [@media(max-height:560px)]:bottom-3 [@media(max-height:560px)]:gap-1">
           {onReact
             ? VIDEO_REACTIONS.map((item) => (
                 <button
@@ -283,7 +309,9 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
                   >
                     {item.emoji}
                   </span>
-                  <span className="[text-shadow:0_1px_3px_rgb(0_0_0/0.9)]">{t(`zil_video.reaction.${item.key}`)}</span>
+                  <span className="[text-shadow:0_1px_3px_rgb(0_0_0/0.9)] [@media(max-height:560px)]:hidden">
+                    {t(`zil_video.reaction.${item.key}`)}
+                  </span>
                 </button>
               ))
             : reaction && (
@@ -314,7 +342,7 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
 }
 
 type Props = {
-  videos: TVideoEmbed[];
+  videos: TReference[];
   /** the one it opens on, or null while closed */
   start: number | null;
   onClose: () => void;
@@ -344,6 +372,24 @@ export function VideoFeed({ videos, start, onClose, reactions, onReact }: Props)
     },
     [start]
   );
+  // Back closes this and stays on the script, like on any phone: it has its own step in the history
+  const close = () => {
+    if (window.history.state?.videoFeed) window.history.back();
+    else onClose();
+  };
+  const onBack = useEffectEvent(onClose);
+  useEffect(() => {
+    if (!open) return;
+    if (!window.history.state?.videoFeed) window.history.pushState({ ...window.history.state, videoFeed: true }, "");
+    const leave = () => onBack();
+    window.addEventListener("popstate", leave);
+    return () => window.removeEventListener("popstate", leave);
+  }, [open]);
+  const end = useRef<HTMLElement>(null);
+  const atEnd = at === videos.length;
+  useEffect(() => {
+    if (atEnd && document.activeElement === document.body) end.current?.focus({ preventScroll: true });
+  }, [atEnd]);
   const last = onReact ? videos.length : videos.length - 1;
   const go = (to: number) => {
     const box = scroller.current;
@@ -357,7 +403,7 @@ export function VideoFeed({ videos, start, onClose, reactions, onReact }: Props)
     if (event.key === "Escape") {
       // it closes only this, not what is under it, wherever the focus is
       event.stopImmediatePropagation();
-      onClose();
+      close();
       return;
     }
     const step = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[event.key];
@@ -381,14 +427,14 @@ export function VideoFeed({ videos, start, onClose, reactions, onReact }: Props)
     return () => window.removeEventListener("resize", keepPlace);
   }, [open]);
 
-  const reacted = videos.filter((video) => reactions[video.url]).length;
-  const pending = videos.findIndex((video) => !reactions[video.url]);
+  const reacted = videos.filter((video) => reactions[video.line]).length;
+  const pending = videos.findIndex((video) => !reactions[video.line]);
   const current = videos[at];
   return (
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next) close();
       }}
     >
       <Dialog.Portal>
@@ -410,12 +456,17 @@ export function VideoFeed({ videos, start, onClose, reactions, onReact }: Props)
                 active={index === at}
                 sound={sound}
                 onSound={setSound}
-                reaction={reactions[video.url]}
-                onReact={onReact && ((reaction) => onReact(video.url, reaction))}
+                reaction={reactions[video.line]}
+                onReact={onReact && ((reaction) => onReact(video.line, reaction))}
               />
             ))}
             {onReact && (
-              <section className="flex h-full snap-start snap-always flex-col items-center justify-center gap-5 px-6 text-center">
+              <section
+                ref={end}
+                tabIndex={-1}
+                inert={!atEnd}
+                className="flex h-full snap-start snap-always flex-col items-center justify-center gap-5 px-6 text-center outline-none"
+              >
                 <p className="text-24 font-medium">{t("zil_video.end_title")}</p>
                 <p className="text-14">
                   {reacted === videos.length
@@ -434,7 +485,7 @@ export function VideoFeed({ videos, start, onClose, reactions, onReact }: Props)
                   )}
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={close}
                     className="rounded-full bg-accent-primary px-5 py-2.5 text-14 font-medium"
                   >
                     {t("zil_video.back")}
@@ -446,12 +497,7 @@ export function VideoFeed({ videos, start, onClose, reactions, onReact }: Props)
 
           {/* always there: where they are, the sound and the way out */}
           <div className="pointer-events-none absolute inset-x-0 top-0 z-[3] flex items-center justify-between gap-3 p-3">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t("close")}
-              className={cn(ROUND, "pointer-events-auto")}
-            >
+            <button type="button" onClick={close} aria-label={t("close")} className={cn(ROUND, "pointer-events-auto")}>
               <X className="size-5" />
             </button>
             {current && (

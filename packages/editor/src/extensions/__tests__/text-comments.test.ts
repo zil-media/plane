@@ -8,7 +8,7 @@ import { Editor } from "@tiptap/core";
 import { Slice } from "@tiptap/pm/model";
 import { StarterKit } from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTextComments } from "../text-comments";
+import { createTextComments, samePassage } from "../text-comments";
 import type { TTextComments } from "../text-comments";
 import { UniqueID } from "../unique-id/extension";
 
@@ -140,18 +140,49 @@ describe("what isn't writing it again", () => {
       editor.state.doc.forEach((node) => (found[node.textContent] = node.attrs.id));
       return found;
     };
-    select("Hook", "uno");
+    cutAndPaste("Hook", "uno");
+    expect(ids()).toMatchObject({ Hook: "a", uno: "b", Cierre: "c", fin: "d" });
+    // two that say the same are still two
+    await open(
+      '<h2 data-id="a">Escena</h2><p data-id="x">1</p><h2 data-id="b">Escena</h2><p data-id="y">2</p><p>fin</p>'
+    );
+    cutAndPaste("Escena", "2");
+    const order: string[] = [];
+    editor.state.doc.forEach((node) => node.textContent && order.push(`${node.textContent}:${node.attrs.id}`));
+    expect(order.slice(-4)).toEqual(["Escena:a", "1:x", "Escena:b", "2:y"]);
+  });
+
+  const cutAndPaste = (from: string, to: string) => {
+    select(from, to);
     const slice = editor.state.selection.content();
     for (const { props } of editor.state.plugins)
       (props.handleDOMEvents?.cut as ((view: unknown) => void) | undefined)?.(editor.view);
     editor.view.dispatch(editor.state.tr.deleteSelection());
     const pasted = Slice.fromJSON(
       editor.schema,
-      JSON.parse(JSON.stringify(slice).replace(/"id":"[ab]"/g, '"id":null'))
+      JSON.parse(JSON.stringify(slice).replace(/"id":"[^"]*"/g, '"id":null'))
     );
     const end = editor.state.doc.content.size;
     editor.view.dispatch(editor.state.tr.replaceRange(end, end, pasted).setMeta("paste", true));
-    expect(ids()).toMatchObject({ Hook: "a", uno: "b", Cierre: "c", fin: "d" });
+  };
+
+  it("a whole part pasted on the title of another doesn't join it", async () => {
+    await open('<h2 data-id="a">Hook</h2><p data-id="b">uno</p><h2 data-id="c">Cierre</h2><p data-id="d">fin</p>');
+    const part = editor.schema.nodeFromJSON({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Nuevo" }] },
+        { type: "paragraph", content: [{ type: "text", text: "dice" }] },
+      ],
+    }).content;
+    const paste = (pos: number) => {
+      editor.commands.setTextSelection(pos);
+      for (const { props } of editor.state.plugins)
+        if (props.handlePaste?.call({} as never, editor.view, {} as never, new Slice(part, 1, 1))) return;
+    };
+    paste(at("Hook"));
+    paste(at("uno", true));
+    expect(editor.getText({ blockSeparator: "|" })).toBe("Nuevo|dice|Hook|uno|Nuevo|dice|Cierre|fin");
   });
 
   it("moving it takes its comment along", async () => {
@@ -254,6 +285,18 @@ describe("tying a comment to where its passage reads", () => {
     editor.commands.setTextSelection({ from: second - 3, to: second });
     editor.view.coordsAtPos = () => ({ top: 0, bottom: 0, left: 0, right: 0 });
     expect(comments.selection()).toMatchObject({ quote: "sol", block: "p1", nth: 1 });
+  });
+});
+
+describe("whether a passage changed", () => {
+  it("doesn't mind what the client's page adds", () => {
+    expect(samePassage("Hola a todos\nEn pantalla\nFIRMÁ YA", "Hola a todos\nEn pantalla: FIRMÁ YA")).toBe(true);
+    expect(samePassage("Hola\nTranquila", "Hola\nImagen: Tranquila")).toBe(true);
+    expect(samePassage("nuestros precios hoy", "nuestros precios (https://a.com/x) hoy")).toBe(true);
+  });
+  it("sees a comma and a word", () => {
+    expect(samePassage("Hola, a todos", "Hola a todos")).toBe(false);
+    expect(samePassage("Hola\nFIRMÁ HOY", "Hola\nEn pantalla: FIRMÁ YA")).toBe(false);
   });
 });
 

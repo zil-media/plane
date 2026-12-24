@@ -81,6 +81,7 @@ export function missingOf(script: TZilScript): ("title" | "publish_date" | "hook
 
 /** What "Insertar" adds, with its title already in place. */
 export const INSERTS = [
+  { key: "voice", html: `<h3>${SCRIPT_TITLES.voice}</h3><p></p>`, where: "block" },
   { key: "screen", html: `<h3>${SCRIPT_TITLES.screen}</h3><p></p>`, where: "block" },
   { key: "visual", html: `<h3>${SCRIPT_TITLES.visual}</h3><p></p>`, where: "block" },
   { key: "part", html: "<h2></h2><p></p>", where: "section" },

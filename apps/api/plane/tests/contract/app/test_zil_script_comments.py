@@ -42,9 +42,9 @@ from plane.tests.contract.app.test_zil_scripts import (  # noqa: F401 (fixtures)
     versions,
     write,
 )
-from plane.space.views.zil_portal import _script_copy
 from plane.utils.zil_client_portal import post_gaps
-from plane.utils.zil_scripts import ScriptError, approved_copies, delete_script
+from plane.utils.zil_publication_sheet import client_copy, record_approval, sheet_of
+from plane.utils.zil_scripts import ScriptError, delete_script
 
 MARK = '<span data-comment-id="{}">{}</span>'
 
@@ -629,7 +629,8 @@ class TestRoundTrip:
         batch = new_batch(cm, workspace, kfc.project, count=1)
         first = write(batch["scripts"][0])
         hook, body, *rest = first["parts"]
-        hook = {**hook, "voice": "La firma vale"}
+        hook, body = {**hook, "voice": "La firma vale"}, {**body, "voice": "Mirá el precio"}
+        rest[0] = {**rest[0], "voice": "Cierre 🔥 total"}
         asks = [{"id": "q1", "text": "¿Grabamos el lunes?"}, {"id": "q2", "text": "¿Con logo?"}]
         save(cm, workspace, kfc.project, batch, {**first, "parts": [hook, body, *rest], "questions": asks})
         script = listed(cm, workspace, kfc.project)
@@ -637,11 +638,14 @@ class TestRoundTrip:
         base = portal_url(kfc.project, f"{batch['id']}/")
         said = [
             {"id": "a", "part_id": hook["id"], "quote": "La firma vale", "text": "Uno"},
-            {"id": "b", "part_id": body["id"], "quote": "firma", "text": "Dos"},
+            {"id": "b", "part_id": body["id"], "quote": "el precio", "text": "Dos"},
+            {"id": "c", "part_id": rest[0]["id"], "quote": "erre 🔥", "text": "Tres"},
         ]
         answer = {"decision": "", "comments": said, "answers": {"q1": "Sí", "q2": "No"}, "version": 1}
         assert cliente.put(f"{base}{script['id']}/verdict/", answer, format="json").status_code == 200
-        parts = [{**body, "voice": "Confirmamos"}, *rest, {**hook, "id": "pasted"}]
+        # words that are gone don't look for others like them, and half a word or an emoji is still there
+        close = {**rest[0], "voice": "Cierre 🔥 total: el precio"}
+        parts = [{**body, "voice": "Confirmamos"}, close, {**hook, "id": "pasted"}]
         asks = [{"id": "q1", "text": "¿Bajamos el precio?"}, asks[1]]
         save(cm, workspace, kfc.project, batch, {**script, "parts": parts, "questions": asks})
         send(cm, workspace, kfc.project, batch, script)
@@ -650,8 +654,18 @@ class TestRoundTrip:
         assert verdict["answers"] == {"q2": "No"}
         assert [(c["part_id"], c["quote"]) for c in verdict["comments"]] == [
             ("pasted", "La firma vale"),
-            ("pasted", "firma"),
+            (body["id"], ""),
+            (rest[0]["id"], "erre 🔥"),
         ]
+        cliente.put(
+            f"{base}{script['id']}/verdict/", {"decision": "discarded", "reason": "No va", "version": 2}, format="json"
+        )
+        cliente.put(
+            f"{base}{script['id']}/verdict/", {"decision": "approved", "reason": "No va", "version": 2}, format="json"
+        )
+        cliente.post(f"{base}send/", {"confirm": True}, format="json")
+        sent = next(v for v in versions(cm, workspace, kfc.project, batch, script) if v["number"] == 2)
+        assert sent["feedback"]["decision"] == "approved" and sent["feedback"]["reason"] == ""
 
     @pytest.mark.django_db
     def test_the_client_comments_on_the_copy_and_reads_it_on_the_post(self, workspace, kfc, cm, cliente):
@@ -680,16 +694,13 @@ class TestRoundTrip:
         send(cm, workspace, kfc.project, batch, script)
         assert reviewed()["changes"] == {"copy": {"voice": "Vení hoy a KFC"}}
 
-        issue = Issue.objects.get(pk=now["issue_id"])
-        assert "copy" in post_gaps(issue)
         cliente.put(f"{base}{script['id']}/verdict/", {"decision": "approved", "version": 2}, format="json")
         cliente.post(f"{base}send/", {"confirm": True}, format="json")
+        # what the team goes on writing is not what they approved: they read, and approve, the same text
+        boxes["copy"] = {"text": "Nunca enviado", "client_visible": True}
+        save(cm, workspace, kfc.project, batch, {**now, "boxes": boxes})
+        issue = Issue.objects.get(pk=now["issue_id"])
         assert "copy" not in post_gaps(issue)
-        assert _script_copy(issue) == [{"networks": [], "text": "Vení a KFC"}]
-        # the description, when it says something, is what they read
-        issue.description_html = "<p>Otro</p>"
-        assert _script_copy(issue) is None
-        # and one the team hides is not shown there either
-        hidden = {"boxes": {"copy": {"text": "x", "client_visible": False}}}
-        ZilScriptVersion.objects.filter(script_id=script["id"], number=2).update(content=hidden)
-        assert approved_copies([issue.id]) == {}
+        assert client_copy(issue) == [{"networks": [], "text": "Vení a KFC"}]
+        record_approval(issue)
+        assert sheet_of(issue).text == "Vení a KFC"

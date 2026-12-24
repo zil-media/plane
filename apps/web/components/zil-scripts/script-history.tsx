@@ -226,6 +226,8 @@ type Props = {
   batchId: string;
   script: TZilScript;
   onClose: () => void;
+  /** saves what is on screen; whether it did: without it, restoring would lose it */
+  onBeforeRestore: () => Promise<boolean>;
   onRestored: (script: TZilScript) => void;
 };
 
@@ -234,7 +236,8 @@ type Props = {
  * and each person's stretches of work, with who and when); in the middle the picked one with what
  * changed against the one before (marked as whole parts), and "Restaurar esta versión".
  */
-export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, onClose, onRestored }: Props) {
+export function ZilScriptHistory(props: Props) {
+  const { workspaceSlug, projectId, batchId, script, onClose, onBeforeRestore, onRestored } = props;
   const { t, currentLocale } = useTranslation();
   const { data, mutate } = useSWR(`ZIL_SCRIPT_VERSIONS_${script.id}`, () =>
     service.versions(workspaceSlug, projectId, batchId, script.id)
@@ -255,6 +258,12 @@ export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, on
   const restore = async () => {
     if (!version) return;
     setRestoring(true);
+    if (!(await onBeforeRestore())) {
+      setRestoring(false);
+      setConfirming(false);
+      setToast({ type: "error", title: t("zil_scripts.history.restore_unsaved") });
+      return;
+    }
     try {
       const restored = await service.restoreVersion(workspaceSlug, projectId, batchId, script.id, version.id);
       onRestored(restored);

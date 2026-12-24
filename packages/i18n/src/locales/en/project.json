@@ -1018,7 +1018,7 @@
     "pause": "Pause",
     "mute": "Mute",
     "unmute": "Turn on sound",
-    "start": "Scroll through them",
+    "start": "{count, plural, one{Watch the reference} other{Scroll through them}}",
     "resume": "Keep scrolling",
     "end_title": "That was all of them",
     "end_pending": "{count, plural, one{One has no reaction. You can leave it or watch it again.} other{# have no reaction. You can leave them or watch them again.}}",
@@ -1039,7 +1039,7 @@
       "dislike": "Not for us"
     },
     "client_reacted": "Client: {reaction}",
-    "react_prompt": "Leave an emoji on each one: {done} of {total}",
+    "react_prompt": "{total, plural, one{Leave an emoji: tell us what you think} other{Leave an emoji on each one: {done} of {total}}}",
     "all_reacted": "You reacted to all of them, thanks. The team gets it with your review."
   },
   "zil_portal": {
@@ -1287,6 +1287,7 @@
       "hide_before": "Hide how it was",
       "before": "Before:",
       "new_version": "The team sent a new version of {title}. Read it and decide again. What you commented is still there.",
+      "save_error": "We couldn't save your last decision. We'll try again when you send.",
       "no_more_changes": "You can't ask for changes on this script any more: approve or discard it.",
       "errors": {
         "changes_closed": "Changes can't be asked for on one of the scripts any more. Approve or discard it and send again.",
@@ -1430,6 +1431,7 @@
       "sent_item": "v{version} · sent to the client",
       "restore": "Restore this version",
       "restore_title": "Restore this version?",
+      "restore_unsaved": "What you wrote couldn't be saved yet, so nothing was restored. Try again once it says “Saved”.",
       "restore_text": "It becomes the script's text. The current text stays in the history, and the client sees nothing until you send it.",
       "restored": "Version restored. Check it and send it when it's ready.",
       "aside": "not saved",
@@ -1446,7 +1448,7 @@
     "unsent_hint": "You changed the script since the v{version} the client has. \"Send\" sends them v{next}.",
     "unsent": "Not sent",
     "conflict": "This script changed on another screen while you were writing. We loaded that version; what you wrote is in the History.",
-    "deleted_meanwhile": "Someone deleted this script while you were writing it.",
+    "deleted_meanwhile": "Someone deleted this script while you were writing it. The last thing you wrote wasn't saved.",
     "import": {
       "open": "Import scripts",
       "title": "Import scripts",
@@ -1517,6 +1519,7 @@
       },
       "insert": "Insert",
       "insert_part": "New part",
+      "insert_voice": "Voice",
       "insert_screen": "On screen",
       "insert_visual": "Image",
       "insert_questions": "To confirm with the client",

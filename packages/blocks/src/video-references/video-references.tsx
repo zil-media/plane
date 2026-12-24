@@ -13,8 +13,15 @@ import { cn, videoEmbedOf } from "@plane/utils";
 // local imports
 import { FeedEntry } from "./feed-entry";
 import { EMOJI, PROVIDER_NAME, usePoster } from "./shared";
-import type { TVideoReaction } from "./shared";
+import type { TReference, TVideoReaction } from "./shared";
 import { VideoFeed } from "./video-feed";
+
+/** The video of a line: its link, with whatever was noted beside it ("… me gusta el ritmo"). */
+function referenceOf(line: string): TReference | null {
+  const link = /https?:\/\/\S+/.exec(line)?.[0];
+  const video = link ? videoEmbedOf(link) : null;
+  return video && { ...video, line };
+}
 
 const isLink = (line: string) => /^https?:\/\/\S+$/.test(line);
 
@@ -94,13 +101,13 @@ export function VideoReferences({ lines, withOthers = false, compact = false, re
   const [at, setAt] = useState<number | null>(null);
   // the same line pasted twice shows once
   const unique = [...new Set(lines.map((line) => line.trim()).filter(Boolean))];
-  const all = unique.map(videoEmbedOf);
+  const all = unique.map(referenceOf);
   const videos = [
-    ...new Map(all.filter((video): video is TVideoEmbed => !!video).map((video) => [video.src, video])).values(),
+    ...new Map(all.filter((video): video is TReference => !!video).map((video) => [video.src, video])).values(),
   ];
   const others = withOthers ? unique.filter((_, index) => !all[index]) : [];
   if (videos.length === 0 && others.length === 0) return null;
-  const reacted = videos.filter((video) => reactions[video.url]).length;
+  const reacted = videos.filter((video) => reactions[video.line]).length;
   return (
     <div className="space-y-3">
       {onReact &&
@@ -111,7 +118,7 @@ export function VideoReferences({ lines, withOthers = false, compact = false, re
           <FeedEntry
             videos={videos}
             reacted={reacted}
-            onOpen={() => setAt(videos.findIndex((video) => !reactions[video.url]))}
+            onOpen={() => setAt(videos.findIndex((video) => !reactions[video.line]))}
           />
         ))}
       {videos.length > 0 && (
@@ -129,7 +136,7 @@ export function VideoReferences({ lines, withOthers = false, compact = false, re
               key={video.src}
               video={video}
               number={index + 1}
-              reaction={reactions[video.url]}
+              reaction={reactions[video.line]}
               onOpen={() => setAt(index)}
             />
           ))}

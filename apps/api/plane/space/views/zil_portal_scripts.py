@@ -128,6 +128,8 @@ class PortalScriptVerdictEndpoint(PortalBaseEndpoint):
             return _denied(exc)
         if not is_client:
             return _client_only()
+        if not isinstance(request.data, dict):
+            return Response({"error": "Invalid verdict"}, status=status.HTTP_400_BAD_REQUEST)
         script = client_scripts(project).filter(batch_id=batch_id, pk=script_id).first()
         if script is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)

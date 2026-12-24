@@ -1018,7 +1018,7 @@
     "pause": "Pausar",
     "mute": "Silenciar",
     "unmute": "Activar sonido",
-    "start": "Verlas scrolleando",
+    "start": "{count, plural, one{Ver la referencia} other{Verlas scrolleando}}",
     "resume": "Seguir scrolleando",
     "end_title": "Esas eran todas",
     "end_pending": "{count, plural, one{Te queda una sin reacción. Podés dejarla así o volver a verla.} other{Te quedan # sin reacción. Podés dejarlas así o volver a verlas.}}",
@@ -1039,7 +1039,7 @@
       "dislike": "No va"
     },
     "client_reacted": "Cliente: {reaction}",
-    "react_prompt": "Dejale un emoji a cada una: {done} de {total}",
+    "react_prompt": "{total, plural, one{Dejale un emoji: contanos qué te parece} other{Dejale un emoji a cada una: {done} de {total}}}",
     "all_reacted": "Reaccionaste a todas, gracias. Le llega al equipo con tu revisión."
   },
   "zil_portal": {
@@ -1287,6 +1287,7 @@
       "hide_before": "Ocultar cómo estaba",
       "before": "Antes:",
       "new_version": "El equipo mandó una versión nueva de {title}. Leela y decidí de nuevo. Lo que comentaste sigue ahí.",
+      "save_error": "No pudimos guardar tu última decisión. Seguimos intentando al enviar.",
       "no_more_changes": "Ya no podés pedir cambios en este guion: aprobalo o descartalo.",
       "errors": {
         "changes_closed": "En algún guion ya no se pueden pedir cambios. Aprobalo o descartalo y volvé a enviar.",
@@ -1430,6 +1431,7 @@
       "sent_item": "v{version} · enviada al cliente",
       "restore": "Restaurar esta versión",
       "restore_title": "¿Restaurar esta versión?",
+      "restore_unsaved": "Lo que escribiste todavía no se pudo guardar, así que no restauramos nada. Probá de nuevo cuando diga «Guardado».",
       "restore_text": "Pasa a ser el texto del guion. El texto de ahora queda guardado en el historial, y el cliente no ve nada hasta que lo envíes.",
       "restored": "Restauramos la versión. Revisala y enviala cuando esté lista.",
       "aside": "no se guardó",
@@ -1446,7 +1448,7 @@
     "unsent_hint": "Cambiaste el guion desde la v{version} que tiene el cliente. «Enviar» le manda la v{next}.",
     "unsent": "Sin enviar",
     "conflict": "Este guion cambió en otra pantalla mientras escribías. Cargamos esa versión; lo que escribiste quedó en el Historial.",
-    "deleted_meanwhile": "Alguien borró este guion mientras lo escribías.",
+    "deleted_meanwhile": "Alguien borró este guion mientras lo escribías. Lo último que escribiste no se guardó.",
     "import": {
       "open": "Importar guiones",
       "title": "Importar guiones",
@@ -1517,6 +1519,7 @@
       },
       "insert": "Insertar",
       "insert_part": "Tramo nuevo",
+      "insert_voice": "Voz",
       "insert_screen": "En pantalla",
       "insert_visual": "Imagen",
       "insert_questions": "Para confirmar con el cliente",

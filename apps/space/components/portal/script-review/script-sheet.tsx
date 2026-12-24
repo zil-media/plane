@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { ChevronDown, CircleHelp, MessageSquare, Trash2 } from "lucide-react";
+import { v4 as uuidv4 } from "uuid";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
@@ -22,6 +23,23 @@ import { cn } from "@plane/utils";
 
 const TEXTAREA =
   "w-full resize-none rounded-md border border-subtle bg-surface-1 p-3 text-13 text-primary placeholder:text-placeholder focus:border-accent-strong focus:outline-none";
+
+/** The part id of the post's copy, which is read and commented on like one more. */
+const COPY = "copy";
+const copyOf = (script: Pick<TZilPortalScript, "sections">) =>
+  script.sections.find((section) => section.kind === "copy")?.text;
+
+/** What the client reads and comments on, part by part, as plain text. */
+export const readable = (script: Pick<TZilPortalScript, "parts" | "sections">) => {
+  const copy = copyOf(script);
+  return [
+    ...script.parts.map(({ id, voice, screen, visual }) => ({
+      id,
+      text: [voice, screen, visual].filter(Boolean).join("\n"),
+    })),
+    ...(copy ? [{ id: COPY, text: copy }] : []),
+  ];
+};
 
 /** Where `words` read in `text`, each time. */
 function placesOf(text: string, words: string) {
@@ -128,10 +146,6 @@ function ScriptPart({
     if (quote && text.trim()) open.set(part.id, { part_id: part.id, ...about, text: text.trim() });
     else open.delete(part.id);
   });
-  useEffect(() => {
-    const open = unadded?.current;
-    return () => void open?.delete(part.id);
-  }, [unadded, part.id]);
   const add = () => {
     if (!quote || !text.trim()) return;
     onComment({ part_id: part.id, ...about, text: text.trim() });
@@ -181,12 +195,12 @@ function ScriptPart({
         className="mt-1 space-y-1.5"
       >
         {part.voice && (
-          <p className="text-14 leading-relaxed whitespace-pre-wrap text-primary">
+          <p className="text-14 leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-primary">
             <Marked text={part.voice} comments={comments} />
           </p>
         )}
         {part.screen && (
-          <p className="text-13 leading-relaxed whitespace-pre-wrap text-secondary">
+          <p className="text-13 leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-secondary">
             <span data-label className="text-tertiary">
               {t("zil_portal.scripts.part_on_screen")}:{" "}
             </span>
@@ -194,7 +208,7 @@ function ScriptPart({
           </p>
         )}
         {part.visual && (
-          <p className="text-13 leading-relaxed whitespace-pre-wrap text-secondary">
+          <p className="text-13 leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-secondary">
             <span data-label className="text-tertiary">
               {t("zil_portal.scripts.part_visual")}:{" "}
             </span>
@@ -270,7 +284,8 @@ type Props = {
   editable: boolean;
   /** false when the script's window for changes closed: the client can't comment on passages */
   commentable?: boolean;
-  onChange: (verdict: TZilPortalScriptVerdict) => void;
+  /** `now`: it is one touch, not typing that goes on */
+  onChange: (verdict: TZilPortalScriptVerdict, now?: boolean) => void;
   /** the comments being written, not added yet, by part */
   unadded?: TUnadded;
 };
@@ -283,7 +298,7 @@ type Props = {
 export function PortalScriptSheet({ script, verdict, editable, commentable = true, onChange, unadded }: Props) {
   const { t } = useTranslation();
   const comment = (value: Omit<TZilPortalScriptComment, "id">) =>
-    onChange({ ...verdict, comments: [...verdict.comments, { ...value, id: crypto.randomUUID() }] });
+    onChange({ ...verdict, comments: [...verdict.comments, { ...value, id: uuidv4() }] });
   const removeComment = (id: string) =>
     onChange({ ...verdict, comments: verdict.comments.filter((item) => item.id !== id) });
   // the references stay open (the client has to see them); how it will be shot folds
@@ -293,12 +308,12 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
     .filter((section) => !!section)
     .filter((section) => !section.text);
   // the post's copy, one more thing to read and comment on
-  const copy = script.sections.find((section) => section.kind === "copy")?.text;
+  const copy = copyOf(script);
   const parts = copy
     ? [
         ...script.parts,
         {
-          id: "copy",
+          id: COPY,
           label: t("zil_portal.scripts.section.copy"),
           time: null,
           voice: copy,
@@ -312,7 +327,7 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
         const reactions = { ...verdict.reactions };
         if (reaction) reactions[link] = reaction;
         else delete reactions[link];
-        onChange({ ...verdict, reactions });
+        onChange({ ...verdict, reactions }, true);
       }
     : undefined;
 
@@ -348,27 +363,30 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
       </header>
 
       {/* on a new version: what the client asked for on the one before */}
-      {script.previous_feedback && (
-        <section className="space-y-2 rounded-md border border-subtle bg-layer-1 p-4">
-          <h5 className="text-13 font-medium text-primary">
-            {t("zil_portal.scripts.asked_title", { version: script.previous_feedback.version })}
-          </h5>
-          {script.previous_feedback.comments?.map((item) => (
-            <p key={`${item.part_id}-${item.quote}-${item.text}`} className="text-13 text-secondary">
-              {item.quote && <span className="font-medium text-primary">«{item.quote}» </span>}
-              {item.text}
-            </p>
-          ))}
-          {script.previous_feedback.answers?.map((item) => (
-            <p key={item.question} className="text-13 text-secondary">
-              <span className="font-medium text-primary">{item.question}</span> {item.answer}
-            </p>
-          ))}
-          {script.previous_feedback.reason && (
-            <p className="text-13 text-secondary">{script.previous_feedback.reason}</p>
-          )}
-        </section>
-      )}
+      {script.previous_feedback &&
+        (script.previous_feedback.comments?.length ||
+          script.previous_feedback.answers?.length ||
+          script.previous_feedback.reason) && (
+          <section className="space-y-2 rounded-md border border-subtle bg-layer-1 p-4">
+            <h5 className="text-13 font-medium text-primary">
+              {t("zil_portal.scripts.asked_title", { version: script.previous_feedback.version })}
+            </h5>
+            {script.previous_feedback.comments?.map((item) => (
+              <p key={`${item.part_id}-${item.quote}-${item.text}`} className="text-13 text-secondary">
+                {item.quote && <span className="font-medium text-primary">«{item.quote}» </span>}
+                {item.text}
+              </p>
+            ))}
+            {script.previous_feedback.answers?.map((item) => (
+              <p key={item.question} className="text-13 text-secondary">
+                <span className="font-medium text-primary">{item.question}</span> {item.answer}
+              </p>
+            ))}
+            {script.previous_feedback.reason && (
+              <p className="text-13 text-secondary">{script.previous_feedback.reason}</p>
+            )}
+          </section>
+        )}
 
       {/* the script */}
       <div className="space-y-5">

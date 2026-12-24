@@ -105,6 +105,9 @@ const isReady = (script: TZilScript) => missingOf(script).length === 0 && openCl
  */
 class Autosaver {
   readonly drafts = new Map<string, TDraft>();
+  /** comments being written, by script, and notes under a comment, by comment: not sent yet */
+  readonly comments = new Map<string, TCommentDraft>();
+  readonly notes = new Map<string, string>();
   /** what the server won't take as it is: it waits for the next change instead of trying again */
   private readonly refused = new Set<string>();
   private timer: number | null = null;
@@ -118,7 +121,8 @@ class Autosaver {
     });
     // the browser asks before closing on something that isn't saved yet
     window.addEventListener("beforeunload", (event) => {
-      if (this.drafts.size === 0) return;
+      const halfWritten = [...Array.from(this.comments.values(), ({ text }) => text), ...this.notes.values()];
+      if (this.drafts.size === 0 && !halfWritten.some((text) => text.trim())) return;
       void this.flush();
       event.preventDefault();
     });
@@ -455,7 +459,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     );
   };
   // the comment being written on each script
-  const [commentDrafts, setCommentDrafts] = useState<Record<string, TCommentDraft | null>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, TCommentDraft | null>>(() =>
+    Object.fromEntries(saver.comments)
+  );
 
   // the comments go on their own, one change after another: each answer brings them all
   const commentChain = useRef<Promise<unknown>>(Promise.resolve());
@@ -1053,6 +1059,11 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
               batchId={batch.id}
               script={script}
               onClose={() => setHistoryOpen(false)}
+              onBeforeRestore={async () => {
+                // what is on screen has to be in the history first: it is what restoring promises
+                await saver.flush();
+                return !saver.drafts.has(script.id);
+              }}
               onRestored={(restored) => {
                 saver.forget(restored.id);
                 void patch(restored.id, () => restored);
@@ -1071,7 +1082,12 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   takeOwnSave={takeOwnSave}
                   onStale={(id) => setOpened((now) => ({ ...now, [id]: (now[id] ?? 0) + 1 }))}
                   draft={commentDrafts[script.id] ?? null}
-                  onDraft={(draft) => setCommentDrafts((now) => ({ ...now, [script.id]: draft }))}
+                  onDraft={(draft) => {
+                    if (draft) saver.comments.set(script.id, draft);
+                    else saver.comments.delete(script.id);
+                    setCommentDrafts((now) => ({ ...now, [script.id]: draft }));
+                  }}
+                  notes={saver.notes}
                   onComments={(change, now) => changeComments(script, change, now)}
                   onSend={() => {
                     setSendIds([script.id]);

@@ -63,7 +63,6 @@ from plane.utils.zil_client_portal import (
     STATUS_REVIEW,
     STATUS_SCHEDULED,
     can_undo_approval,
-    has_copy,
     review_for,
     post_review_status,
     publication_state,
@@ -75,7 +74,7 @@ from plane.utils.zil_client_portal import (
 
 from plane.utils.zil_portal_activity import MAX_DURATION, clean_ranges, record_post_view, record_visit, record_watch
 from plane.utils.zil_drive import check_link, drive_id, drive_ids_in, drive_media, open_stream, streamable
-from plane.utils.zil_scripts import approved_copies, approved_script_of
+from plane.utils.zil_scripts import approved_script_of
 from plane.utils.zil_publication_guard import STATE, held
 from plane.utils.zil_publication_media import of_metricool
 from plane.utils.zil_publication_sheet import client_copy, client_files, drop_approval, dropped, record_approval
@@ -415,9 +414,8 @@ class PortalPostEndpoint(PortalBaseEndpoint):
                 ),
                 **_approval(issue, review, request.user, is_client),
                 "description_html": issue.description_html or "<p></p>",
-                # the text exactly as it goes out, once the team prepared it; until then, the copy of the script
-                # they approved when the description has none (null: the description)
-                "copy": client_copy(issue) or _script_copy(issue),
+                # the text exactly as it goes out: the ficha's, or the script's copy (null: the description)
+                "copy": client_copy(issue),
                 # the script the client approved for this post, as they read it (null when there is none)
                 "script": approved_script_of(issue),
                 "media": media,
@@ -425,11 +423,6 @@ class PortalPostEndpoint(PortalBaseEndpoint):
                 "links": [{"title": row["title"], "url": row["url"]} for row in rows if not drive_id(row["url"])],
             }
         )
-
-
-def _script_copy(issue):
-    copy = None if has_copy(issue.description_html) else approved_copies([issue.id]).get(issue.id)
-    return [{"networks": [], "text": copy}] if copy else None
 
 
 def _moment(comment):

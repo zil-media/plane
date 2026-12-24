@@ -9,6 +9,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, Check, CircleAlert, Clock, MessageSquare, MessageSquarePlus, Send, X } from "lucide-react";
 import { orderBy } from "lodash-es";
 import Link from "next/link";
+import { v4 as uuidv4 } from "uuid";
 // plane imports
 import { createTextComments, scriptReader } from "@plane/editor";
 import type { EditorRefApi, TPassage, TTextComments } from "@plane/editor";
@@ -211,6 +212,8 @@ type Props = {
   /** a comment being written, kept by the panel: it outlives the document opening again */
   draft: TCommentDraft | null;
   onDraft: (draft: TCommentDraft | null) => void;
+  /** the notes being written under a comment, by comment: also kept by the panel */
+  notes: Map<string, string>;
   /** saves a change to the comments; whether it was saved. `now`: how they look until the answer comes */
   onComments: (
     change: TCommentChange,
@@ -336,7 +339,7 @@ export function ZilScriptEditor(props: Props) {
     const selection = draft ? null : textComments.selection();
     if (!selection) return;
     const { top: _top, ...passage } = selection;
-    const id = crypto.randomUUID();
+    const id = uuidv4();
     if (!textComments.add(id)) return;
     onDraft({ ...passage, id, text: "" });
     setActiveId(id);
@@ -410,10 +413,10 @@ export function ZilScriptEditor(props: Props) {
         <ReviewBar script={script} comments={comments} onNext={() => next()} onSend={onSend} />
       </div>
 
-      <div className="flex flex-1 items-start justify-center-safe gap-5 px-6 py-6">
+      <div className="flex flex-1 items-start justify-center-safe gap-3 px-4 py-6 xl:gap-5 xl:px-6">
         <article
           ref={page}
-          className="relative w-full max-w-3xl min-w-80 rounded-md border border-subtle bg-surface-1 px-8 py-10 xl:px-12"
+          className="relative w-full max-w-3xl min-w-80 rounded-md border border-subtle bg-surface-1 px-6 py-10 xl:px-12"
         >
           <header className="space-y-1">
             <div className="flex items-center gap-2">
@@ -482,7 +485,7 @@ export function ZilScriptEditor(props: Props) {
         </article>
 
         {withColumn && (
-          <aside className="w-64 flex-shrink-0 xl:w-72" aria-label={t("zil_scripts.comments.title")}>
+          <aside className="w-60 flex-shrink-0 xl:w-72" aria-label={t("zil_scripts.comments.title")}>
             <ZilScriptComments
               comments={shown}
               textComments={textComments}
@@ -497,9 +500,10 @@ export function ZilScriptEditor(props: Props) {
                 if (saved) onDraft(null);
                 return saved;
               }}
+              notes={props.notes}
               onType={(text) => draft && onDraft({ ...draft, text })}
               onCancelDraft={cancelDraft}
-              onReply={(id, text) => onComments({ add: { id: crypto.randomUUID(), text, parent: id } })}
+              onReply={(id, text) => onComments({ add: { id: uuidv4(), text, parent: id } })}
               onResolve={(id) => {
                 const quote = textComments.textOf(id);
                 const ending = { by: author, at: new Date().toISOString(), quote };

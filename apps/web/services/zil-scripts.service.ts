@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
+import { v4 as uuidv4 } from "uuid";
+// plane imports
 import { API_BASE_URL } from "@plane/constants";
 import type { TZilVideoReaction } from "@plane/types";
 // services
@@ -157,7 +159,7 @@ export type TZilScriptImport = {
 };
 
 /** This window: the same person can have a script open in two, and one doesn't write over the other. */
-const WINDOW = crypto.randomUUID();
+const WINDOW = uuidv4();
 
 /**
  * The scripts of a brand (the "Guiones" tab): batches written directly in Ops, one post per script.

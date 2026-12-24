@@ -80,7 +80,7 @@ export function FeedEntry({ videos, reacted, onOpen }: Props) {
       <Preview videos={videos} />
       <span className="min-w-0 flex-1">
         <span className="block text-14 font-medium text-primary">
-          {t(reacted === 0 ? "zil_video.start" : "zil_video.resume")}
+          {t(reacted === 0 ? "zil_video.start" : "zil_video.resume", { count: videos.length })}
         </span>
         <span className="block text-13 text-secondary">
           {t("zil_video.react_prompt", { done: reacted, total: videos.length })}

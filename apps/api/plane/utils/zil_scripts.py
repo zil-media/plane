@@ -454,11 +454,15 @@ def restore_version(script, version_id, user, window=""):
     if row is None:
         raise ScriptError("Version not found")
     with transaction.atomic():
+        # by whoever wrote it, not by who restores over it
+        last = (
+            ZilScriptVersion.objects.filter(script=script, kind=ZilScriptVersion.EDIT).order_by("-created_at").first()
+        )
         ZilScriptVersion.objects.create(
             script=script,
             kind=ZilScriptVersion.EDIT,
             content=script.content,
-            author=user,
+            author=last.author if last is not None and _same_text(last.content, script.content) else user,
             created_by=user,
             updated_by=user,
         )
@@ -1011,15 +1015,18 @@ def _read_parts(content):
     return [*parts, {"id": COPY, "voice": copy}] if copy else parts
 
 
-def approved_copies(issue_ids):
-    """{post id: copy} of the posts whose script the client approved with its copy, as they read it."""
-    rows = ZilScriptVersion.objects.filter(
-        script__issue_id__in=issue_ids,
-        script__status=ZilScript.APPROVED,
+def post_copies(issue_ids):
+    """{post id: copy} of the posts whose script has one: what goes out with the post. Of an approved script,
+    the copy they approved (never what the team went on editing); of any other, the one being written."""
+    posts = ZilScript.objects.filter(issue_id__in=issue_ids)
+    copies = dict(posts.values_list("issue_id", "content__boxes__copy__text"))
+    approved = ZilScriptVersion.objects.filter(
+        script__in=posts.filter(status=ZilScript.APPROVED),
         kind=ZilScriptVersion.SENT,
         number=F("script__version"),
-    ).values_list("script__issue_id", "content")
-    return {issue_id: copy for issue_id, content in rows if (copy := shown_copy(content))}
+    ).values_list("script__issue_id", "content__boxes__copy__text")
+    copies.update(approved)
+    return {issue_id: copy.strip() for issue_id, copy in copies.items() if isinstance(copy, str) and copy.strip()}
 
 
 def _what_changed(before, after):
@@ -1228,7 +1235,11 @@ def clean_verdict(script, raw, content=None):
         ],
         "answers": {key: _text(value, 2000) for key, value in answers.items() if key in question_ids},
         # only on the references of the copy they were sent
-        "reactions": {key: value for key, value in reactions.items() if key in references and value in REACTIONS},
+        "reactions": {
+            key: value
+            for key, value in reactions.items()
+            if key in references and isinstance(value, str) and value in REACTIONS
+        },
         "reason": _text(raw.get("reason"), 2000),
     }
 
@@ -1236,6 +1247,26 @@ def clean_verdict(script, raw, content=None):
 def _said(text):
     """The words of a text, one after another: how it is laid out doesn't make it another text."""
     return f" {' '.join(re.findall(r'\w+', str(text or '').lower()))} "
+
+
+def _part_text(part, labels=False):
+    """What a part says; with the `labels` the portal writes, when the client selected over them."""
+    fields = [("voice", ""), ("screen", "En pantalla: "), ("visual", "Imagen: ")]
+    return "\n".join(f"{label if labels else ''}{part[key]}" for key, label in fields if part.get(key))
+
+
+def _still_reads(quote, now, before):
+    """Whether what the client marked in a part (`before`) reads in it `now`."""
+    labels = bool(re.search(r"(en pantalla|imagen)\s*:", quote, re.I))
+    text, was = _part_text(now, labels), _part_text(before or {}, labels)
+    if text == was:
+        return True
+    words = _said(quote)
+    if words.strip() and words in _said(text):
+        return True
+    # half a word, or an emoji: to the letter, unless they had marked whole words ("firma" is not in "confirmamos")
+    whole = words.strip() and words in _said(was)
+    return not whole and " ".join(quote.split()) in " ".join(text.split())
 
 
 def _kept_questions(before, content):
@@ -1246,23 +1277,23 @@ def _kept_questions(before, content):
 
 def carry_over(verdict, before, content, late=()):
     """What the client wrote on a copy (`before`) goes on with the next one (`content`); what they decided is
-    up to the caller. A comment follows its words to the part they are in now, and stays without them when they
-    aren't there any more. `late`: comments that came in for the earlier copy."""
-    parts = _read_parts(content)
-    reads = {
-        part["id"]: _said(f"{part.get('voice')} En pantalla: {part.get('screen')} Imagen: {part.get('visual')}")
-        for part in parts
-    }
+    up to the caller. A comment stays on its part, without the words that aren't there any more; when the part
+    itself is gone, it goes where its words went. `late`: comments that came in for the earlier copy."""
+    parts = {part["id"]: part for part in _read_parts(content)}
+    was = {part["id"]: part for part in _read_parts(before)}
     had = {comment.get("id") for comment in verdict.comments or []}
     comments = []
     for comment in [*(verdict.comments or []), *(item for item in late if item.get("id") not in had)]:
-        own, quote = comment.get("part_id"), _said(comment.get("quote"))
-        if quote not in reads.get(own, ""):
-            moved = next((part_id for part_id, text in reads.items() if quote.strip() and quote in text), None)
-            if moved:
-                comment = {**comment, "part_id": moved, "nth": 0}
-            else:
-                comment = {**comment, "part_id": own if own in reads else next(iter(reads), ""), "quote": "", "nth": 0}
+        own, quote = comment.get("part_id"), comment.get("quote") or ""
+        if own in parts and quote and not _still_reads(quote, parts[own], was.get(own)):
+            comment = {**comment, "quote": "", "nth": 0}
+        elif own not in parts:
+            # its part is gone: with its words, if they went whole to another one
+            words = _said(quote)
+            moved = next(
+                (key for key, part in parts.items() if words.strip() and words in _said(_part_text(part))), None
+            )
+            comment = {**comment, "part_id": moved or next(iter(parts), ""), "quote": quote if moved else "", "nth": 0}
         comments.append(comment)
     verdict.comments = comments if parts else []
     questions = _kept_questions(before, content)
@@ -1296,7 +1327,12 @@ def keep_late(verdict, script, raw):
     verdict.reactions = {**(verdict.reactions or {}), **data["reactions"]}
     # why they were discarding it: there again if they still want to
     verdict.reason = verdict.reason or data["reason"]
-    carry_over(verdict, content, content, data["comments"])
+    mine = verdict.comments or []
+    verdict.comments = []
+    carry_over(
+        verdict, before, content, [item for item in data["comments"] if item["id"] not in {c["id"] for c in mine}]
+    )
+    verdict.comments = [*mine, *verdict.comments]
     if wrote(verdict) or not verdict._state.adding:
         verdict.save()
 
@@ -1343,9 +1379,9 @@ def _reactions(content, reactions):
 def _reactions_html(content, reactions):
     rows = [
         f"<li>{REACTIONS[item['reaction']]}: "
-        f'<a href="{escape(item["link"])}" target="_blank" rel="noopener noreferrer">{escape(item["link"])}</a></li>'
+        f'<a href="{escape(link[0])}" target="_blank" rel="noopener noreferrer">{escape(item["link"])}</a></li>'
         for item in _reactions(content, reactions)
-        if re.match(r"^https?://\S+$", item["link"])
+        if (link := re.search(r"https?://\S+", item["link"]))
     ]
     return f"<p>Referencias:</p><ul>{''.join(rows)}</ul>" if rows else ""
 
@@ -1405,16 +1441,17 @@ def send_review(portal, batch, user):
                     ],
                     "answers": _answers(content, verdict.answers or {}),
                     "reactions": _reactions(content, verdict.reactions or {}),
-                    "reason": verdict.reason or "",
+                    # one kept from when they were going to discard it says nothing of another decision
+                    "reason": verdict.reason if verdict.decision == "discarded" else "",
                 }
                 sent.save(update_fields=["feedback", "updated_at"])
-            if sent is not None and verdict.decision != "discarded":
+            # also on one they discarded: the team may bring it back
+            if sent is not None:
                 keep_client_comments(script, sent, user)
-            if verdict.decision != "discarded":
-                for item in verdict.comments or []:
-                    quote = escape(item.get("quote") or "")
-                    said = f"<p><strong>«{quote}»</strong></p>" if quote else ""
-                    comments.append(_comment(script, user, f"{said}{_paragraphs(item.get('text'))}"))
+            for item in verdict.comments or []:
+                quote = escape(item.get("quote") or "")
+                said = f"<p><strong>«{quote}»</strong></p>" if quote else ""
+                comments.append(_comment(script, user, f"{said}{_paragraphs(item.get('text'))}"))
             if verdict.decision == "approved":
                 script.status = ZilScript.APPROVED
                 if approved_state is not None and script.issue_id not in scheduled:

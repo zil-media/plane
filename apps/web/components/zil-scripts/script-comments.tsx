@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Check, RotateCcw } from "lucide-react";
 import { orderBy } from "lodash-es";
 // plane imports
-import { passageText } from "@plane/editor";
+import { samePassage } from "@plane/editor";
 import type { TTextComments } from "@plane/editor";
 import { useTranslation } from "@plane/i18n";
 import { Avatar } from "@makeplane/propel/components/avatar";
@@ -20,11 +20,6 @@ import { cn } from "@plane/utils";
 import type { TZilScriptComment } from "@/services/zil-scripts.service";
 
 const GAP = 10;
-
-/** A quote is kept up to a length: past this, the start says whether it is the same passage. */
-const COMPARED = 4000;
-const same = (one: string, other: string) =>
-  passageText(one).slice(0, COMPARED) === passageText(other).slice(0, COMPARED);
 
 const when = (iso: string, locale: string) =>
   iso
@@ -106,19 +101,21 @@ type CardProps = {
   active: boolean;
   /** the passage as it reads now (null once it was deleted) */
   now: string | null;
+  /** the notes being written, by comment: one half-written is still there on coming back */
+  notes: Map<string, string>;
   onReply: (text: string) => Promise<boolean>;
   onResolve: () => void;
   onReopen: () => void;
 };
 
 /** One comment beside the text. The client's stands out and asks to be taken care of; the team's is quiet. */
-function CommentCard({ comment, active, now, onReply, onResolve, onReopen }: CardProps) {
+function CommentCard({ comment, active, now, notes, onReply, onResolve, onReopen }: CardProps) {
   const { t, currentLocale } = useTranslation();
-  const [replying, setReplying] = useState(false);
+  const [replying, setReplying] = useState(() => notes.has(comment.id));
   const client = comment.from === "client";
   const author = comment.author || t("zil_scripts.comments.client");
   const passage = comment.resolved ? comment.resolved.quote : now;
-  const edited = !!comment.quote && (passage === null || !same(passage, comment.quote));
+  const edited = !!comment.quote && (passage === null || !samePassage(passage, comment.quote));
   return (
     <div
       className={cn(
@@ -207,12 +204,20 @@ function CommentCard({ comment, active, now, onReply, onResolve, onReopen }: Car
         <Composer
           placeholder={t(client ? "zil_scripts.comments.note_placeholder" : "zil_scripts.comments.reply_placeholder")}
           submitLabel={t("zil_scripts.comments.save")}
+          initial={notes.get(comment.id)}
+          onType={(text) => notes.set(comment.id, text)}
           onSubmit={async (text) => {
             const saved = await onReply(text);
-            if (saved) setReplying(false);
+            if (saved) {
+              notes.delete(comment.id);
+              setReplying(false);
+            }
             return saved;
           }}
-          onCancel={() => setReplying(false)}
+          onCancel={() => {
+            notes.delete(comment.id);
+            setReplying(false);
+          }}
         />
       ) : (
         <div className="flex items-center gap-1.5">
@@ -251,6 +256,7 @@ type Props = {
   draft: { id: string; quote: string; text: string } | null;
   /** goes up on every change of the text: the cards follow their passages */
   tick: number;
+  notes: Map<string, string>;
   onPick: (id: string | null) => void;
   onType: (text: string) => void;
   onAdd: (text: string) => Promise<boolean>;
@@ -362,6 +368,7 @@ export function ZilScriptComments(props: Props) {
             comment={comment}
             active={comment.id === picked}
             now={textComments.textOf(comment.id)}
+            notes={props.notes}
             onReply={(text) => props.onReply(comment.id, text)}
             onResolve={() => props.onResolve(comment.id)}
             onReopen={() => props.onReopen(comment.id)}

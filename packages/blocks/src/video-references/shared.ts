@@ -18,6 +18,9 @@ export const PROVIDER_NAME: Record<TVideoEmbed["provider"], string> = {
   facebook: "Facebook",
 };
 
+/** A video as the team listed it: the line it was written in is what its reaction is kept by. */
+export type TReference = TVideoEmbed & { line: string };
+
 export type TVideoReaction = "fire" | "like" | "laugh" | "wow" | "doubt" | "dislike";
 
 /** The reactions, in the order they're offered: the emoji and what it means. */

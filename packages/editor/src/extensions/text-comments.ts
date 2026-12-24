@@ -68,6 +68,29 @@ const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 export const passageText = (quote: string) =>
   plain(quote).replace(/^(en pantalla|texto en pantalla|imagen|lo que se ve|on screen|image|visual)\s*:\s*/i, "");
 
+/** The words of a passage, without what the client's page adds: labels, the address of a link. */
+const bare = (text: string, labels: boolean) =>
+  (
+    text
+      .replace(/\((?:https?:\/\/|mailto:|tel:)[^\s)]*\)/gi, "")
+      .split("\n")
+      .map((line) => (labels ? line : passageText(`${line.replace(LABEL_ALONE, "")}`)))
+      .join(" ")
+      .match(/[\p{L}\p{N}]+|\p{Extended_Pictographic}/gu) ?? []
+  ).join(" ");
+const LABEL_ALONE = /^\s*(en pantalla|texto en pantalla|imagen|lo que se ve|visual|voz)\s*:?\s*$/i;
+/** A quote is kept up to a length: past this, the start says whether it is the same passage. */
+const COMPARED = 4000;
+
+/** Whether a passage reads as when it was marked (`quote`), however each page lays it out. */
+export const samePassage = (now: string, quote: string) => {
+  const [one, other] = [now.slice(0, COMPARED), quote.slice(0, COMPARED)];
+  if (plain(one) === plain(other)) return true;
+  // the punctuation is part of what they asked about: it only gives way where there are labels or links
+  if (!/\n|:|\(https?:/i.test(quote)) return false;
+  return bare(one, true) === bare(other, true) || bare(one, false) === bare(other, false);
+};
+
 /** Some blocks' text as one line, with the position of each of its characters. */
 function lineOf(blocks: { node: ProseMirrorNode; pos: number }[]) {
   const serializers = getTextSerializersFromSchema(blocks[0]?.node.type.schema);
@@ -298,6 +321,8 @@ export function createTextComments({
                 ({ node }) => node.type.name === type && node.textContent === text && !had.has(node.attrs.id)
               );
               if (!pasted || left === pasted || left?.node.content.size) continue;
+              // two that say the same are two
+              blocks.splice(blocks.indexOf(pasted), 1);
               tr.setNodeAttribute(pasted.pos, "id", id);
               if (left) tr.setNodeAttribute(left.pos, "id", pasted.node.attrs.id);
             }
@@ -392,6 +417,37 @@ export function createTextComments({
             return tr;
           },
           props: {
+            // a whole part goes in as it is, before or after the block it is pasted on: joined to its text, two
+            // parts would be one
+            handlePaste: (view, _event, slice) => {
+              const { content } = slice;
+              const { $from, empty } = view.state.selection;
+              if (!empty || content.childCount < 2 || content.firstChild?.type.name !== "heading") return false;
+              if ($from.parent.content.size === 0) return false;
+              const at = $from.pos === $from.start(1) ? $from.before(1) : $from.after(1);
+              const tr = view.state.tr.insert(at, content);
+              tr.setSelection(TextSelection.near(tr.doc.resolve(at + content.size), -1));
+              view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
+              return true;
+            },
+            handleDrop: (view, event, slice, moved) => {
+              const { content } = slice;
+              if (content.childCount < 2 || content.firstChild?.type.name !== "heading") return false;
+              const spot = view.posAtCoords({ left: event.clientX, top: event.clientY });
+              if (!spot) return false;
+              const $at = view.state.doc.resolve(spot.pos);
+              if ($at.depth === 0) return false;
+              const { from, to } = view.state.selection;
+              // onto itself: it stays
+              if (moved && spot.pos >= from && spot.pos <= to) return true;
+              const { tr } = view.state;
+              const target = $at.pos === $at.start(1) ? $at.before(1) : $at.after(1);
+              if (moved) tr.deleteRange(from, to);
+              tr.insert(tr.mapping.map(target), content);
+              view.dispatch(tr.setMeta("uiEvent", "drop"));
+              event.preventDefault();
+              return true;
+            },
             handleDOMEvents: {
               cut: (view) => {
                 cutBlocks = [];
