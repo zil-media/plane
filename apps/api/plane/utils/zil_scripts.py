@@ -92,6 +92,8 @@ LAID_OUT = {"h2", "h3", "p", "br", "ul", "li"}
 SCRIPT_STATE = "Guion"
 APPROVED_STATE = "Producción"
 DISCARDED_STATE = "Idea"
+# marks the posts (Issue.external_source) of the scripts loaded from the documents of past months
+HISTORY_SOURCE = "carga-historica"
 NETWORK_NAMES = {label["name"] for label in NETWORK_LABELS}
 FORMAT_NAMES = {label["name"] for label in FORMAT_LABELS}
 
@@ -508,6 +510,14 @@ def _reference_reactions(script):
     return {item["link"]: item["reaction"] for item in (sent.feedback.get("reactions") or [])} if sent else {}
 
 
+def outcome(issue):
+    """How the script's post ended: "published", "unpublished" (written in a month before Ops kept the scripts,
+    with no record of it going out) or None while it is still on its way."""
+    if issue.state is not None and issue.state.group == "completed":
+        return "published"
+    return "unpublished" if issue.external_source == HISTORY_SOURCE else None
+
+
 def team_script(script, clients=None, comments=None, loaded_at=None):
     """A script for the panel. `comments` ({script id: [comment]}) when the caller already has them, and
     `loaded_at` when it read the script a while ago."""
@@ -530,6 +540,7 @@ def team_script(script, clients=None, comments=None, loaded_at=None):
         "questions": content.get("questions") or [],
         "boxes": content.get("boxes") or empty_content()["boxes"],
         "status": script.status,
+        "outcome": outcome(issue),
         "version": script.version,
         # edited after it reached the client: "Enviar" sends it as the next version
         "unsent_changes": unsent_changes(script),
@@ -552,7 +563,7 @@ def team_batch(batch):
     clients = _client_ids(batch.project_id)
     scripts = list(
         ZilScript.objects.filter(batch=batch, issue__deleted_at__isnull=True).select_related(
-            "issue", "project__workspace"
+            "issue__state", "project__workspace"
         )
     )
     comments = comments_of(scripts)

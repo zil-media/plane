@@ -17,7 +17,7 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@makeplane/propel/components/text-area";
 import { VideoReferences } from "@plane/blocks/video-references";
-import { cn } from "@plane/utils";
+import { cn, renderFormattedDate } from "@plane/utils";
 // components
 import { RichTextEditor } from "@/components/editor/rich-text";
 // hooks
@@ -44,23 +44,37 @@ function StatusLine({ script }: { script: TZilScript }) {
   const { t } = useTranslation();
   const missing = missingOf(script);
   const [Icon, tone, text] =
-    script.status === "discarded"
-      ? [X, "text-tertiary", t("zil_scripts.discarded_hint")]
-      : script.unsent_changes && script.status !== "draft"
-        ? [
-            Send,
-            "text-accent-primary",
-            t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 }),
-          ]
-        : missing.length > 0
-          ? [CircleAlert, "text-warning-primary", missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · ")]
-          : script.status === "review"
-            ? [Clock, "text-accent-primary", t("zil_scripts.waiting_client", { version: script.version })]
-            : [
-                Check,
-                "text-success-primary",
-                t(script.status === "approved" ? "zil_scripts.approved_hint" : "zil_scripts.ready"),
-              ];
+    script.outcome === "published" && !script.unsent_changes
+      ? [
+          Check,
+          "text-success-primary",
+          script.publish_date
+            ? t("zil_scripts.published_hint", { date: renderFormattedDate(script.publish_date) ?? "" })
+            : t("zil_scripts.status.published"),
+        ]
+      : script.outcome === "unpublished"
+        ? [Clock, "text-tertiary", t("zil_scripts.unpublished_hint")]
+        : script.status === "discarded"
+          ? [X, "text-tertiary", t("zil_scripts.discarded_hint")]
+          : script.unsent_changes && script.status !== "draft"
+            ? [
+                Send,
+                "text-accent-primary",
+                t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 }),
+              ]
+            : missing.length > 0
+              ? [
+                  CircleAlert,
+                  "text-warning-primary",
+                  missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · "),
+                ]
+              : script.status === "review"
+                ? [Clock, "text-accent-primary", t("zil_scripts.waiting_client", { version: script.version })]
+                : [
+                    Check,
+                    "text-success-primary",
+                    t(script.status === "approved" ? "zil_scripts.approved_hint" : "zil_scripts.ready"),
+                  ];
   return (
     <span className={cn("flex min-w-0 items-center gap-1.5 text-12", tone)}>
       <Icon className="size-3.5 flex-shrink-0" aria-hidden="true" />

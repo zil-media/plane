@@ -77,6 +77,8 @@ export type TZilScript = {
   questions: { id: string; text: string }[];
   boxes: Record<TZilScriptBox, { text: string; client_visible: boolean }>;
   status: TZilScriptReviewStatus;
+  /** how its post ended: it went out, or it is from a past month with no record of it; null while on its way */
+  outcome: "published" | "unpublished" | null;
   /** the copy the client has: 1, then +1 each time the team sends it again */
   version: number;
   /** edited since the client's copy: "Enviar" sends it as the next version */

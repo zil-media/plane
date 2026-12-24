@@ -1383,7 +1383,9 @@
       "review": "In review",
       "approved": "Approved",
       "changes": "With changes",
-      "discarded": "Discarded"
+      "discarded": "Discarded",
+      "published": "Published",
+      "unpublished": "No record"
     },
     "saved": "Saved",
     "saving": "Saving…",
@@ -1445,6 +1447,8 @@
     "waiting_client": "Sent to the client (v{version}). Waiting for their review.",
     "discarded_hint": "The client discarded it. The reason is in the post's comments.",
     "approved_hint": "The client approved it: the post moved to Production.",
+    "published_hint": "Published on {date}.",
+    "unpublished_hint": "Script from a past month. There is no record of it being published.",
     "unsent_hint": "You changed the script since the v{version} the client has. \"Send\" sends them v{next}.",
     "unsent": "Not sent",
     "conflict": "This script changed on another screen while you were writing. We loaded that version; what you wrote is in the History.",

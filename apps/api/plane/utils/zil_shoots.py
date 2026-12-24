@@ -316,17 +316,20 @@ def notify_filmmaker(shoot_id, filmmaker_id, reminder=False):
     return True
 
 
+def _to_shoot(batch):
+    """The posts of the batch's approved scripts in no tanda yet. One already published was shot long ago."""
+    return Issue.issue_objects.filter(
+        zil_script__batch=batch, zil_script__status=ZilScript.APPROVED, parent__isnull=True
+    ).exclude(state__group="completed")
+
+
 def shoot_from_batch(batch, user):
     """ "Armar tanda" in the Guiones tab: the batch's tanda (made the first time, named like the batch,
     in "Producción") takes as pieces the posts of its approved scripts that are in no tanda yet.
     Pressing it again adds the scripts approved since. Returns (shoot, how many pieces it took)."""
     project = batch.project
     shoot = ZilShoot.objects.filter(script_batch=batch, issue__deleted_at__isnull=True).select_related("issue").first()
-    posts = list(
-        Issue.issue_objects.filter(
-            zil_script__batch=batch, zil_script__status=ZilScript.APPROVED, parent__isnull=True
-        ).order_by("zil_script__position")
-    )
+    posts = list(_to_shoot(batch).order_by("zil_script__position"))
     if shoot is None:
         if not posts:
             raise ShootError("no_approved")
@@ -410,9 +413,7 @@ def request_shoot_folder(shoot_id, email, force=False):
 def batch_shoot(batch):
     """{issue_id, path, pieces} of the batch's tanda, or None; and how many approved scripts of the
     batch are in no tanda yet (what "Armar tanda" would take)."""
-    pending = Issue.issue_objects.filter(
-        zil_script__batch=batch, zil_script__status=ZilScript.APPROVED, parent__isnull=True
-    ).count()
+    pending = _to_shoot(batch).count()
     shoot = (
         ZilShoot.objects.filter(script_batch=batch, issue__deleted_at__isnull=True)
         .select_related("issue__project__workspace")

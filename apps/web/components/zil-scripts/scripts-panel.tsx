@@ -890,6 +890,15 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                       <span className="rounded-sm bg-accent-subtle px-1 py-0.5 text-10 font-medium text-accent-primary">
                         {t("zil_scripts.unsent")}
                       </span>
+                    ) : item.outcome ? (
+                      <span
+                        className={cn(
+                          "rounded-sm px-1 py-0.5 text-10 font-medium",
+                          STATUS_TONE[item.outcome === "published" ? "approved" : "discarded"]
+                        )}
+                      >
+                        {t(`zil_scripts.status.${item.outcome}`)}
+                      </span>
                     ) : item.status !== "draft" ? (
                       <span className={cn("rounded-sm px-1 py-0.5 text-10 font-medium", STATUS_TONE[item.status])}>
                         {t(`zil_scripts.status.${item.status}`)}

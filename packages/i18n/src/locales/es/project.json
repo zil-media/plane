@@ -1383,7 +1383,9 @@
       "review": "En revisión",
       "approved": "Aprobado",
       "changes": "Con cambios",
-      "discarded": "Descartado"
+      "discarded": "Descartado",
+      "published": "Publicado",
+      "unpublished": "Sin registro"
     },
     "saved": "Guardado",
     "saving": "Guardando…",
@@ -1445,6 +1447,8 @@
     "waiting_client": "Enviado al cliente (v{version}). Esperamos su revisión.",
     "discarded_hint": "El cliente lo descartó. El motivo está en los comentarios de la publicación.",
     "approved_hint": "El cliente lo aprobó: la publicación pasó a Producción.",
+    "published_hint": "Publicado el {date}.",
+    "unpublished_hint": "Guion de un mes anterior. No hay registro de que se haya publicado.",
     "unsent_hint": "Cambiaste el guion desde la v{version} que tiene el cliente. «Enviar» le manda la v{next}.",
     "unsent": "Sin enviar",
     "conflict": "Este guion cambió en otra pantalla mientras escribías. Cargamos esa versión; lo que escribiste quedó en el Historial.",

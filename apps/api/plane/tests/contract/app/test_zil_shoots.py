@@ -36,9 +36,11 @@ from plane.db.models import (
 )
 from plane.utils.zil_brand_projects import apply_user_brand_projects
 from plane.utils.zil_client_portal import PortalDenied, client_brands, portal_for
+from plane.utils.zil_scripts import outcome
 from plane.utils.zil_shoots import (
     CHANGES_LABEL,
     ShootError,
+    batch_shoot,
     dispatch_shoot_events,
     follow_tanda,
     mark_changes,
@@ -411,6 +413,22 @@ class TestMore:
         again, taken = shoot_from_batch(batch, create_user)
         assert again.pk == shoot.pk and taken == 1
         assert Issue.objects.filter(parent=shoot.issue).count() == 3
+
+    @pytest.mark.django_db
+    def test_a_published_post_is_not_offered_for_a_tanda(self, kfc, create_user):
+        project = kfc.project
+        batch = ZilScriptBatch.objects.create(project=project, title="Noviembre")
+        post = work_item(project, "Ya salió")
+        post.state = State.objects.get(project=project, name="Publicado")
+        post.save()
+        ZilScript.objects.create(batch=batch, project=project, issue=post, position=0, status="approved")
+
+        assert batch_shoot(batch) == (None, 0)
+        assert outcome(post) == "published"
+        assert outcome(Issue(state=None, external_source="carga-historica")) == "unpublished"
+        assert outcome(work_item(project, "En camino")) is None
+        with pytest.raises(ShootError):
+            shoot_from_batch(batch, create_user)
 
     @pytest.mark.django_db
     def test_the_tanda_shows_con_cambios_while_the_client_sent_pieces_back(self, tanda, create_user):
