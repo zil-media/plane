@@ -42,6 +42,9 @@ export type TZilScriptComment = {
   quote: string;
   /** the part it was made on (the client's) */
   part_id?: string;
+  /** the block of the text it starts in and which of the times it reads there (the team's) */
+  block?: string;
+  nth?: number;
   /** the copy the client was reading */
   version?: number | null;
   /** the team's notes under it: the client never sees them */
@@ -99,10 +102,11 @@ export type TZilScriptFeedback = {
   reason?: string;
 };
 
-/** A copy in the script's history: sent to the client (v1, v2…) or a stretch of the team's work. */
+/** A copy in the script's history: sent to the client (v1, v2…), a stretch of the team's work, or what
+ * someone was writing when a teammate's save got in first ("aside": it never was the script's text). */
 export type TZilScriptVersion = {
   id: string;
-  kind: "sent" | "edit";
+  kind: "sent" | "edit" | "aside";
   number: number | null;
   author: string | null;
   created_at: string;
@@ -120,6 +124,8 @@ export type TZilScriptBatch = {
   shoot?: { issue_id: string; path: string; pieces: number } | null;
   /** approved scripts of the batch in no tanda yet: what "Armar tanda" takes */
   approved_pending?: number;
+  /** after sending: how many of the chosen stayed, with something the client asked for still to fix */
+  to_fix?: number;
 };
 
 /** A new batch; `already_saved` when it's the one an import had been saved as before. */
@@ -233,7 +239,7 @@ export class ZilScriptsService extends APIService {
     projectId: string,
     batchId: string,
     scriptId: string,
-    comment: { id: string; text: string; quote?: string; parent?: string }
+    comment: { id: string; text: string; quote?: string; block?: string; nth?: number; parent?: string }
   ): Promise<{ comments: TZilScriptComment[] }> {
     return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/comments/`, comment)
       .then((response) => response?.data)

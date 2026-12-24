@@ -32,7 +32,7 @@ import {
 } from "@makeplane/propel/components/toolbar";
 import { Tooltip, TooltipProvider } from "@makeplane/propel/components/tooltip";
 // local imports
-import { SCREEN_TITLE, SECTION_TITLES, VISUAL_TITLE } from "./script-document";
+import { INSERTS } from "./script-document";
 
 const STYLES = ["text", "h2", "h3"] as const;
 const MARKS = [
@@ -44,17 +44,6 @@ const MARKS = [
 const LISTS = [
   { key: "bulleted-list", icon: List },
   { key: "numbered-list", icon: ListOrdered },
-] as const;
-
-/** What "Insertar" adds, with its title already in place. */
-const INSERTS = [
-  { key: "screen", html: `<h3>${SCREEN_TITLE}</h3><p></p>`, where: "block" },
-  { key: "visual", html: `<h3>${VISUAL_TITLE}</h3><p></p>`, where: "block" },
-  { key: "part", html: "<h2></h2><p></p>", where: "section" },
-  { key: "questions", html: `<h2>${SECTION_TITLES.questions}</h2><ul><li><p></p></li></ul>`, where: "end" },
-  { key: "copy", html: `<h2>${SECTION_TITLES.copy}</h2><p></p>`, where: "end" },
-  { key: "references", html: `<h2>${SECTION_TITLES.references}</h2><p></p>`, where: "end" },
-  { key: "production", html: `<h2>${SECTION_TITLES.production}</h2><p></p>`, where: "end" },
 ] as const;
 
 type Props = {

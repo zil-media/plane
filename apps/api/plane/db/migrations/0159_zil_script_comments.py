@@ -33,6 +33,8 @@ class Migration(migrations.Migration):
                 ("version", models.PositiveIntegerField(blank=True, null=True)),
                 ("part_id", models.CharField(blank=True, default="", max_length=64)),
                 ("quote", models.TextField(blank=True, default="")),
+                ("block", models.CharField(blank=True, default="", max_length=64)),
+                ("nth", models.PositiveSmallIntegerField(default=0)),
                 ("text", models.TextField()),
                 ("resolved_at", models.DateTimeField(blank=True, null=True)),
                 ("resolved_quote", models.TextField(blank=True, null=True)),

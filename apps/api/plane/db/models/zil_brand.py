@@ -499,10 +499,13 @@ class ZilScriptVersion(BaseModel):
     text the team is still editing, and keeps what the client asked for on it (`feedback`).
     "edit": the team's own saves, one row per person and stretch of work (a person's saves within
     `EDIT_STRETCH` minutes of their last one update the same row), so any earlier text can be restored.
+    "aside": what a person was writing when someone else's save got in first. It never was the script's text;
+    it is kept so they can bring it back.
     """
 
     SENT = "sent"
     EDIT = "edit"
+    ASIDE = "aside"
     EDIT_STRETCH = 10
 
     script = models.ForeignKey(ZilScript, on_delete=models.CASCADE, related_name="versions")
@@ -543,8 +546,12 @@ class ZilScriptComment(BaseModel):
     from_client = models.BooleanField(default=False)
     version = models.PositiveIntegerField(null=True, blank=True)
     part_id = models.CharField(max_length=64, blank=True, default="")
-    # the passage as it read when it was commented
+    # the passage as it read when it was commented, and where: its block in the document and which one of
+    # the times it reads there. The text's own mark says it better, but a save of someone who hadn't seen
+    # the comment yet takes the mark away: this is what ties it again
     quote = models.TextField(blank=True, default="")
+    block = models.CharField(max_length=64, blank=True, default="")
+    nth = models.PositiveSmallIntegerField(default=0)
     text = models.TextField()
     resolved_at = models.DateTimeField(null=True, blank=True)
     resolved_by = models.ForeignKey(

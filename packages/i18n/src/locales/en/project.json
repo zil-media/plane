@@ -1419,6 +1419,8 @@
       "restore_title": "Restore this version?",
       "restore_text": "It becomes the script's text. The current text stays in the history, and the client sees nothing until you send it.",
       "restored": "Version restored. Check it and send it when it's ready.",
+      "aside": "not saved",
+      "aside_title": "What {author} was writing when someone else saved first",
       "back": "Back to the script",
       "empty": "No saved versions yet.",
       "show_changes": "Show changes",
@@ -1430,7 +1432,7 @@
     "approved_hint": "The client approved it: the post moved to Production.",
     "unsent_hint": "You changed the script since the v{version} the client has. \"Send\" sends them v{next}.",
     "unsent": "Not sent",
-    "conflict": "Someone else changed this script while you were writing. Their version is loaded: check it and continue from there.",
+    "conflict": "Someone else changed this script while you were writing. We loaded their version; what you wrote is in the History.",
     "import": {
       "open": "Import scripts",
       "title": "Import scripts",
@@ -1472,7 +1474,11 @@
       "error_expired": "This import expired. Sort the document again."
     },
     "too_long": "The script is too long to save. Move part of it to another script.",
-    "document_placeholder": "Write the script, or type / to add a title, a subtitle or a list",
+    "save_error": "We couldn't save the latest changes. We keep trying: don't close the page.",
+    "not_saved": "Not saved",
+    "too_many": "The script has too many titles or questions (up to 30 of each). Merge some so it can be saved.",
+    "sent_some": "{count, plural, one{Sent. One script stayed: the client still has changes waiting on it.} other{Sent. # scripts stayed: the client still has changes waiting on them.}}",
+    "document_placeholder": "Write the script. \"Insert\" adds parts, questions for the client or references",
     "client_sees": "The client sees",
     "toolbar": {
       "label": "Text formatting",
@@ -1507,7 +1513,7 @@
       "note": "Internal note",
       "note_placeholder": "Note for the team: the client doesn't see it",
       "save": "Save",
-      "resolve": "Resolved",
+      "resolve": "Mark as resolved",
       "reopen": "Reopen",
       "resolved_by": "Resolved by {author} · {date}",
       "now": "How it reads now",
@@ -1522,8 +1528,9 @@
       "show_resolved": "Show resolved ({count})",
       "hide_resolved": "Hide resolved",
       "save_error": "We couldn't save the comment. Try again.",
+      "too_long": "The comment is too long: split it in two.",
       "come_first": "The client still has changes waiting. Resolve them and send again.",
-      "nothing_new": "You resolved everything without changing the script: there is no new version to send"
+      "nothing_new": "You resolved everything without changing the script. To send it again, change the text"
     }
   }
 }

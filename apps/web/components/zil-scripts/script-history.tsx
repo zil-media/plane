@@ -153,6 +153,20 @@ function VersionView({
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6">
       <ZilScriptContentView content={version.content} before={showChanges ? before?.content : undefined} />
+      {(["copy", "references", "production"] as const).map((box) => {
+        const text = version.content.boxes?.[box]?.text;
+        if (!text) return null;
+        const changed = showChanges && before && before.content.boxes?.[box]?.text !== text;
+        return (
+          <section key={box} className="space-y-1">
+            <h3 className="flex items-center gap-2 text-12 font-medium text-tertiary">
+              {t(`zil_scripts.${box}`)}
+              {changed && <ChangeTag kind="changed" />}
+            </h3>
+            <p className="text-13 break-words whitespace-pre-wrap text-secondary">{text}</p>
+          </section>
+        );
+      })}
       {version.kind === "sent" &&
       (feedback.comments?.length || feedback.answers?.length || feedback.reactions?.length || feedback.reason) ? (
         <section className="space-y-2 rounded-md border border-subtle bg-layer-1 p-4">
@@ -236,10 +250,11 @@ export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, on
   const [restoring, setRestoring] = useState(false);
   const [showChanges, setShowChanges] = useState(true);
   const versions = data?.versions ?? [];
-  const version = versions.find((item) => item.id === picked) ?? versions[0];
+  const version =
+    versions.find((item) => item.id === picked) ?? versions.find((item) => item.kind !== "aside") ?? versions[0];
   // what this version changed: a copy sent to the client against the one sent before it (v2 against
   // v1); a stretch of work against whatever came right before it
-  const older = version ? versions.slice(versions.indexOf(version) + 1) : [];
+  const older = (version ? versions.slice(versions.indexOf(version) + 1) : []).filter((item) => item.kind !== "aside");
   const before = version?.kind === "sent" ? older.find((item) => item.kind === "sent") : older[0];
   useEffect(() => setPicked(null), [script.id]);
 
@@ -263,13 +278,15 @@ export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, on
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-shrink-0 items-center gap-3 border-b border-subtle px-6 py-2.5">
+        <div className="flex flex-shrink-0 flex-wrap items-center gap-3 border-b border-subtle px-6 py-2.5">
           <History className="size-4 text-tertiary" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-13 text-secondary">
             {version
               ? version.kind === "sent"
                 ? t("zil_scripts.history.sent_title", { version: version.number ?? 1 })
-                : t("zil_scripts.history.edit_title", { author: version.author ?? "—" })
+                : t(version.kind === "aside" ? "zil_scripts.history.aside_title" : "zil_scripts.history.edit_title", {
+                    author: version.author ?? "—",
+                  })
               : t("zil_scripts.history.title")}
           </span>
           {version && before && (
@@ -336,6 +353,7 @@ export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, on
                 </p>
                 <p className="text-11 text-tertiary">
                   {item.kind === "sent" ? when(item.created_at, currentLocale) : item.author}
+                  {item.kind === "aside" && ` · ${t("zil_scripts.history.aside")}`}
                   {item.kind === "sent" && item.feedback?.decision
                     ? ` · ${t(`zil_scripts.status.${item.feedback.decision}`)}`
                     : ""}

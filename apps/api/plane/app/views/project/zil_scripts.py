@@ -210,10 +210,11 @@ class ZilScriptBatchSendEndpoint(BaseAPIView):
         if not isinstance(ids, list):
             return Response({"scripts": "A list of script ids"}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            send_scripts(batch, ids, request.user)
+            _, to_fix = send_scripts(batch, ids, request.user)
         except ScriptError as exc:
             return _bad(exc)
-        return Response(team_batch(batch))
+        # `to_fix`: those that stayed because the client still has something waiting on them
+        return Response({**team_batch(batch), "to_fix": to_fix})
 
 
 class ZilScriptBatchShootEndpoint(BaseAPIView):

@@ -16,9 +16,9 @@ import re
 import uuid
 from collections import namedtuple
 from datetime import date, timedelta
+from html.parser import HTMLParser
 
 import nh3
-from bs4 import BeautifulSoup
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
@@ -74,7 +74,7 @@ LIMITS = {
     "speaker": 120,
     "label": 255,
     "time": 40,
-    # wide: these are read out of the document, and what the client reads is never cut short of it
+    # these are read out of the document: a save past them is refused, the client never reads a cut text
     "voice": 20000,
     "screen": 10000,
     "visual": 10000,
@@ -115,13 +115,25 @@ def _body(value):
         return ""
     if len(value) > MAX_BODY:
         raise ScriptError("The script is too long", code="too_long")
-    return nh3.clean(
+    body = nh3.clean(
         UNSTORABLE.sub("", value),
         tags=ALLOWED_TAGS,
         attributes=BODY_ATTRIBUTES,
         url_schemes=SAFE_PROTOCOLS,
         filter_style_properties=ALLOWED_STYLE_PROPERTIES,
     )
+    # cleaning can make it longer (a bare "&" comes out as "&amp;"): what is kept has to fit next time too
+    if len(body) > MAX_BODY:
+        raise ScriptError("The script is too long", code="too_long")
+    return body
+
+
+def _whole(value, limit):
+    """A text of the document, whole or refused."""
+    text = _text(value, limit + 1)
+    if len(text) > limit:
+        raise ScriptError("The script is too long", code="too_long")
+    return text
 
 
 def _id(value):
@@ -161,7 +173,7 @@ def clean_content(raw):
     parts = raw.get("parts") if isinstance(raw.get("parts"), list) else []
     questions = raw.get("questions") if isinstance(raw.get("questions"), list) else []
     if len(parts) > MAX_PARTS or len(questions) > MAX_QUESTIONS:
-        raise ScriptError("Too many parts or questions")
+        raise ScriptError("Too many parts or questions", code="too_many")
     boxes = raw.get("boxes") if isinstance(raw.get("boxes"), dict) else {}
     return {
         "title": _text(raw.get("title"), LIMITS["title"]),
@@ -180,21 +192,21 @@ def clean_content(raw):
                 "id": _id(part.get("id")),
                 "label": _text(part.get("label"), LIMITS["label"]),
                 "time": _text(part.get("time"), LIMITS["time"]),
-                "voice": _text(part.get("voice"), LIMITS["voice"]),
-                "screen": _text(part.get("screen"), LIMITS["screen"]),
-                "visual": _text(part.get("visual"), LIMITS["visual"]),
+                "voice": _whole(part.get("voice"), LIMITS["voice"]),
+                "screen": _whole(part.get("screen"), LIMITS["screen"]),
+                "visual": _whole(part.get("visual"), LIMITS["visual"]),
             }
             for part in parts
             if isinstance(part, dict)
         ],
         "questions": [
-            {"id": _id(question.get("id")), "text": _text(question.get("text"), LIMITS["question"])}
+            {"id": _id(question.get("id")), "text": _whole(question.get("text"), LIMITS["question"])}
             for question in questions
             if isinstance(question, dict)
         ],
         "boxes": {
             box: {
-                "text": _text(
+                "text": _whole(
                     (boxes.get(box) or {}).get("text") if isinstance(boxes.get(box), dict) else "", LIMITS["box"]
                 ),
                 "client_visible": bool((boxes.get(box) or {}).get("client_visible", True))
@@ -308,23 +320,60 @@ def _comparable(content):
     return {key: (content or {}).get(key) for key in COMPARED}
 
 
+class _Unmarked(HTMLParser):
+    """Reads a document back without the marks of its comments."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.out = []
+        self.spans = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "span":
+            self.spans.append(any(name == "data-comment-id" for name, _ in attrs))
+            if self.spans[-1]:
+                return
+        self.out.append(self.get_starttag_text())
+
+    def handle_endtag(self, tag):
+        if tag == "span" and self.spans and self.spans.pop():
+            return
+        self.out.append(f"</{tag}>")
+
+    def handle_data(self, data):
+        self.out.append(data)
+
+    def handle_entityref(self, name):
+        self.out.append(f"&{name};")
+
+    def handle_charref(self, name):
+        self.out.append(f"&#{name};")
+
+
 def _words(body):
     """The document without the marks of its comments."""
-    soup = BeautifulSoup(body or "", "html.parser")
-    for mark in soup.select("span[data-comment-id]"):
-        mark.unwrap()
-    # two texts a mark used to split are one again
-    soup.smooth()
-    return str(soup)
+    reader = _Unmarked()
+    reader.feed(body or "")
+    reader.close()
+    return "".join(reader.out)
+
+
+def _read_out(content):
+    """What is read out of the document: with these unchanged, the document still says the same."""
+    content = content or {}
+    boxes = content.get("boxes") or {}
+    return (
+        content.get("parts") or [],
+        content.get("questions") or [],
+        {box: (boxes.get(box) or {}).get("text") or "" for box in BOXES},
+    )
 
 
 def _same_text(before, after):
     """Whether a save changed nothing but which passages have a comment: that is no new text, neither for
     the history nor for whoever else is writing."""
-    if _comparable(before) != _comparable(after):
-        return False
     was, now = (before or {}).get("body_html"), (after or {}).get("body_html")
-    return not was or not now or _words(was) == _words(now)
+    return _comparable(before) == _comparable(after) and _words(was) == _words(now)
 
 
 def last_sent(script):
@@ -341,15 +390,21 @@ def unsent_changes(script, sent=None):
 
 def _record_edit(script, content, user):
     """Keep the team's save in the history: one row per person and stretch of work (a save within
-    EDIT_STRETCH minutes of their last one, with nothing sent in between, updates that row)."""
+    EDIT_STRETCH minutes of their last one, with nothing sent nor saved by anyone else in between, updates
+    that row)."""
     since = timezone.now() - timedelta(minutes=ZilScriptVersion.EDIT_STRETCH)
     row = (
-        ZilScriptVersion.objects.filter(script=script, kind=ZilScriptVersion.EDIT, author=user, updated_at__gte=since)
-        .order_by("-updated_at")
+        ZilScriptVersion.objects.filter(script=script)
+        .exclude(kind=ZilScriptVersion.ASIDE)
+        .order_by("-created_at")
         .first()
     )
-    sent = last_sent(script)
-    if row is not None and (sent is None or sent.created_at < row.created_at):
+    if (
+        row is not None
+        and row.kind == ZilScriptVersion.EDIT
+        and row.author_id == getattr(user, "id", None)
+        and row.updated_at >= since
+    ):
         row.content = content
         row.save(update_fields=["content", "updated_at"])
         return row
@@ -437,8 +492,9 @@ def _reference_reactions(script):
     return {item["link"]: item["reaction"] for item in (sent.feedback.get("reactions") or [])} if sent else {}
 
 
-def team_script(script, clients=None, comments=None):
-    """A script for the panel. `comments` ({script id: [comment]}) when the caller already has them."""
+def team_script(script, clients=None, comments=None, loaded_at=None):
+    """A script for the panel. `comments` ({script id: [comment]}) when the caller already has them, and
+    `loaded_at` when it read the script a while ago."""
     content = script.content or {}
     issue = script.issue
     sent = last_sent(script) if script.status == ZilScript.CHANGES else None
@@ -470,11 +526,13 @@ def team_script(script, clients=None, comments=None):
         "issue_path": f"/{script.project.workspace.slug}/browse/{script.project.identifier}-{issue.sequence_id}/",
         # when the panel got this text; sent back with each save, so a save over another person's
         # newer edit is refused instead of overwriting it
-        "loaded_at": timezone.now().isoformat(),
+        "loaded_at": (loaded_at or timezone.now()).isoformat(),
     }
 
 
 def team_batch(batch):
+    # before reading: an edit that lands while this is put together is newer than what the panel gets
+    loaded_at = timezone.now()
     clients = _client_ids(batch.project_id)
     scripts = list(
         ZilScript.objects.filter(batch=batch, issue__deleted_at__isnull=True).select_related(
@@ -489,7 +547,7 @@ def team_batch(batch):
         "id": str(batch.id),
         "title": batch.title,
         "created_at": batch.created_at.isoformat(),
-        "scripts": [team_script(script, clients, comments) for script in scripts],
+        "scripts": [team_script(script, clients, comments, loaded_at) for script in scripts],
         # its tanda ("Armar tanda") and how many approved scripts are in no tanda yet
         "shoot": shoot,
         "approved_pending": pending,
@@ -640,19 +698,38 @@ def _seen_before(script, seen, user):
     )
 
 
+def _set_aside(script, content, user):
+    """Someone else saved first: what this person was writing goes to the history, to bring it back."""
+    if user is None or _same_text((ZilScript.objects.get(pk=script.pk)).content, content):
+        return
+    ZilScriptVersion.objects.create(
+        script=script, kind=ZilScriptVersion.ASIDE, content=content, author=user, created_by=user, updated_by=user
+    )
+
+
 def update_script(script, data, user, record=True):
     """Save what the team wrote and keep the post in step: its name, date and network/format labels.
     The save goes to the script's history (`record`); the client keeps the copy they were sent.
     Raises ScriptConflict when someone else saved after the text this save started from."""
-    if _seen_before(script, data.get("loaded_at"), user):
-        raise ScriptConflict()
     content = carry_auto_title(script.content, clean_content(data))
+    if _seen_before(script, data.get("loaded_at"), user):
+        _set_aside(script, content, user)
+        raise ScriptConflict()
+    # a panel from before the document (open since the deploy) knows nothing of it: it leaves it out, or
+    # sends it back as it came with the text it changed beside it
+    kept = (script.content or {}).get("body_html", "")
+    if "body_html" not in data or content["body_html"] == kept:
+        content["body_html"] = kept if _read_out(script.content) == _read_out(content) else ""
     content = keep_filled_details(script.content, content, data.get("loaded_at"))
     # Claude, before the transaction (network calls): the empty "Ficha" fields once the script is
     # written, then a title while it has none (named with the filled sheet, so it isn't asked twice)
-    if not {"hook", "voice"} & set(missing(content, True)):
-        fill_details(script, content)
-    refresh_auto_title(script, content)
+    # a comment changes only the marks, and opening an older script only lays it out: a script the client has
+    # doesn't turn into a new version for that
+    untouched = _comparable(script.content) == _comparable(content)
+    if not untouched or (script.status == ZilScript.DRAFT and content["body_html"] == kept):
+        if not {"hook", "voice"} & set(missing(content, True)):
+            fill_details(script, content)
+        refresh_auto_title(script, content)
     code = str(data.get("code") or script.code).strip()[:32]
     publish_date = data.get("publish_date")
     issue = script.issue
@@ -670,8 +747,25 @@ def update_script(script, data, user, record=True):
             raise ScriptError("Invalid publish date") from exc
     if issue.target_date != script_date and held([issue.id], MOVE):
         raise ScriptError(MESSAGES[MOVE], code=CODE)
-    before = script.content
+    try:
+        _write(script, content, code, script_date, data.get("loaded_at"), user, record)
+    except ScriptConflict:
+        # out of the transaction the conflict undoes
+        _set_aside(script, content, user)
+        raise
+    return script
+
+
+def _write(script, content, code, script_date, seen, user, record):
+    issue = script.issue
     with transaction.atomic():
+        # Claude can take seconds: whoever saved meanwhile is there now, and the next save waits for this one
+        now = ZilScript.objects.select_for_update().get(pk=script.pk)
+        if _seen_before(script, seen, user):
+            raise ScriptConflict()
+        before = now.content
+        # the date and the number are the script's too, though they aren't in its text
+        moved = now.code != code or script_date != issue.target_date
         script.content = content
         script.code = code
         script.updated_by = user
@@ -680,9 +774,8 @@ def update_script(script, data, user, record=True):
         issue.updated_by = user
         issue.save(update_fields=["name", "target_date", "updated_by", "updated_at"])
         _sync_labels(issue, content, before)
-        if record and not _same_text(before, content):
+        if record and (moved or not _same_text(before, content)):
             _record_edit(script, content, user)
-    return script
 
 
 def notify_clients_scripts(project, batch, count):
@@ -731,6 +824,11 @@ def _name_untitled(batch, ids, user):
         if content.get("auto_title") == before:
             continue
         with transaction.atomic():
+            # onto the text as it is now: someone may have saved while Claude was naming it
+            now = ZilScript.objects.select_for_update().get(pk=script.pk).content or {}
+            if now.get("title"):
+                continue
+            content = {**now, **{key: value for key, value in content.items() if key.startswith("auto_title")}}
             script.content = content
             script.save(update_fields=["content", "updated_at"])
             script.issue.name = _issue_name(content, script.code, batch)
@@ -741,9 +839,10 @@ def _name_untitled(batch, ids, user):
 def send_scripts(batch, script_ids, user):
     """Send the chosen ready scripts to the client: those never sent (v1) and those the team changed
     since the client's copy (the next version, whatever the client had decided). Each send freezes a
-    copy: the client sees that, not the text the team keeps editing. Returns how many went. Raises
-    ScriptError when the brand's portal is off, or when one of them still has something the client asked
-    for to take care of (they may have asked after the panel loaded): then none goes."""
+    copy: the client sees that, not the text the team keeps editing. A script with something the client
+    asked for still to take care of stays (they may have asked after the panel loaded). Returns how many
+    went and how many stayed for that. Raises ScriptError when the brand's portal is off, or when that is
+    why none went."""
     project = batch.project
     if _portal_mapping(project.id) is None:
         raise ScriptError("The client portal is off for this brand", code="portal_off")
@@ -759,13 +858,17 @@ def send_scripts(batch, script_ids, user):
             .select_related("issue")
         )
         # with the scripts locked: a review the client is sending right now is either in, or waits
-        if waiting_for_fixes([script for script in scripts if str(script.id) in ids]).exists():
-            raise ScriptError("The client's comments come first", code="comments_open")
+        chosen = [script for script in scripts if str(script.id) in ids]
+        to_fix = set(waiting_for_fixes(chosen).values_list("script_id", flat=True))
         guion = _state(project, SCRIPT_STATE)
         # a post already in Metricool keeps its state, whatever happens to its script
         scheduled = held([script.issue_id for script in scripts], STATE)
         for script in scripts:
-            if str(script.id) not in ids or missing(script.content or {}, script.issue.target_date):
+            if (
+                str(script.id) not in ids
+                or script.id in to_fix
+                or missing(script.content or {}, script.issue.target_date)
+            ):
                 continue
             sent_copy = last_sent(script)
             if script.status != ZilScript.DRAFT and not unsent_changes(script, sent_copy):
@@ -798,11 +901,13 @@ def send_scripts(batch, script_ids, user):
             ZilScriptVerdict.objects.filter(script=script).delete(soft=False)
             sent += 1
             sent_issues.append(script.issue)
+        if to_fix and not sent:
+            raise ScriptError("The client's comments come first", code="comments_open")
     # the post the client will read about has someone in charge: whoever sent it, unless it has one
     assign_if_unassigned(sent_issues, user)
     if sent:
         notify_clients_scripts(project, batch, sent)
-    return sent
+    return sent, len(to_fix)
 
 
 # ---------------------------------------------------------------------------

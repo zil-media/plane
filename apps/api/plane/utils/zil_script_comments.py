@@ -10,7 +10,7 @@ import uuid
 from django.db import transaction
 from django.utils import timezone
 
-from plane.db.models import ZilScript, ZilScriptComment
+from plane.db.models import ZilScriptComment
 
 MAX_TEXT = 5000
 MAX_QUOTE = 5000
@@ -53,6 +53,8 @@ def comments_of(scripts):
                 "text": row.text,
                 "quote": row.quote,
                 "part_id": row.part_id,
+                "block": row.block,
+                "nth": row.nth,
                 "version": row.version,
                 "replies": replies.get(row.id, []),
                 "resolved": {
@@ -74,12 +76,35 @@ def _uuid(value):
         return None
 
 
+def _fields(data):
+    from plane.utils.zil_scripts import ScriptError
+
+    if not isinstance(data, dict):
+        raise ScriptError("Invalid comment")
+    return data
+
+
+def _whole(value, limit):
+    """A text as the person wrote it: whole, or refused."""
+    from plane.utils.zil_scripts import ScriptError, _text
+
+    text = _text(value, limit + 1)
+    if len(text) > limit:
+        raise ScriptError("The comment is too long", code="comment_too_long")
+    return text
+
+
+def _nth(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10_000 else 0
+
+
 def add_comment(script, data, user):
     """A comment of the team on a passage, or a reply (`parent`) to one. Its id comes from the panel, which
     already tied the passage to it; the same one sent twice (a retry) is kept once."""
     from plane.utils.zil_scripts import ScriptError, _text
 
-    pk, text = _uuid(data.get("id")), _text(data.get("text"), MAX_TEXT)
+    data = _fields(data)
+    pk, text = _uuid(data.get("id")), _whole(data.get("text"), MAX_TEXT)
     if pk is None or not text:
         raise ScriptError("Write the comment")
     parent = None
@@ -97,6 +122,8 @@ def add_comment(script, data, user):
             "author": user,
             "text": text,
             "quote": "" if parent else _text(data.get("quote"), MAX_QUOTE),
+            "block": "" if parent else _text(data.get("block"), 64),
+            "nth": _nth(data.get("nth")),
             "created_by": user,
             "updated_by": user,
         },
@@ -111,6 +138,7 @@ def settle_comment(script, comment_id, data, user):
     again. One already resolved keeps who did it and how it ended."""
     from plane.utils.zil_scripts import ScriptError, _text
 
+    data = _fields(data)
     if not isinstance(data.get("resolved"), bool):
         raise ScriptError("Say whether it is resolved")
     with transaction.atomic():
@@ -154,10 +182,7 @@ def keep_client_comments(script, sent, user):
 
 
 def waiting_for_fixes(scripts):
-    """Of these scripts, those the client asked changes on that nobody took care of yet."""
-    return ZilScript.objects.filter(
-        pk__in=ZilScriptComment.objects.filter(
-            script__in=scripts, from_client=True, parent__isnull=True, resolved_at__isnull=True
-        ).values("script_id"),
-        status=ZilScript.CHANGES,
+    """The client's comments on these scripts that nobody took care of yet (or that were opened again)."""
+    return ZilScriptComment.objects.filter(
+        script__in=scripts, from_client=True, parent__isnull=True, resolved_at__isnull=True
     )

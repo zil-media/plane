@@ -17,6 +17,7 @@ export * from "@/constants/common";
 
 // helpers
 export * from "@/helpers/common";
+export { readTitle, SCRIPT_TITLES, scriptDocument, scriptReader } from "@/helpers/script-document";
 export * from "@/helpers/yjs-utils";
 
 export { CORE_EXTENSIONS } from "@/constants/extension";
@@ -27,5 +28,5 @@ export * from "@/types";
 
 // additional exports
 export { createTextComments } from "@/extensions/text-comments";
-export type { TTextComments } from "@/extensions/text-comments";
+export type { TPassage, TTextComments } from "@/extensions/text-comments";
 export { TrailingNode } from "@/extensions/trailing-node";

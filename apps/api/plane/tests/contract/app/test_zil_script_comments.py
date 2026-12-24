@@ -9,12 +9,21 @@
 import importlib
 import json
 import uuid
+from unittest import mock
 
 import pytest
 from django.apps import apps
 from rest_framework import status
 
-from plane.db.models import User, ZilScript, ZilScriptComment, ZilScriptVersion
+from plane.db.models import (
+    IssueComment,
+    ProjectMember,
+    User,
+    WorkspaceMember,
+    ZilScript,
+    ZilScriptComment,
+    ZilScriptVersion,
+)
 from plane.tests.contract.app.test_zil_scripts import (  # noqa: F401 (fixtures)
     activities,
     as_user,
@@ -92,15 +101,6 @@ class TestDocument:
         assert saved["parts"][0]["voice"] == voice.strip()
 
     @pytest.mark.django_db
-    def test_a_save_without_the_document_drops_it_so_it_never_tells_an_older_text(self, workspace, kfc, cm):
-        batch = new_batch(cm, workspace, kfc.project, count=1)
-        script = write(batch["scripts"][0])
-        save(cm, workspace, kfc.project, batch, {**script, "body_html": "<p>Viejo</p>"})
-        script.pop("body_html", None)
-
-        assert save(cm, workspace, kfc.project, batch, script)["body_html"] == ""
-
-    @pytest.mark.django_db
     def test_each_version_keeps_its_document_and_restoring_brings_it_back(self, workspace, kfc, cm, cliente):
         batch = new_batch(cm, workspace, kfc.project, count=1)
         script = write(batch["scripts"][0])
@@ -140,6 +140,115 @@ class TestDocument:
         assert len(versions(cm, workspace, kfc.project, batch, script)) == before + 1
 
 
+def panel(cm, workspace, project, batch, script, **changes):
+    """A save the way the panel sends it, from the script as it was loaded."""
+    url = team_url(workspace, project, f"{batch['id']}/scripts/{script['id']}/")
+    return cm.put(url, {**script, **changes}, format="json")
+
+
+@pytest.fixture
+def lauti(kfc):
+    """A second person of KFC's team."""
+    user = User.objects.create(email="lauti@zil.test", username="lauti", display_name="Lauti")
+    workspace_id = kfc.project.workspace_id
+    WorkspaceMember.objects.create(workspace_id=workspace_id, member=user, role=15)
+    ProjectMember.objects.create(project=kfc.project, workspace_id=workspace_id, member=user, role=15)
+    return as_user(user)
+
+
+@pytest.mark.contract
+class TestTwoPeople:
+    """Whatever one saved, the other never takes back without knowing."""
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"publish_date": "2027-04-15"},
+            {"code": "77"},
+            {"body_html": "<h2>Hook</h2><p><strong>Con formato</strong></p>"},
+        ],
+    )
+    def test_a_change_the_text_does_not_show_is_a_conflict_too(self, workspace, kfc, cm, lauti, change):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+        both = listed(cm, workspace, kfc.project)
+        assert panel(cm, workspace, kfc.project, batch, both, **change).status_code == 200
+
+        late = panel(lauti, workspace, kfc.project, batch, both, title="De Lauti")
+
+        assert late.status_code == 409
+        now = listed(cm, workspace, kfc.project)
+        assert {key: now[key] for key in change} == change and now["title"] == script["title"]
+        # what Lauti was writing is in the history, and bringing it back is no conflict
+        aside = next(row for row in versions(cm, workspace, kfc.project, batch, script) if row["kind"] == "aside")
+        assert aside["author"] == "Lauti" and aside["content"]["title"] == "De Lauti"
+        assert panel(cm, workspace, kfc.project, batch, now, title="De Caro").status_code == 200
+
+    @pytest.mark.django_db
+    def test_the_history_follows_who_wrote_after_whom(self, workspace, kfc, cm, lauti):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        for who, title in ((cm, "Uno"), (cm, "Uno bis"), (lauti, "Dos"), (cm, "Tres")):
+            save(who, workspace, kfc.project, batch, write(listed(cm, workspace, kfc.project), title=title))
+
+        rows = versions(cm, workspace, kfc.project, batch, script)
+        assert [row["content"]["title"] for row in rows if row["kind"] == "edit"] == ["Tres", "Dos", "Uno bis"]
+
+    @pytest.mark.django_db
+    def test_a_save_that_lands_while_another_waits_for_claude_is_seen(self, workspace, kfc, cm, lauti):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        save(cm, workspace, kfc.project, batch, write(batch["scripts"][0]))
+        both = listed(cm, workspace, kfc.project)
+
+        def meanwhile(script, content):
+            with mock.patch("plane.utils.zil_scripts.refresh_auto_title"):
+                assert panel(lauti, workspace, kfc.project, batch, both, title="De Lauti").status_code == 200
+
+        with mock.patch("plane.utils.zil_scripts.refresh_auto_title", side_effect=meanwhile):
+            slow = panel(cm, workspace, kfc.project, batch, both, title="De Caro")
+
+        assert slow.status_code == 409 and slow.data["script"]["title"] == "De Lauti"
+
+
+@pytest.mark.contract
+class TestPanelFromBeforeTheDocument:
+    BODY = "<h2>Hook</h2><p>Uno <strong>dos</strong></p>"
+
+    @pytest.mark.django_db
+    def test_it_keeps_the_document_unless_it_changes_the_text(self, workspace, kfc, cm):
+        batch = new_batch(cm, workspace, kfc.project, count=1)
+        script = save(cm, workspace, kfc.project, batch, write(batch["scripts"][0], body_html=self.BODY))
+        old = {key: value for key, value in script.items() if key not in ("body_html", "comments")}
+
+        # loaded before the deploy: it sends no document
+        assert save(cm, workspace, kfc.project, batch, {**old, "objective": "Vender"})["body_html"] == self.BODY
+        parts = [{**script["parts"][0], "voice": "Otra cosa"}, *script["parts"][1:]]
+        assert save(cm, workspace, kfc.project, batch, {**old, "parts": parts})["body_html"] == ""
+
+        # refreshed after it: it sends it back as it came, beside the text it changed
+        script = save(cm, workspace, kfc.project, batch, {**script, "body_html": self.BODY})
+        stale = save(cm, workspace, kfc.project, batch, {**script, "parts": parts})
+        assert stale["body_html"] == "" and stale["parts"][0]["voice"] == "Otra cosa"
+
+    @pytest.mark.django_db
+    def test_a_ready_script_goes_even_when_another_waits_for_fixes(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=2)
+        one, two = batch["scripts"]
+        ask_changes(cliente, kfc.project, batch, one)
+        save(cm, workspace, kfc.project, batch, {**one, "title": "Tocado"})
+        save(cm, workspace, kfc.project, batch, {**two, "title": "Tocado también"})
+
+        both = cm.post(
+            team_url(workspace, kfc.project, f"{batch['id']}/send/"),
+            {"scripts": [one["id"], two["id"]]},
+            format="json",
+        )
+
+        assert both.status_code == 200 and both.data["to_fix"] == 1
+        assert [s["version"] for s in both.data["scripts"]] == [1, 2]
+
+
 @pytest.mark.contract
 class TestTeamComments:
     @pytest.mark.django_db
@@ -175,6 +284,8 @@ class TestTeamComments:
         url = comments_url(workspace, kfc.project, batch, one)
         pk = str(uuid.uuid4())
         assert cm.post(url, {"id": pk, "text": "  "}, format="json").status_code == 400
+        assert cm.post(url, [1], format="json").status_code == 400
+        assert cm.post(url, {"id": pk, "text": "x" * 5001}, format="json").data["code"] == "comment_too_long"
         assert cm.post(url, {"id": "nope", "text": "x"}, format="json").status_code == 400
         assert cm.post(url, {"id": pk, "text": "x"}, format="json").status_code == 200
         # another script's comment is out of reach, whatever the call
@@ -230,6 +341,36 @@ class TestClientComments:
         assert rounds == [(1, True), (2, False)]
 
     @pytest.mark.django_db
+    def test_one_opened_again_holds_the_script_whatever_its_status(self, workspace, kfc, cm, cliente):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = batch["scripts"][0]
+        ask_changes(cliente, kfc.project, batch, script)
+        (comment,) = listed(cm, workspace, kfc.project)["comments"]
+        url = comments_url(workspace, kfc.project, batch, script, comment["id"])
+        cm.patch(url, {"resolved": True, "quote": "x"}, format="json")
+        save(cm, workspace, kfc.project, batch, {**script, "title": "Dos"})
+        assert send(cm, workspace, kfc.project, batch, script).status_code == 200
+
+        cm.patch(url, {"resolved": False}, format="json")
+        save(cm, workspace, kfc.project, batch, {**script, "title": "Tres"})
+        assert send(cm, workspace, kfc.project, batch, script).data["code"] == "comments_open"
+
+    @pytest.mark.django_db
+    def test_commenting_a_script_the_client_has_is_not_a_new_version(self, workspace, kfc, cm):
+        batch = sent_batch(cm, workspace, kfc.project, count=1)
+        script = listed(cm, workspace, kfc.project)
+        ZilScript.objects.filter(pk=script["id"]).update(
+            content={**ZilScript.objects.get(pk=script["id"]).content, "details": {**script["details"], "duration": ""}}
+        )
+        ZilScriptVersion.objects.filter(script_id=script["id"], kind="sent").update(
+            content=ZilScript.objects.get(pk=script["id"]).content
+        )
+        script = listed(cm, workspace, kfc.project)
+
+        body = f"<h2>Hook</h2><p>{MARK.format(uuid.uuid4(), 'Hola')}</p>"
+        assert panel(cm, workspace, kfc.project, batch, script, body_html=body).data["unsent_changes"] is False
+
+    @pytest.mark.django_db
     def test_an_answer_to_a_question_is_a_comment_on_it(self, workspace, kfc, cm, cliente):
         batch = sent_batch(cm, workspace, kfc.project, count=1)
         script = batch["scripts"][0]
@@ -257,6 +398,18 @@ class TestClientComments:
         ask_changes(cliente, kfc.project, batch, script)
         before = listed(cm, workspace, kfc.project)["comments"][0]
         ZilScriptComment.objects.all().delete(soft=False)
+        # someone else wrote on the post first: they didn't send that review
+        row = IssueComment.objects.filter(access="EXTERNAL").first()
+        other = User.objects.create(email="filmmaker@zil.test", username="filmmaker", display_name="Otra")
+        note = IssueComment.objects.create(
+            issue_id=row.issue_id,
+            project_id=row.project_id,
+            workspace_id=row.workspace_id,
+            actor=other,
+            access="EXTERNAL",
+            comment_html="<p>Ya lo filmé</p>",
+        )
+        IssueComment.objects.filter(pk=note.pk).update(created_at=ZilScriptVersion.objects.get(kind="sent").created_at)
         carry = importlib.import_module("plane.db.migrations.0160_zil_script_client_comments").carry_client_comments
 
         carry(apps, None)

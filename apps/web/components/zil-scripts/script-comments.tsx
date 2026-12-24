@@ -31,17 +31,21 @@ const when = (iso: string, locale: string) =>
 function Composer({
   placeholder,
   submitLabel,
+  initial = "",
+  onType,
   onSubmit,
   onCancel,
 }: {
   placeholder: string;
   submitLabel: string;
+  initial?: string;
+  onType?: (text: string) => void;
   /** whether it was saved: if not, the text stays to try again */
   onSubmit: (text: string) => Promise<boolean>;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial);
   const [saving, setSaving] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   // without scrolling: the card is still finding its place beside the passage
@@ -57,7 +61,10 @@ function Composer({
       <div className="flex w-full">
         <TextArea
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            onType?.(event.target.value);
+          }}
           onKeyDown={(event) => {
             // ⌘ Enter sends the comment instead of going to the next script
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -226,10 +233,11 @@ type Props = {
   page: RefObject<HTMLElement | null>;
   activeId: string | null;
   /** a comment being written: its passage is already tied to it */
-  draft: { id: string; quote: string } | null;
+  draft: { id: string; quote: string; text: string } | null;
   /** goes up on every change of the text: the cards follow their passages */
   tick: number;
   onPick: (id: string | null) => void;
+  onType: (text: string) => void;
   onAdd: (text: string) => Promise<boolean>;
   onCancelDraft: () => void;
   onReply: (id: string, text: string) => Promise<boolean>;
@@ -261,30 +269,34 @@ export function ZilScriptComments(props: Props) {
       return { id, height: card.offsetHeight, at: lastAt.current[id] ?? 0, top: 0 };
     });
     const cards = orderBy(measured, (card) => card.at);
-    const down = (from: number, start: number) => {
-      let free = start;
-      for (const card of cards.slice(from)) {
+    let filled = 0;
+    for (const card of cards) {
+      card.top = Math.max(card.at, filled);
+      filled = card.top + card.height + GAP;
+    }
+    const active = cards.findIndex((card) => card.id === picked);
+    if (active > 0) {
+      // the picked one stays beside its passage: above it go those that fit, and the rest under it
+      let limit = cards[active].at;
+      cards[active].top = limit;
+      const under: typeof cards = [];
+      for (const card of orderBy(cards.slice(0, active), (item) => item.top, "desc")) {
+        const top = Math.min(card.top, limit - GAP - card.height);
+        if (under.length > 0 || top < 0) under.unshift(card);
+        else {
+          card.top = top;
+          limit = top;
+        }
+      }
+      let free = cards[active].top + cards[active].height + GAP;
+      for (const card of [...under, ...cards.slice(active + 1)]) {
         card.top = Math.max(card.at, free);
         free = card.top + card.height + GAP;
       }
-    };
-    down(0, 0);
-    const active = cards.findIndex((card) => card.id === picked);
-    if (active > 0) {
-      let limit = cards[active].at;
-      cards[active].top = limit;
-      for (const card of orderBy(cards.slice(0, active), (item) => item.top, "desc")) {
-        card.top = Math.min(card.top, limit - GAP - card.height);
-        limit = card.top;
-      }
-      // no room above: they start at the top and the picked one gives way
-      if (limit < 0) down(0, 0);
-      else down(active + 1, cards[active].top + cards[active].height + GAP);
     }
-    const last = cards.at(-1);
     const next = {
       byId: Object.fromEntries(cards.map((card) => [card.id, card.top])),
-      height: last ? last.top + last.height : 0,
+      height: Math.max(0, ...cards.map((card) => card.top + card.height)),
     };
     setTops((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
   }, [textComments, page, picked]);
@@ -321,6 +333,8 @@ export function ZilScriptComments(props: Props) {
               key={draft.id}
               placeholder={t("zil_scripts.comments.placeholder")}
               submitLabel={t("zil_scripts.comments.add")}
+              initial={draft.text}
+              onType={props.onType}
               onSubmit={onAdd}
               onCancel={onCancelDraft}
             />

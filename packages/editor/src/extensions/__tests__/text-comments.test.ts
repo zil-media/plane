@@ -1,0 +1,154 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import { Editor } from "@tiptap/core";
+import { StarterKit } from "@tiptap/starter-kit";
+import { afterEach, describe, expect, it } from "vitest";
+import { createTextComments } from "../text-comments";
+import type { TTextComments } from "../text-comments";
+import { UniqueID } from "../unique-id/extension";
+
+let editor: Editor;
+let comments: TTextComments;
+let updates = 0;
+const open = async (content: string) => {
+  updates = 0;
+  comments = createTextComments({ onPick: () => {}, onUpdate: () => {} });
+  editor = new Editor({
+    element: document.createElement("div"),
+    content,
+    extensions: [StarterKit, UniqueID.configure({ provider: undefined }), comments.extension],
+  });
+  await new Promise((done) => setTimeout(done, 5));
+  editor.on("update", () => (updates += 1));
+};
+/** The position of the first place `text` reads, or right after it. */
+const at = (text: string, after = false) => {
+  let found = -1;
+  editor.state.doc.descendants((node, pos) => {
+    const index = node.isText ? (node.text ?? "").indexOf(text) : -1;
+    if (found < 0 && index >= 0) found = pos + index + (after ? text.length : 0);
+  });
+  return found;
+};
+const select = (from: string, to = from) => editor.commands.setTextSelection({ from: at(from), to: at(to, true) });
+const type = (text: string) => {
+  // the way typing gets in: a character at a time over the selection
+  for (const letter of text) editor.view.dispatch(editor.state.tr.insertText(letter));
+};
+
+afterEach(() => editor.destroy());
+
+describe("a commented passage", () => {
+  it("is still that passage when it is typed over, whole or in part", async () => {
+    await open("<p>uno dos tres cuatro</p>");
+    select("dos tres");
+    comments.add("c");
+    select("dos tres");
+    type("nuevo");
+    expect(comments.textOf("c")).toBe("nuevo");
+    select("evo");
+    type("do");
+    expect(comments.textOf("c")).toBe("nudo");
+  });
+
+  it("is still that passage when it is deleted and written again", async () => {
+    await open("<p>uno dos tres</p>");
+    select("dos");
+    comments.add("c");
+    select("dos");
+    editor.commands.deleteSelection();
+    expect(comments.textOf("c")).toBeNull();
+    type("2 y medio");
+    expect(comments.textOf("c")).toBe("2 y medio");
+  });
+
+  it("doesn't take what is written after it, nor the next paragraph", async () => {
+    await open("<p>uno dos</p>");
+    select("dos");
+    comments.add("c");
+    editor.commands.setTextSelection(at("dos", true));
+    type(" tres");
+    editor.commands.splitBlock();
+    type("cuatro");
+    expect(comments.textOf("c")).toBe("dos");
+  });
+
+  it("stops being written once the cursor goes elsewhere", async () => {
+    await open("<p>uno dos</p>");
+    select("dos");
+    comments.add("c");
+    select("dos");
+    type("2");
+    editor.commands.setTextSelection(1);
+    editor.commands.setTextSelection(at("2", true));
+    type(" más");
+    expect(comments.textOf("c")).toBe("2");
+  });
+
+  it("keeps its comment through undo", async () => {
+    await open("<p>uno dos</p>");
+    editor.commands.setTextSelection(at("dos", true));
+    type("x");
+    select("uno");
+    comments.add("c");
+    editor.commands.undo();
+    expect(editor.getText()).toBe("uno dos");
+    expect(comments.textOf("c")).toBe("uno");
+  });
+});
+
+describe("tying a comment to where its passage reads", () => {
+  it("finds it across formatting, line breaks and blocks, without counting as an edit", async () => {
+    await open("<h2>Hook</h2><p>uno <strong>dos</strong><br>tres</p><p>cuatro</p>");
+    expect(comments.tie("a", { quote: "uno dos tres" })).toBe(true);
+    expect(comments.tie("b", { quote: "tres\n\ncuatro" })).toBe(true);
+    expect(comments.textOf("a")).toBe("uno dos\ntres");
+    expect(comments.textOf("b")).toBe("tres\ncuatro");
+    expect(updates).toBe(0);
+  });
+
+  it("goes to its own block and turn, then its section", async () => {
+    await open('<h2 data-id="h1">A</h2><p data-id="p1">sol sol</p><h2 data-id="h2">B</h2><p data-id="p2">sol sol</p>');
+    comments.tie("a", { quote: "sol", block: "p2", nth: 1 });
+    comments.tie("b", { quote: "sol", section: "h2" });
+    const [first, second] = editor.view.dom.querySelectorAll('[data-id="p2"] [data-comment-id]');
+    expect(first.getAttribute("data-comment-id")).toBe("b");
+    expect(second.getAttribute("data-comment-id")).toBe("a");
+    expect(editor.view.dom.querySelectorAll('[data-id="p1"] [data-comment-id]')).toHaveLength(0);
+  });
+
+  it("reads past the portal's label, and says when the passage isn't there", async () => {
+    await open("<h2>Hook</h2><h3>En pantalla</h3><p>VENCIDO</p>");
+    expect(comments.tie("a", { quote: "En pantalla: VENCIDO" })).toBe(true);
+    expect(comments.textOf("a")).toBe("VENCIDO");
+    expect(comments.tie("b", { quote: "otra cosa" })).toBe(false);
+  });
+
+  it("says where the selected passage is, so it can be tied again", async () => {
+    await open('<p data-id="p1">sol y sol</p>');
+    const second = at("sol y sol", true);
+    editor.commands.setTextSelection({ from: second - 3, to: second });
+    editor.view.coordsAtPos = () => ({ top: 0, bottom: 0, left: 0, right: 0 });
+    expect(comments.selection()).toMatchObject({ quote: "sol", block: "p1", nth: 1 });
+  });
+});
+
+describe("inserting", () => {
+  it("leaves what is already written under its own title", async () => {
+    await open("<h2>A</h2><p>uno</p><p>dos</p><h2>B</h2><p>tres</p>");
+    editor.commands.setTextSelection(at("uno", true));
+    comments.insertBlocks("<h3>En pantalla</h3><p></p>", "block");
+    expect(editor.getText({ blockSeparator: "|" })).toBe("A|uno|dos|En pantalla||B|tres");
+  });
+
+  it("goes to a section that is already there instead of adding it again", async () => {
+    await open("<h2>Referencias</h2><p>uno</p><h2>B</h2><p>tres</p>");
+    comments.insertBlocks("<h2>Referencias</h2><p></p>", "end");
+    type(" dos");
+    expect(editor.getText({ blockSeparator: "|" })).toBe("Referencias|uno dos|B|tres");
+  });
+});

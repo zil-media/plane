@@ -10,8 +10,8 @@ import { ArrowDown, Check, CircleAlert, Clock, MessageSquare, MessageSquarePlus,
 import { orderBy } from "lodash-es";
 import Link from "next/link";
 // plane imports
-import { createTextComments } from "@plane/editor";
-import type { EditorRefApi, TTextComments } from "@plane/editor";
+import { createTextComments, scriptReader } from "@plane/editor";
+import type { EditorRefApi, TPassage, TTextComments } from "@plane/editor";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@makeplane/propel/components/text-area";
@@ -24,14 +24,11 @@ import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useUser } from "@/hooks/store/user";
 // services
 import type { TZilScript, TZilScriptComment } from "@/services/zil-scripts.service";
-import { WorkspaceService } from "@/services/workspace.service";
 // local imports
 import { ZilScriptComments } from "./script-comments";
 import { ZilScriptDetails } from "./script-details";
-import { commentsOf, documentOf, missingOf, readDocument } from "./script-document";
+import { commentsOf, documentOf, missingOf, passageOf } from "./script-document";
 import { ZilScriptToolbar } from "./script-toolbar";
-
-const workspaceService = new WorkspaceService();
 
 /** How a commented passage looks in the text: the client's, the team's, and the picked one stronger. */
 const PASSAGE = {
@@ -90,7 +87,7 @@ function ReviewBar({
   );
   const done = round.filter((comment) => comment.resolved).length;
   const open = round.length - done;
-  if (round.length === 0 || script.status !== "changes") return null;
+  if (round.length === 0 || (script.status !== "changes" && open === 0)) return null;
   const finished = open === 0;
   return (
     <div
@@ -175,16 +172,15 @@ const ScriptText = memo(function ScriptText(props: TextProps) {
       workspaceId={workspaceId}
       projectId={projectId}
       extensions={[textComments.extension]}
-      disabledExtensions={["image", "issue-embed", "ai"]}
+      disabledExtensions={["image", "issue-embed", "ai", "slash-commands"]}
       bubbleMenuEnabled={false}
       // ⌘ Enter goes to the next script: here it would also leave a line break behind
       editorProps={{ handleKeyDown: (_view, event) => event.key === "Enter" && (event.metaKey || event.ctrlKey) }}
       displayConfig={{ fontSize: "small-font" }}
       containerClassName="script-document mt-6 min-h-80 p-0 pb-10"
       placeholder={t("zil_scripts.document_placeholder")}
-      searchMentionCallback={(payload) =>
-        workspaceService.searchEntity(workspaceSlug, { ...payload, project_id: projectId })
-      }
+      // what is written here goes to the client as plain text: "@Caro" is only that
+      searchMentionCallback={() => Promise.resolve({})}
       // a script is text: the videos go as links under "Referencias"
       uploadFile={() => Promise.reject(new Error("Scripts take no files"))}
       duplicateFile={() => Promise.reject(new Error("Scripts take no files"))}
@@ -197,8 +193,10 @@ const ScriptText = memo(function ScriptText(props: TextProps) {
   );
 });
 
+export type TCommentDraft = TPassage & { id: string; text: string };
+
 export type TCommentChange =
-  | { add: { id: string; text: string; quote?: string; parent?: string } }
+  | { add: Partial<TPassage> & { id: string; text: string; parent?: string } }
   | { settle: string; to: { resolved: true; quote: string | null } | { resolved: false } };
 
 type Props = {
@@ -206,10 +204,9 @@ type Props = {
   projectId: string;
   script: TZilScript;
   onChange: (script: TZilScript) => void;
-  /** whether a text is what the server kept of this panel's own last save */
-  isOwnSave: (body: string) => boolean;
-  /** the text changed somewhere else (another person's edit): the document has to open again with it */
-  onStale: () => void;
+  /** a comment being written, kept by the panel: it outlives the document opening again */
+  draft: TCommentDraft | null;
+  onDraft: (draft: TCommentDraft | null) => void;
   /** saves a change to the comments; whether it was saved. `now`: how they look until the answer comes */
   onComments: (
     change: TCommentChange,
@@ -225,14 +222,13 @@ type Props = {
  * one, before the script goes back; what each asked for and how it ended stays on the comment.
  */
 export function ZilScriptEditor(props: Props) {
-  const { workspaceSlug, projectId, script, onChange, isOwnSave, onStale, onComments, onSend } = props;
+  const { workspaceSlug, projectId, script, onChange, draft, onDraft, onComments, onSend } = props;
   const { t } = useTranslation();
   const { getWorkspaceBySlug } = useWorkspace();
   const { data: user } = useUser();
   const editorRef = useRef<EditorRefApi | null>(null);
   const page = useRef<HTMLElement>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ id: string; quote: string } | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const [ready, setReady] = useState(false);
   const [tick, setTick] = useState(0);
@@ -250,6 +246,7 @@ export function ZilScriptEditor(props: Props) {
     })
   );
   const [initial] = useState(() => documentOf(script));
+  const [readOut] = useState(() => scriptReader(script, initial));
 
   // the editor's callbacks outlive a render: they always start from the script as it is now
   const latest = useRef(script);
@@ -262,26 +259,23 @@ export function ZilScriptEditor(props: Props) {
     latest.current = { ...latest.current, ...changes };
     report.current(latest.current);
   }, []);
-  // the text as this editor has it: one that comes from anywhere else is another person's
-  const written = useRef(script.body_html);
   const onWrite = useCallback(
     (html: string) => {
-      written.current = html;
-      update({ body_html: html, ...readDocument(html, latest.current) });
+      const { parts, questions, boxes } = readOut(html);
+      const kept = latest.current.boxes;
+      update({
+        body_html: html,
+        parts,
+        questions,
+        boxes: {
+          copy: { ...kept.copy, text: boxes.copy },
+          references: { ...kept.references, text: boxes.references },
+          production: { ...kept.production, text: boxes.production },
+        },
+      });
     },
-    [update]
+    [readOut, update]
   );
-  useEffect(() => {
-    if (script.body_html === written.current) return;
-    if (isOwnSave(script.body_html)) {
-      // our own save read back (the server writes the same text its way): what was typed since stays
-      const html = written.current;
-      latest.current = { ...latest.current, body_html: html, ...readDocument(html, latest.current) };
-      return;
-    }
-    written.current = script.body_html;
-    onStale();
-  }, [script, isOwnSave, onStale]);
 
   const comments = commentsOf(script);
   const open = comments.filter((comment) => !comment.resolved);
@@ -309,19 +303,41 @@ export function ZilScriptEditor(props: Props) {
     pick(target?.id ?? null);
   };
   const startComment = () => {
-    const selection = textComments.selection();
+    // one at a time: the one being written isn't thrown away
+    const selection = draft ? null : textComments.selection();
     if (!selection) return;
+    const { top: _top, ...passage } = selection;
     const id = crypto.randomUUID();
     if (!textComments.add(id)) return;
-    setDraft({ id, quote: selection.text });
+    onDraft({ ...passage, id, text: "" });
     setActiveId(id);
     setSelectionTop(null);
   };
   const cancelDraft = () => {
-    if (draft) textComments.remove(draft.id);
-    setDraft(null);
+    if (draft) {
+      // back to the text, where the person was
+      textComments.focus(draft.id);
+      textComments.remove(draft.id);
+    }
+    onDraft(null);
     setActiveId(null);
   };
+
+  // A comment without its mark (the client's just came in, or a teammate who hadn't seen it saved over it)
+  // is tied to where its passage reads. Once tied here, a mark that goes is a passage that was taken out.
+  const tied = useRef(new Set<string>());
+  const waiting = [...open.map((comment) => ({ id: comment.id, ...passageOf(comment) })), ...(draft ? [draft] : [])];
+  const untied = useRef(waiting);
+  untied.current = waiting;
+  const waitingIds = waiting.map((item) => item.id).join();
+  useEffect(() => {
+    if (!ready) return;
+    for (const item of untied.current) {
+      if (tied.current.has(item.id)) continue;
+      tied.current.add(item.id);
+      if (textComments.textOf(item.id) === null) textComments.tie(item.id, item);
+    }
+  }, [ready, waitingIds, textComments]);
 
   // the passages take the look of their comment
   const looks = JSON.stringify([
@@ -341,12 +357,12 @@ export function ZilScriptEditor(props: Props) {
   return (
     <div className="flex min-h-full flex-col bg-surface-2">
       <div className="sticky top-0 z-[5]">
-        <div className="flex h-11 items-center border-b border-subtle bg-surface-1 px-4">
+        <div className="flex h-11 items-center overflow-x-auto border-b border-subtle bg-surface-1 px-4">
           <ZilScriptToolbar
             editorRef={editorRef}
             comments={textComments}
             tick={tick}
-            canComment={selectionTop !== null}
+            canComment={selectionTop !== null && !draft}
             onComment={startComment}
           />
           {resolved.length > 0 && (
@@ -365,10 +381,10 @@ export function ZilScriptEditor(props: Props) {
         <ReviewBar script={script} comments={comments} onNext={() => next()} onSend={onSend} />
       </div>
 
-      <div className="flex flex-1 items-start justify-center gap-5 px-6 py-6">
+      <div className="flex flex-1 items-start justify-center-safe gap-5 px-6 py-6">
         <article
           ref={page}
-          className="relative w-full max-w-3xl min-w-96 rounded-md border border-subtle bg-surface-1 px-12 py-10"
+          className="relative w-full max-w-3xl min-w-80 rounded-md border border-subtle bg-surface-1 px-8 py-10 xl:px-12"
         >
           <header className="space-y-1">
             <div className="flex items-center gap-2">
@@ -388,7 +404,7 @@ export function ZilScriptEditor(props: Props) {
                   // from the title, Enter goes to the text like in a doc
                   if (event.key !== "Enter" || event.metaKey || event.ctrlKey) return;
                   event.preventDefault();
-                  editorRef.current?.focus("start");
+                  textComments.focusText();
                 }}
                 placeholder={script.auto_title || t("zil_scripts.title_placeholder")}
                 aria-label={t("zil_scripts.title_placeholder")}
@@ -436,7 +452,7 @@ export function ZilScriptEditor(props: Props) {
         </article>
 
         {withColumn && (
-          <aside className="w-72 flex-shrink-0" aria-label={t("zil_scripts.comments.title")}>
+          <aside className="w-64 flex-shrink-0 xl:w-72" aria-label={t("zil_scripts.comments.title")}>
             <ZilScriptComments
               comments={shown}
               textComments={textComments}
@@ -447,10 +463,11 @@ export function ZilScriptEditor(props: Props) {
               onPick={pick}
               onAdd={async (text) => {
                 if (!draft) return false;
-                const saved = await onComments({ add: { id: draft.id, text, quote: draft.quote } });
-                if (saved) setDraft(null);
+                const saved = await onComments({ add: { ...draft, text } });
+                if (saved) onDraft(null);
                 return saved;
               }}
+              onType={(text) => draft && onDraft({ ...draft, text })}
               onCancelDraft={cancelDraft}
               onReply={(id, text) => onComments({ add: { id: crypto.randomUUID(), text, parent: id } })}
               onResolve={(id) => {

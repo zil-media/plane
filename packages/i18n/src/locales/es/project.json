@@ -1419,6 +1419,8 @@
       "restore_title": "¿Restaurar esta versión?",
       "restore_text": "Pasa a ser el texto del guion. El texto de ahora queda guardado en el historial, y el cliente no ve nada hasta que lo envíes.",
       "restored": "Restauramos la versión. Revisala y enviala cuando esté lista.",
+      "aside": "no se guardó",
+      "aside_title": "Lo que escribía {author} cuando otra persona guardó antes",
       "back": "Volver al guion",
       "empty": "Todavía no hay versiones guardadas.",
       "show_changes": "Mostrar cambios",
@@ -1430,7 +1432,7 @@
     "approved_hint": "El cliente lo aprobó: la publicación pasó a Producción.",
     "unsent_hint": "Cambiaste el guion desde la v{version} que tiene el cliente. «Enviar» le manda la v{next}.",
     "unsent": "Sin enviar",
-    "conflict": "Otra persona cambió este guion mientras escribías. Cargamos su versión: revisala y seguí desde ahí.",
+    "conflict": "Otra persona cambió este guion mientras escribías. Cargamos su versión; lo que escribiste quedó en el Historial.",
     "import": {
       "open": "Importar guiones",
       "title": "Importar guiones",
@@ -1472,7 +1474,11 @@
       "error_expired": "Esta importación venció. Volvé a ordenar el documento."
     },
     "too_long": "El guion es demasiado largo para guardarlo. Pasá una parte a otro guion.",
-    "document_placeholder": "Escribí el guion, o poné / para agregar un título, un subtítulo o una lista",
+    "save_error": "No pudimos guardar los últimos cambios. Seguimos intentando: no cierres la página.",
+    "not_saved": "Sin guardar",
+    "too_many": "El guion tiene demasiados títulos o preguntas (hasta 30 de cada uno). Juntá algunos para que se guarde.",
+    "sent_some": "{count, plural, one{Enviado. Un guion quedó: tiene cambios que pidió el cliente sin resolver.} other{Enviado. # guiones quedaron: tienen cambios que pidió el cliente sin resolver.}}",
+    "document_placeholder": "Escribí el guion. Con «Insertar» sumás tramos, preguntas para el cliente o referencias",
     "client_sees": "El cliente ve",
     "toolbar": {
       "label": "Formato del texto",
@@ -1507,7 +1513,7 @@
       "note": "Nota interna",
       "note_placeholder": "Nota para el equipo: el cliente no la ve",
       "save": "Guardar",
-      "resolve": "Resuelto",
+      "resolve": "Marcar resuelto",
       "reopen": "Reabrir",
       "resolved_by": "Lo resolvió {author} · {date}",
       "now": "Quedó así",
@@ -1522,8 +1528,9 @@
       "show_resolved": "Ver resueltos ({count})",
       "hide_resolved": "Ocultar resueltos",
       "save_error": "No pudimos guardar el comentario. Probá de nuevo.",
+      "too_long": "El comentario es demasiado largo: dividilo en dos.",
       "come_first": "Todavía hay cambios que pidió el cliente sin resolver. Resolvelos y volvé a enviar.",
-      "nothing_new": "Resolviste todo sin cambiar el guion: no hay versión nueva para enviar"
+      "nothing_new": "Resolviste todo sin cambiar el guion. Para volver a enviarlo, cambiá el texto"
     }
   }
 }

@@ -4,13 +4,13 @@ kept only on the copy they reviewed, becomes the comments the team has to take c
 from datetime import timedelta
 
 from django.db import migrations
+from django.utils.html import escape
 
 
 def carry_client_comments(apps, schema_editor):
     ZilScript = apps.get_model("db", "ZilScript")
     ZilScriptVersion = apps.get_model("db", "ZilScriptVersion")
     ZilScriptComment = apps.get_model("db", "ZilScriptComment")
-    ZilBrandClient = apps.get_model("db", "ZilBrandClient")
     IssueComment = apps.get_model("db", "IssueComment")
 
     for script in ZilScript.objects.filter(status="changes", deleted_at__isnull=True).iterator():
@@ -24,13 +24,15 @@ def carry_client_comments(apps, schema_editor):
         asked += [("", a.get("question"), a.get("answer")) for a in feedback.get("answers") or []]
         if not asked or ZilScriptComment.objects.filter(script=script, from_client=True).exists():
             continue
-        # who sent that review, and when: the same review left its comments on the post
-        clients = ZilBrandClient.objects.filter(
-            brand_project__project_id=script.project_id, user__isnull=False, deleted_at__isnull=True
-        ).values("user_id")
+        # who sent that review, and when: the same review left its comments on the post, with these words
+        _, quote, text = asked[0]
+        words = f"«{escape(quote)}»" if feedback.get("comments") and quote else escape(quote or text or "")
         said = (
             IssueComment.objects.filter(
-                issue_id=script.issue_id, access="EXTERNAL", actor_id__in=clients, created_at__gte=sent.created_at
+                issue_id=script.issue_id,
+                access="EXTERNAL",
+                created_at__gte=sent.created_at,
+                comment_html__contains=words,
             )
             .order_by("created_at")
             .first()
