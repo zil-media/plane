@@ -22,7 +22,7 @@ import nh3
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import F, Max
 from django.utils import timezone
 from django.utils.html import escape
 
@@ -995,9 +995,36 @@ def client_content(script, sent=None):
     return (sent.content if sent is not None else script.content) or {}
 
 
+# the id the post's copy has among what the client comments on
+COPY = "copy"
+
+
+def shown_copy(content):
+    """The post's copy as the client reads it with the script ("" while the team hides it)."""
+    box = ((content or {}).get("boxes") or {}).get("copy") or {}
+    return str(box.get("text") or "").strip() if box.get("client_visible", True) else ""
+
+
+def _read_parts(content):
+    """What the client reads and comments on: the script's parts and, as one more, the post's copy."""
+    parts, copy = (content or {}).get("parts") or [], shown_copy(content)
+    return [*parts, {"id": COPY, "voice": copy}] if copy else parts
+
+
+def approved_copies(issue_ids):
+    """{post id: copy} of the posts whose script the client approved with its copy, as they read it."""
+    rows = ZilScriptVersion.objects.filter(
+        script__issue_id__in=issue_ids,
+        script__status=ZilScript.APPROVED,
+        kind=ZilScriptVersion.SENT,
+        number=F("script__version"),
+    ).values_list("script__issue_id", "content")
+    return {issue_id: copy for issue_id, content in rows if (copy := shown_copy(content))}
+
+
 def _what_changed(before, after):
     """{part id: {"new": true} | {field: text before}} for the parts of `after` that differ from `before`."""
-    was, now = ((content or {}).get("parts") or [] for content in (before, after))
+    was, now = _read_parts(before), _read_parts(after)
     old = {part.get("id"): part for part in was}
     # one moved by cutting and pasting comes with another id: it is the part of the same name that is missing
     ids = {part.get("id") for part in now}
@@ -1052,6 +1079,9 @@ def client_script(script, portal=None, live=False):
             continue
         html = _links(value["text"]) if box == "references" else _paragraphs(value["text"])
         section = {"id": f"{script.id}-{box}", "kind": box, "html": html}
+        if box == "copy":
+            # as it is written: the client comments on it like on any part
+            section["text"] = shown_copy(content)
         if box == "references":
             # one per line, so the portal can play the video links in place
             section["lines"] = reference_lines(content)
@@ -1167,7 +1197,7 @@ def clean_verdict(script, raw, content=None):
     if decision not in ("approved", "changes", "discarded", ""):
         raise ScriptError("Invalid decision")
     content = client_content(script) if content is None else content
-    part_ids = {part["id"] for part in content.get("parts") or []}
+    part_ids = {part["id"] for part in _read_parts(content)}
     question_ids = {question["id"] for question in content.get("questions") or []}
     comments = raw.get("comments") if isinstance(raw.get("comments"), list) else []
     if len(comments) > MAX_COMMENTS:
@@ -1211,7 +1241,7 @@ def carry_over(verdict, before, content, late=()):
     """What the client wrote on a copy (`before`) goes on with the next one (`content`); what they decided is
     up to the caller. A comment follows its words to the part they are in now, and stays without them when they
     aren't there any more. `late`: comments that came in for the earlier copy."""
-    parts = content.get("parts") or []
+    parts = _read_parts(content)
     reads = {
         part["id"]: _said(f"{part.get('voice')} En pantalla: {part.get('screen')} Imagen: {part.get('visual')}")
         for part in parts

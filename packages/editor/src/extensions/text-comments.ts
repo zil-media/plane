@@ -11,7 +11,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { isClosingTitle } from "../helpers/script-document";
+import { closingSection } from "../helpers/script-document";
 
 const MARK = "textComment";
 
@@ -131,7 +131,10 @@ function find(doc: ProseMirrorNode, { quote, block, nth = 0, section }: TPassage
   let over: string | null = null;
   doc.forEach((top, start) => {
     const title = top.type.name === "heading";
-    if (title && top.attrs.level <= 2) over = top.attrs.id ?? null;
+    if (title && top.attrs.level <= 2) {
+      // a comment on the post's copy names that section, not the id of its title
+      over = section && closingSection(top.textContent) === section ? section : (top.attrs.id ?? null);
+    }
     if (top.isTextblock) blocks.push({ node: top, pos: start, id: top.attrs.id ?? null, section: over, title });
     else
       top.descendants((node, offset) => {
@@ -577,8 +580,8 @@ export function createTextComments({
         };
         // from the closing sections (questions, copy…) it goes to the end of the script itself
         let over = before(index);
-        if (over >= 0 && isClosingTitle(doc.child(over).textContent)) {
-          while (over >= 0 && isTitle(over) && isClosingTitle(doc.child(over).textContent)) {
+        if (over >= 0 && closingSection(doc.child(over).textContent)) {
+          while (over >= 0 && isTitle(over) && closingSection(doc.child(over).textContent)) {
             const title = before(over - 1);
             // text with no title over it is the script too
             over = title < 0 && over > 0 && !isTitle(over - 1) ? over - 1 : title;

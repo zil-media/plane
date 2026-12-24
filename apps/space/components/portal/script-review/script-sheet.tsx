@@ -277,8 +277,8 @@ type Props = {
 
 /**
  * A script as the client reads it, top to bottom: its number and title, the details box as chips
- * and the goal; the script part by part; what the team needs confirmed; the references, open; and
- * folded under them the copy and, last, how it will be shot.
+ * and the goal; the script part by part and the post's copy; what the team needs confirmed; the references,
+ * open; and folded, last, how it will be shot.
  */
 export function PortalScriptSheet({ script, verdict, editable, commentable = true, onChange, unadded }: Props) {
   const { t } = useTranslation();
@@ -286,11 +286,27 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
     onChange({ ...verdict, comments: [...verdict.comments, { ...value, id: crypto.randomUUID() }] });
   const removeComment = (id: string) =>
     onChange({ ...verdict, comments: verdict.comments.filter((item) => item.id !== id) });
-  // the references stay open (the client has to see them); the copy and how it will be shot fold
+  // the references stay open (the client has to see them); how it will be shot folds
   const references = script.sections.find((section) => section.kind === "references");
   const sections = (["copy", "production"] as const)
     .map((kind) => script.sections.find((section) => section.kind === kind))
-    .filter((section) => !!section);
+    .filter((section) => !!section)
+    .filter((section) => !section.text);
+  // the post's copy, one more thing to read and comment on
+  const copy = script.sections.find((section) => section.kind === "copy")?.text;
+  const parts = copy
+    ? [
+        ...script.parts,
+        {
+          id: "copy",
+          label: t("zil_portal.scripts.section.copy"),
+          time: null,
+          voice: copy,
+          screen: null,
+          visual: null,
+        },
+      ]
+    : script.parts;
   const react = editable
     ? (link: string, reaction: TVideoReaction | null) => {
         const reactions = { ...verdict.reactions };
@@ -356,7 +372,7 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
 
       {/* the script */}
       <div className="space-y-5">
-        {script.parts.map((part) => (
+        {parts.map((part) => (
           <ScriptPart
             key={part.id}
             part={part}
@@ -375,7 +391,7 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
             dangerouslySetInnerHTML={{ __html: script.body_html }}
           />
         )}
-        {editable && commentable && script.parts.length > 0 && (
+        {editable && commentable && parts.length > 0 && (
           <p className="text-12 text-tertiary">{t("zil_portal.scripts.select_hint")}</p>
         )}
       </div>
@@ -428,7 +444,7 @@ export function PortalScriptSheet({ script, verdict, editable, commentable = tru
         </section>
       )}
 
-      {/* folded: copy, how it will be shot */}
+      {/* folded: how it will be shot */}
       {sections.length > 0 && (
         <div className="divide-y divide-subtle border-y border-subtle">
           {sections.map((section) => (

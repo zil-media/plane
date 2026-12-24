@@ -570,6 +570,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
     def get(self, request, slug, project_id):
         from plane.db.models import ZilClientPortal, ZilPostReview
         from plane.utils.zil_client_portal import client_candidates, has_copy, media_issue_ids
+        from plane.utils.zil_scripts import approved_copies
 
         mapping = brand_mapping(slug, project_id)
         if mapping is None or not ZilClientPortal.objects.filter(project_id=project_id).exists():
@@ -582,6 +583,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
         ids = [issue.id for issue in issues]
         published = dict(ZilPostReview.objects.filter(issue_id__in=ids).values_list("issue_id", "started_at"))
         with_media = media_issue_ids(ids)
+        with_copy = approved_copies(ids)
         return Response(
             {
                 "posts": [
@@ -594,8 +596,8 @@ class ZilProjectPublishEndpoint(BaseAPIView):
                         "state": issue.state.name if issue.state else None,
                         "state_color": issue.state.color if issue.state else None,
                         "has_media": issue.id in with_media,
-                        # the description is the copy the client reads under the video
-                        "has_copy": has_copy(issue.description_html),
+                        # the description, or the copy of the script they approved, is what they read under the video
+                        "has_copy": has_copy(issue.description_html) or issue.id in with_copy,
                         "published_at": published.get(issue.id),
                     }
                     for issue in issues

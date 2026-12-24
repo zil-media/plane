@@ -84,7 +84,8 @@ export type TZilPortalPostScript = Pick<
 
 export type TZilPortalPostDetail = TZilPortalPost & {
   description_html: string;
-  /** the text exactly as it goes out, one per different text; null until the team prepared it */
+  /** the text exactly as it goes out, one per different text (or the approved script's copy until the team
+   * prepares it, when the description is empty); null: the description */
   copy?: { networks: string[]; text: string }[] | null;
   media: TZilPortalMedia[];
   links: { title: string; url: string }[];
@@ -252,11 +253,13 @@ export type TZilPortalScriptPart = {
   visual: string | null;
 };
 
-/** A box of a script the client reads folded under it, in this order: copy, references, production. */
+/** A box of a script the client reads with it, in this order: copy, references, production. */
 export type TZilPortalScriptSection = {
   id: string;
   kind: "copy" | "references" | "production";
   html: string;
+  /** copy only: the text as it is written, which the client comments on as part "copy" */
+  text?: string;
   /** references only: one entry per line (video links are played in place) */
   lines?: string[];
 };

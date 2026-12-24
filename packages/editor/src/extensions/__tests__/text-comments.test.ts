@@ -235,6 +235,12 @@ describe("tying a comment to where its passage reads", () => {
     expect(comments.textOf("e")).toBe("firma, firma y firma. Mirá este link ya\nTranquila");
   });
 
+  it("finds what the client said of the post's copy in its section", async () => {
+    await open('<h2 data-id="h1">Hook</h2><p>Seguinos hoy</p><h2 data-id="h2">Texto del posteo</h2><p>Seguinos</p>');
+    comments.tie("a", { quote: "Seguinos", section: "copy" });
+    expect(editor.view.dom.querySelector('[data-comment-id="a"]')?.parentElement?.textContent).toBe("Seguinos");
+  });
+
   it("reads past the portal's label, and says when the passage isn't there", async () => {
     await open("<h2>Hook</h2><h3>En pantalla</h3><p>VENCIDO</p>");
     expect(comments.tie("a", { quote: "En pantalla: VENCIDO" })).toBe(true);

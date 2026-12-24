@@ -914,10 +914,14 @@ def unsent_review_error(project_id, state, instance=None):
 
 def post_gaps(issue):
     """What a post still lacks before the client sees it, as codes (they warn, they never block)."""
+    from plane.utils.zil_publication_sheet import client_copy
+    from plane.utils.zil_scripts import approved_copies
+
     gaps = []
     if issue.id not in media_issue_ids([issue.id]):
         gaps.append("media")
-    if not (issue.description_stripped or "").strip():
+    # what they read under the video: the ficha's text, the description or the copy of the script they approved
+    if not ((issue.description_stripped or "").strip() or client_copy(issue) or approved_copies([issue.id])):
         gaps.append("copy")
     if issue.target_time is None:
         gaps.append("time")
