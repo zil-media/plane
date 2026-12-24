@@ -10,7 +10,7 @@ import { ChevronsDown } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TVideoEmbed } from "@plane/utils";
 // local imports
-import { VIDEO_REACTIONS, stillness, usePoster } from "./shared";
+import { stillness, usePoster } from "./shared";
 
 /** How long each cover stays before the next one comes up. */
 const STAY = 1500;
@@ -49,7 +49,7 @@ function Preview({ videos }: { videos: TVideoEmbed[] }) {
   return (
     <span
       aria-hidden="true"
-      className="relative block h-20 w-12 flex-shrink-0 overflow-hidden rounded-lg bg-black ring-2 ring-white/80"
+      className="relative block h-14 w-8 flex-shrink-0 overflow-hidden rounded-md border border-subtle bg-layer-3"
     >
       <span ref={strip} className="flex h-full flex-col">
         {shown.map((video) => (
@@ -68,33 +68,28 @@ type Props = {
   onOpen: () => void;
 };
 
-/** The way into the feed: it shows what is on the other side, so it makes them want to go. */
+/** The way into the feed: it shows what is on the other side, without competing with approving the script. */
 export function FeedEntry({ videos, reacted, onOpen }: Props) {
   const { t } = useTranslation();
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="group flex w-full items-center gap-4 rounded-xl bg-accent-primary p-3 text-left text-on-color transition-transform hover:scale-[1.01] active:scale-[0.99] motion-reduce:transition-none"
+      className="group flex w-full items-center gap-3 rounded-lg border border-subtle bg-surface-1 p-2 pr-3 text-left hover:bg-layer-1"
     >
       <Preview videos={videos} />
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-16 font-semibold">
+        <span className="block text-14 font-medium text-primary">
           {t(reacted === 0 ? "zil_video.start" : "zil_video.resume")}
-          <ChevronsDown
-            className="size-5 flex-shrink-0 transition-transform group-hover:translate-y-1 motion-reduce:transition-none"
-            aria-hidden="true"
-          />
         </span>
-        <span className="block text-13 opacity-90">
+        <span className="block text-13 text-secondary">
           {t("zil_video.react_prompt", { done: reacted, total: videos.length })}
         </span>
       </span>
-      <span className="hidden flex-shrink-0 gap-1 pr-2 text-24 sm:flex" aria-hidden="true">
-        {VIDEO_REACTIONS.slice(0, 3).map((item) => (
-          <span key={item.key}>{item.emoji}</span>
-        ))}
-      </span>
+      <ChevronsDown
+        className="size-4 flex-shrink-0 text-accent-primary transition-transform group-hover:translate-y-0.5 motion-reduce:transition-none"
+        aria-hidden="true"
+      />
     </button>
   );
 }

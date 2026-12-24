@@ -1039,7 +1039,7 @@
       "dislike": "No va"
     },
     "client_reacted": "Cliente: {reaction}",
-    "react_prompt": "Deslizá y dejale un emoji a cada una: {done} de {total}",
+    "react_prompt": "Dejale un emoji a cada una: {done} de {total}",
     "all_reacted": "Reaccionaste a todas, gracias. Le llega al equipo con tu revisión."
   },
   "zil_portal": {

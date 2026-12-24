@@ -1039,7 +1039,7 @@
       "dislike": "Not for us"
     },
     "client_reacted": "Client: {reaction}",
-    "react_prompt": "Swipe and leave an emoji on each one: {done} of {total}",
+    "react_prompt": "Leave an emoji on each one: {done} of {total}",
     "all_reacted": "You reacted to all of them, thanks. The team gets it with your review."
   },
   "zil_portal": {
