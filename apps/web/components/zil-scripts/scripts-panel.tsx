@@ -9,8 +9,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  CircleAlert,
-  Clock,
   ExternalLink,
   FileText,
   FileUp,
@@ -41,13 +39,13 @@ import { useZilProjectPortal } from "@/hooks/use-zil-brands";
 import { ZilScriptsService } from "@/services/zil-scripts.service";
 import type { TZilScript, TZilScriptBatch, TZilScriptReviewStatus } from "@/services/zil-scripts.service";
 // local imports
-import { ZilClientFeedback } from "./client-feedback";
 import { readImportDraft } from "./import-draft";
 import { ZilImportScriptsModal } from "./import-modal";
 import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
+import { missingOf, openClientComments } from "./script-document";
+import { ZilScriptEditor } from "./script-editor";
 import { ZilScriptHistory } from "./script-history";
-import { ZilScriptEditor, missingOf } from "./script-editor";
 
 const service = new ZilScriptsService();
 
@@ -166,6 +164,8 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   // several scripts picked in the list, to send or delete together
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const lastPicked = useRef<string | null>(null);
+  const [reloads, setReloads] = useState(0);
+  const reopen = useCallback(() => setReloads((value) => value + 1), []);
   const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
   const [sendIds, setSendIds] = useState<string[] | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -183,7 +183,11 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const script: TZilScript | undefined = scripts[index];
   // what "Enviar" sends: complete scripts not sent yet, and those the team fixed after the client's changes
   const ready = scripts.filter(
-    (item) => (item.status === "draft" || item.unsent_changes) && missingOf(item).length === 0
+    (item) =>
+      (item.status === "draft" || item.unsent_changes) &&
+      missingOf(item).length === 0 &&
+      // what the client asked for is taken care of first
+      openClientComments(item).length === 0
   );
   const readyTotal = scripts.filter((item) => missingOf(item).length === 0).length;
   const picked = scripts.filter((item) => selected.has(item.id));
@@ -284,6 +288,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           if (body?.code === "conflict" && body.script) {
             // someone else changed it meanwhile: their text comes in, nothing is overwritten
             await replace(body.script);
+            reopen();
             setToast({ type: "warning", title: t("zil_scripts.conflict") });
             return;
           }
@@ -294,7 +299,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           setToast({ type: "error", title: t("zil_scripts.load_error") });
         }
       },
-      [batch, workspaceSlug, projectId, t, mutate, replace]
+      [batch, workspaceSlug, projectId, t, mutate, replace, reopen]
     )
   );
 
@@ -524,7 +529,6 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       </div>
     );
 
-  const missing = script ? missingOf(script) : [];
   const pick = (id: string) => {
     void flush();
     const next = batches.find((item) => item.id === id);
@@ -581,6 +585,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             {scripts.map((item, at) => {
               const isReady = missingOf(item).length === 0;
               const isPicked = selected.has(item.id);
+              const toFix = openClientComments(item).length;
               return (
                 <div
                   key={item.id}
@@ -626,13 +631,15 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                     >
                       {item.title || item.auto_title || t("zil_scripts.untitled")}
                     </span>
-                    {item.open_comments > 0 && (
-                      <span className="flex items-center gap-0.5 text-11 text-warning-primary">
-                        <MessageSquare className="size-3" />
-                        {item.open_comments}
+                    {toFix > 0 ? (
+                      <span
+                        title={t("zil_scripts.comments.to_fix", { count: toFix })}
+                        className="flex items-center gap-1 rounded-sm bg-warning-subtle px-1.5 py-0.5 text-11 font-medium text-warning-primary"
+                      >
+                        <MessageSquare className="size-3" aria-hidden="true" />
+                        {toFix}
                       </span>
-                    )}
-                    {item.unsent_changes && item.status !== "draft" ? (
+                    ) : item.unsent_changes && item.status !== "draft" ? (
                       <span className="rounded-sm bg-accent-subtle px-1 py-0.5 text-10 font-medium text-accent-primary">
                         {t("zil_scripts.unsent")}
                       </span>
@@ -824,48 +831,17 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           {script && !historyOpen && (
             <>
               <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-                <div className="w-full px-8 pt-6">
-                  {script.status === "changes" ? (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-warning-subtle px-3 py-2 text-13 text-warning-primary">
-                        <MessageSquare className="size-4 flex-shrink-0" aria-hidden="true" />
-                        <span className="flex-1">{t("zil_scripts.changes_hint")}</span>
-                        <Link href={script.issue_path} className="font-medium underline">
-                          {t("zil_scripts.open_post")}
-                        </Link>
-                      </div>
-                      <ZilClientFeedback script={script} />
-                    </div>
-                  ) : script.unsent_changes && script.status !== "draft" ? (
-                    <p className="flex items-center gap-2 rounded-md bg-accent-subtle px-3 py-2 text-13 text-accent-primary">
-                      <Send className="size-4 flex-shrink-0" aria-hidden="true" />
-                      {t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 })}
-                    </p>
-                  ) : missing.length > 0 ? (
-                    <p className="flex items-center gap-2 rounded-md bg-layer-1 px-3 py-2 text-13 text-secondary">
-                      <CircleAlert className="size-4 flex-shrink-0 text-warning-primary" aria-hidden="true" />
-                      {missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · ")}
-                    </p>
-                  ) : script.status === "review" ? (
-                    <p className="flex items-center gap-2 rounded-md bg-accent-subtle px-3 py-2 text-13 text-accent-primary">
-                      <Clock className="size-4 flex-shrink-0" aria-hidden="true" />
-                      {t("zil_scripts.waiting_client", { version: script.version })}
-                    </p>
-                  ) : script.status === "discarded" ? (
-                    <p className="flex items-center gap-2 rounded-md bg-layer-1 px-3 py-2 text-13 text-secondary">
-                      <X className="size-4 flex-shrink-0" aria-hidden="true" />
-                      {t("zil_scripts.discarded_hint")}
-                    </p>
-                  ) : (
-                    <p className="flex items-center gap-2 rounded-md bg-success-subtle px-3 py-2 text-13 text-success-primary">
-                      <Check className="size-4 flex-shrink-0" aria-hidden="true" />
-                      {script.status === "draft" ? t("zil_scripts.ready") : t("zil_scripts.approved_hint")}
-                    </p>
-                  )}
-                </div>
                 <ZilScriptEditor
-                  key={script.id}
+                  // another person's text opens the document again with it
+                  key={`${script.id}-${reloads}`}
+                  workspaceSlug={workspaceSlug}
+                  projectId={projectId}
                   script={script}
+                  onStale={reopen}
+                  onSend={() => {
+                    setSendIds([script.id]);
+                    setConfirmingSend(true);
+                  }}
                   onChange={(next) => {
                     void replace(next);
                     queue(next);

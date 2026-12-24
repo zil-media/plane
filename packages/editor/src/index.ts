@@ -26,4 +26,6 @@ export { ADDITIONAL_EXTENSIONS } from "@/constants/extensions";
 export * from "@/types";
 
 // additional exports
+export { createTextComments } from "@/extensions/text-comments";
+export type { TTextComments } from "@/extensions/text-comments";
 export { TrailingNode } from "@/extensions/trailing-node";

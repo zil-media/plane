@@ -17,8 +17,9 @@ import { VIDEO_REACTIONS } from "@plane/blocks/video-references";
 import { cn } from "@plane/utils";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
-import type { TZilScript, TZilScriptVersion } from "@/services/zil-scripts.service";
+import type { TZilScript, TZilScriptComment, TZilScriptVersion } from "@/services/zil-scripts.service";
 // local imports
+import { commentsOf } from "./script-document";
 
 const service = new ZilScriptsService();
 
@@ -67,7 +68,7 @@ export function ZilScriptContentView({
       {showTitle && (
         <div className="flex flex-wrap items-center gap-2">
           {/* an untitled script goes by the title Claude suggested for it */}
-          <h2 className="text-24 font-semibold text-primary">{content.title || content.auto_title}</h2>
+          <h2 className="text-20 font-medium text-primary">{content.title || content.auto_title}</h2>
           {before && (before.title || before.auto_title) !== (content.title || content.auto_title) && (
             <ChangeTag kind="changed" />
           )}
@@ -103,7 +104,7 @@ export function ZilScriptContentView({
                 {change && <ChangeTag kind={change} />}
               </p>
               {part.voice && (
-                <p className="mt-1 text-16 leading-relaxed whitespace-pre-wrap text-primary">{part.voice}</p>
+                <p className="mt-1 text-14 leading-relaxed whitespace-pre-wrap text-primary">{part.voice}</p>
               )}
               {part.screen && (
                 <p className="mt-1 text-13 text-secondary">
@@ -139,12 +140,15 @@ function VersionView({
   version,
   before,
   showChanges,
+  comments,
 }: {
   version: TZilScriptVersion;
+  /** the script's comments: how what the client asked for on this copy ended */
+  comments: TZilScriptComment[];
   before?: TZilScriptVersion;
   showChanges: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, currentLocale } = useTranslation();
   const feedback = version.feedback ?? {};
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6">
@@ -156,11 +160,32 @@ function VersionView({
             <MessageSquare className="size-4" aria-hidden="true" />
             {t("zil_scripts.history.client_said", { version: version.number ?? 1 })}
           </h3>
-          {feedback.comments?.map((comment) => (
-            <p key={`${comment.part_id}-${comment.quote}-${comment.text}`} className="text-13 text-secondary">
-              <span className="font-medium text-primary">«{comment.quote}»</span> {comment.text}
-            </p>
-          ))}
+          {feedback.comments?.map((comment) => {
+            const ending = comments.find(
+              (item) => item.version === version.number && item.quote === comment.quote && item.text === comment.text
+            )?.resolved;
+            return (
+              <div
+                key={`${comment.part_id}-${comment.quote}-${comment.text}`}
+                className="space-y-1 text-13 text-secondary"
+              >
+                <p>
+                  <span className="font-medium text-primary">«{comment.quote}»</span> {comment.text}
+                </p>
+                {ending && (
+                  <div className="ml-1 border-l-2 border-success-strong pl-3">
+                    <p className="text-12 text-success-primary">
+                      {t("zil_scripts.comments.resolved_by", {
+                        author: ending.by,
+                        date: when(ending.at, currentLocale),
+                      })}
+                    </p>
+                    {ending.quote !== comment.quote && <p>{ending.quote || t("zil_scripts.comments.text_removed")}</p>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {feedback.answers?.map((answer) => (
             <p key={answer.question} className="text-13 text-secondary">
               <span className="font-medium text-primary">{answer.question}</span> {answer.answer}
@@ -284,7 +309,7 @@ export function ZilScriptHistory({ workspaceSlug, projectId, batchId, script, on
               <Loader.Item height="160px" />
             </Loader>
           ) : version ? (
-            <VersionView version={version} before={before} showChanges={showChanges} />
+            <VersionView version={version} before={before} showChanges={showChanges} comments={commentsOf(script)} />
           ) : (
             <p className="p-6 text-13 text-tertiary">{t("zil_scripts.history.empty")}</p>
           )}

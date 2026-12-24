@@ -1470,6 +1470,56 @@
       "error_too_big": "The file is over {size} MB. Paste the text or save it without images.",
       "error_network": "Zil Ops didn't answer. Your document is still here: try again.",
       "error_expired": "This import expired. Sort the document again."
+    },
+    "document_placeholder": "Write the script, or type / to add a title, a subtitle or a list",
+    "client_sees": "The client sees",
+    "toolbar": {
+      "label": "Text formatting",
+      "undo": "Undo",
+      "redo": "Redo",
+      "bold": "Bold",
+      "italic": "Italic",
+      "underline": "Underline",
+      "strikethrough": "Strikethrough",
+      "bulleted-list": "List",
+      "numbered-list": "Numbered list",
+      "style": {
+        "text": "Text",
+        "h2": "Title",
+        "h3": "Subtitle"
+      },
+      "insert": "Insert",
+      "insert_part": "New part",
+      "insert_screen": "On screen",
+      "insert_visual": "Image",
+      "insert_questions": "To confirm with the client",
+      "insert_copy": "Post copy",
+      "insert_references": "References",
+      "insert_production": "Production"
+    },
+    "comments": {
+      "title": "Comments",
+      "add": "Comment",
+      "placeholder": "Comment for the team",
+      "reply": "Reply",
+      "reply_placeholder": "Reply to the team",
+      "note": "Internal note",
+      "note_placeholder": "Note for the team: the client doesn't see it",
+      "save": "Save",
+      "resolve": "Resolved",
+      "reopen": "Reopen",
+      "resolved_by": "Resolved by {author} · {date}",
+      "now": "How it reads now",
+      "text_removed": "That text is no longer in the script",
+      "client": "Client",
+      "client_on": "Client · v{version}",
+      "to_fix": "{count, plural, one{The client is waiting for # change} other{The client is waiting for # changes}}",
+      "progress": "{done} of {total} resolved",
+      "next": "Go to the next one",
+      "all_done": "{count, plural, one{You resolved the change the client asked for} other{You resolved the # changes the client asked for}}",
+      "send_version": "Send v{version}",
+      "show_resolved": "Show resolved ({count})",
+      "hide_resolved": "Hide resolved"
     }
   }
 }

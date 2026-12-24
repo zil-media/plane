@@ -31,6 +31,25 @@ export type TZilScriptDetails = {
 
 export type TZilScriptReviewStatus = "draft" | "review" | "approved" | "changes" | "discarded";
 
+/** A comment on a passage of the script: the client's (what they asked for) or the team's (internal). */
+export type TZilScriptComment = {
+  id: string;
+  from: "client" | "team";
+  author: string;
+  created_at: string;
+  text: string;
+  /** the passage as it read when it was commented */
+  quote: string;
+  /** the part it was made on (the client's) */
+  part_id?: string;
+  /** the copy the client was reading */
+  version?: number | null;
+  /** the team's notes under it: the client never sees them */
+  replies: { id: string; author: string; created_at: string; text: string }[];
+  /** who took care of it, when, and how the passage reads since */
+  resolved: { by: string; at: string; quote: string | null } | null;
+};
+
 /** A script as the team writes it: the post it lives on and its boxes. */
 export type TZilScript = {
   id: string;
@@ -45,6 +64,9 @@ export type TZilScript = {
   details: TZilScriptDetails;
   publish_date: string | null;
   objective: string;
+  /** the script as a document, as the team writes it; `parts`, `questions` and `boxes` are read from it */
+  body_html?: string;
+  comments?: TZilScriptComment[];
   parts: TZilScriptPart[];
   questions: { id: string; text: string }[];
   boxes: Record<TZilScriptBox, { text: string; client_visible: boolean }>;

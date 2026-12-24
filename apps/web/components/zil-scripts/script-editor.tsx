@@ -4,437 +4,465 @@
  * See the LICENSE file for details.
  */
 
-import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, CircleHelp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import type { RefObject } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, Check, CircleAlert, Clock, MessageSquare, MessageSquarePlus, Send, X } from "lucide-react";
+import { orderBy } from "lodash-es";
+import Link from "next/link";
 // plane imports
+import { createTextComments } from "@plane/editor";
+import type { EditorRefApi, TTextComments } from "@plane/editor";
 import { useTranslation } from "@plane/i18n";
+import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@makeplane/propel/components/text-area";
-import { DateSelect } from "@plane/blocks/property-select";
 import { VideoReferences } from "@plane/blocks/video-references";
-import { cn, getDate, renderFormattedPayloadDate } from "@plane/utils";
+import { cn } from "@plane/utils";
+// components
+import { RichTextEditor } from "@/components/editor/rich-text";
+// hooks
+import { useWorkspace } from "@/hooks/store/use-workspace";
+import { useUser } from "@/hooks/store/user";
 // services
-import type { TZilScript, TZilScriptBox, TZilScriptDetails, TZilScriptPart } from "@/services/zil-scripts.service";
+import type { TZilScript, TZilScriptComment } from "@/services/zil-scripts.service";
+import { WorkspaceService } from "@/services/workspace.service";
+// local imports
+import { ZilScriptComments } from "./script-comments";
+import { ZilScriptDetails } from "./script-details";
+import { commentsOf, documentOf, missingOf, readDocument } from "./script-document";
+import { ZilScriptToolbar } from "./script-toolbar";
 
-/** The same choices the brand's posts have as labels (network and format). */
-const FORMATS = ["Reel", "Post", "Carrusel", "Historia"];
-const NETWORKS = ["Instagram", "TikTok", "Facebook", "LinkedIn", "YouTube"];
+const workspaceService = new WorkspaceService();
 
-const FIELD =
-  "w-full rounded-md border-[0.5px] border-subtle-1 bg-layer-2 px-2 py-1 text-13 text-primary outline-none placeholder:text-placeholder focus:border-accent-strong";
-
-/** What a script still needs before it can go to the client (the API checks the same). */
-export function missingOf(script: TZilScript): ("title" | "publish_date" | "hook" | "voice")[] {
-  const missing: ("title" | "publish_date" | "hook" | "voice")[] = [];
-  // the suggested title counts, as in the API
-  if (!script.title.trim() && !script.auto_title) missing.push("title");
-  // a post without a date never shows on the calendar
-  if (!script.publish_date) missing.push("publish_date");
-  if (!script.parts[0]?.voice.trim()) missing.push("hook");
-  else if (script.parts.some((part) => !part.voice.trim() && !part.screen.trim() && !part.visual.trim()))
-    missing.push("voice");
-  return missing;
-}
-
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  return (
-    <section className="space-y-3">
-      <div>
-        <h3 className="text-13 font-medium text-tertiary">{title}</h3>
-        {hint && <p className="text-12 text-placeholder">{hint}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/** A row of choices as pills (one at a time; clicking the chosen one clears it). */
-function Pills({ options, value, onChange }: { options: string[]; value: string; onChange: (value: string) => void }) {
-  return (
-    <div className="flex flex-wrap gap-1">
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          onClick={() => onChange(value === option ? "" : option)}
-          className={cn(
-            "rounded-sm border px-2 py-0.5 text-12 transition-colors",
-            value === option
-              ? "border-accent-strong bg-accent-subtle text-accent-primary"
-              : "border-subtle text-secondary hover:bg-layer-1"
-          )}
-        >
-          {option}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-type PartProps = {
-  part: TZilScriptPart;
-  first: boolean;
-  last: boolean;
-  onChange: (part: TZilScriptPart) => void;
-  onMove: (step: -1 | 1) => void;
-  onRemove: () => void;
+/** How a commented passage looks in the text: the client's, the team's, and the picked one stronger. */
+const PASSAGE = {
+  client: "cursor-pointer border-b-2 border-warning-strong bg-warning-subtle",
+  client_active: "cursor-pointer rounded-xs bg-warning-subtle outline-2 outline-(--border-color-warning-strong)",
+  team: "cursor-pointer border-b border-accent-strong",
+  team_active: "cursor-pointer border-b border-accent-strong bg-accent-subtle",
 };
 
-/** One timed part, written the way the client reads it in the portal: name and time on the rail, what
- * is said big, then the on-screen text and the shot, each under its own label. */
-function PartEditor({ part, first, last, onChange, onMove, onRemove }: PartProps) {
+/** Where the script stands, in one quiet line over its title. */
+function StatusLine({ script }: { script: TZilScript }) {
   const { t } = useTranslation();
-  const set = (field: keyof TZilScriptPart) => (value: string) => onChange({ ...part, [field]: value });
+  const missing = missingOf(script);
+  const [Icon, tone, text] =
+    script.status === "discarded"
+      ? [X, "text-tertiary", t("zil_scripts.discarded_hint")]
+      : script.unsent_changes && script.status !== "draft"
+        ? [
+            Send,
+            "text-accent-primary",
+            t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 }),
+          ]
+        : missing.length > 0
+          ? [CircleAlert, "text-warning-primary", missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · ")]
+          : script.status === "review"
+            ? [Clock, "text-accent-primary", t("zil_scripts.waiting_client", { version: script.version })]
+            : [
+                Check,
+                "text-success-primary",
+                t(script.status === "approved" ? "zil_scripts.approved_hint" : "zil_scripts.ready"),
+              ];
   return (
-    <div className="group border-l-2 border-subtle py-1 pl-4 focus-within:border-accent-strong">
-      <div className="flex items-center gap-2">
-        <input
-          value={part.label}
-          data-focus-id={part.id}
-          onChange={(event) => set("label")(event.target.value)}
-          placeholder={t("zil_scripts.part_label")}
-          aria-label={t("zil_scripts.part_label")}
-          className="w-40 rounded-sm bg-transparent px-1 py-0.5 text-12 font-medium text-secondary outline-none placeholder:text-placeholder hover:bg-layer-1 focus:bg-layer-1"
-        />
-        <input
-          value={part.time}
-          onChange={(event) => set("time")(event.target.value)}
-          placeholder="0–3 s"
-          aria-label={t("zil_scripts.part_time")}
-          className="w-20 rounded-sm bg-transparent px-1 py-0.5 text-12 text-tertiary outline-none placeholder:text-placeholder hover:bg-layer-1 focus:bg-layer-1"
-        />
-        <div className="ml-auto flex items-center gap-0.5 text-tertiary opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-          <button
-            type="button"
-            onClick={() => onMove(-1)}
-            disabled={first}
-            aria-label={t("zil_scripts.move_up")}
-            className="rounded-sm p-1 hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
-          >
-            <ArrowUp className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onMove(1)}
-            disabled={last}
-            aria-label={t("zil_scripts.move_down")}
-            className="rounded-sm p-1 hover:bg-layer-1 hover:text-secondary disabled:opacity-40"
-          >
-            <ArrowDown className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onRemove}
-            aria-label={t("zil_scripts.remove_part")}
-            className="rounded-sm p-1 hover:bg-layer-1 hover:text-danger-primary"
-          >
-            <Trash2 className="size-3.5" />
-          </button>
-        </div>
-      </div>
-      <div className="mt-2 space-y-3 pl-1">
-        <div className="flex w-full">
-          <TextArea
-            value={part.voice}
-            onChange={(event) => set("voice")(event.target.value)}
-            placeholder={t("zil_scripts.voice_placeholder")}
-            aria-label={t("zil_scripts.voice")}
-            size="lg"
-            surface="inline"
-            autoResize
-            rows={1}
-          />
-        </div>
-        {(
-          [
-            ["screen", "zil_portal.scripts.part_on_screen", "zil_scripts.screen_placeholder"],
-            ["visual", "zil_portal.scripts.part_visual", "zil_scripts.visual_placeholder"],
-          ] as const
-        ).map(([field, label, placeholder]) => (
-          <div key={field} className="flex w-full flex-col gap-0.5">
-            <span className="text-caption-md-regular text-tertiary">{t(label)}</span>
-            <TextArea
-              value={part[field]}
-              onChange={(event) => set(field)(event.target.value)}
-              placeholder={t(placeholder)}
-              aria-label={t(label)}
-              size="md"
-              surface="inline"
-              autoResize
-              rows={1}
-            />
-          </div>
-        ))}
-      </div>
-    </div>
+    <span className={cn("flex min-w-0 items-center gap-1.5 text-12", tone)}>
+      <Icon className="size-3.5 flex-shrink-0" aria-hidden="true" />
+      {text}
+    </span>
   );
 }
 
-/** A box under the script (copy, references, production) with its "visible to the client" switch. */
-function BoxEditor({
-  kind,
-  box,
-  reactions,
-  onChange,
+/** What the client asked for and how much of it is done; once it all is, the next step is sending it. */
+function ReviewBar({
+  script,
+  comments,
+  onNext,
+  onSend,
 }: {
-  kind: TZilScriptBox;
-  box: { text: string; client_visible: boolean };
-  /** what the client thought of each reference video */
-  reactions?: Record<string, "fire" | "like" | "doubt" | "dislike">;
-  onChange: (box: { text: string; client_visible: boolean }) => void;
+  script: TZilScript;
+  comments: TZilScriptComment[];
+  onNext: () => void;
+  onSend: () => void;
 }) {
   const { t } = useTranslation();
-  const placeholder = {
-    copy: undefined,
-    references: t("zil_scripts.references_placeholder"),
-    production: t("zil_scripts.production_placeholder"),
-  }[kind];
+  const round = comments.filter((comment) => comment.from === "client" && comment.version === script.version);
+  const done = round.filter((comment) => comment.resolved).length;
+  const open = comments.filter((comment) => comment.from === "client" && !comment.resolved).length;
+  if (round.length === 0 || script.status !== "changes") return null;
+  const finished = open === 0;
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <h4 className="text-13 text-secondary">{t(`zil_scripts.${kind}`)}</h4>
-        <button
-          type="button"
-          onClick={() => onChange({ ...box, client_visible: !box.client_visible })}
-          className={cn(
-            "flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-11",
-            box.client_visible ? "text-secondary hover:bg-layer-1" : "bg-layer-1 text-tertiary hover:bg-layer-1-hover"
-          )}
-        >
-          {box.client_visible ? <Eye className="size-3" /> : <EyeOff className="size-3" />}
-          {box.client_visible ? t("zil_scripts.visible_to_client") : t("zil_scripts.hidden_from_client")}
-        </button>
+    <div
+      className={cn(
+        "flex items-center gap-4 border-b px-6 py-2.5",
+        finished ? "border-success-strong bg-success-subtle" : "border-warning-strong bg-warning-subtle"
+      )}
+    >
+      {finished ? (
+        <Check className="size-4 flex-shrink-0 text-success-primary" aria-hidden="true" />
+      ) : (
+        <MessageSquare className="size-4 flex-shrink-0 text-warning-primary" aria-hidden="true" />
+      )}
+      <p className={cn("text-13 font-medium", finished ? "text-success-primary" : "text-warning-primary")}>
+        {finished
+          ? t("zil_scripts.comments.all_done", { count: round.length })
+          : t("zil_scripts.comments.to_fix", { count: open })}
+      </p>
+      <div className="flex items-center gap-1" aria-hidden="true">
+        {round.map((comment, at) => (
+          <span
+            key={comment.id}
+            className={cn("h-1.5 w-6 rounded-full", at < done ? "bg-success-primary" : "bg-surface-1")}
+          />
+        ))}
       </div>
-      <div className="flex w-full">
-        <TextArea
-          value={box.text}
-          onChange={(event) => onChange({ ...box, text: event.target.value })}
-          placeholder={placeholder}
-          size="md"
-          surface="field"
-          autoResize
-          rows={2}
+      <span className="flex-1 text-12 text-secondary">
+        {t("zil_scripts.comments.progress", { done, total: round.length })}
+      </span>
+      <Link href={script.issue_path} className="text-13 text-secondary hover:text-primary">
+        {t("zil_scripts.open_post")}
+      </Link>
+      {finished ? (
+        <Button
+          variant="primary"
+          size="sm"
+          stretch="auto"
+          icon={<Send className="size-3.5" />}
+          label={t("zil_scripts.comments.send_version", { version: script.version + 1 })}
+          onClick={onSend}
         />
-      </div>
-      {kind === "references" && <VideoReferences lines={box.text.split("\n")} reactions={reactions} compact />}
+      ) : (
+        <Button
+          variant="secondary"
+          size="sm"
+          stretch="auto"
+          icon={<ArrowDown className="size-3.5" />}
+          label={t("zil_scripts.comments.next")}
+          onClick={onNext}
+        />
+      )}
     </div>
   );
 }
 
+type TextProps = {
+  editorRef: RefObject<EditorRefApi | null>;
+  scriptId: string;
+  initial: string;
+  workspaceSlug: string;
+  workspaceId: string;
+  projectId: string;
+  textComments: TTextComments;
+  onReady: (ready: boolean) => void;
+  onWrite: (html: string) => void;
+};
+
+/** The text itself. It doesn't render with the page around it: each render of the editor puts the cursor
+ * back where it last knew it was, and a selection being made with the keyboard would lose steps. */
+const ScriptText = memo(function ScriptText(props: TextProps) {
+  const { editorRef, scriptId, initial, workspaceSlug, workspaceId, projectId, textComments, onReady, onWrite } = props;
+  const { t } = useTranslation();
+  return (
+    <RichTextEditor
+      ref={editorRef}
+      id={`zil-script-${scriptId}`}
+      editable
+      initialValue={initial}
+      workspaceSlug={workspaceSlug}
+      workspaceId={workspaceId}
+      projectId={projectId}
+      extensions={[textComments.extension]}
+      disabledExtensions={["image", "issue-embed", "ai"]}
+      bubbleMenuEnabled={false}
+      // ⌘ Enter goes to the next script: here it would also leave a line break behind
+      editorProps={{ handleKeyDown: (_view, event) => event.key === "Enter" && (event.metaKey || event.ctrlKey) }}
+      displayConfig={{ fontSize: "small-font" }}
+      containerClassName="script-document mt-6 min-h-80 p-0 pb-10"
+      placeholder={t("zil_scripts.document_placeholder")}
+      searchMentionCallback={(payload) =>
+        workspaceService.searchEntity(workspaceSlug, { ...payload, project_id: projectId })
+      }
+      // a script is text: the videos go as links under "Referencias"
+      uploadFile={() => Promise.reject(new Error("Scripts take no files"))}
+      duplicateFile={() => Promise.reject(new Error("Scripts take no files"))}
+      handleEditorReady={onReady}
+      onChange={(_json, html, options) => {
+        // the ids the editor gives each block on opening are not an edit
+        if (!options?.isMigrationUpdate) onWrite(html);
+      }}
+    />
+  );
+});
+
 type Props = {
+  workspaceSlug: string;
+  projectId: string;
   script: TZilScript;
   onChange: (script: TZilScript) => void;
+  /** the text changed somewhere else (another person's edit): the document has to open again with it */
+  onStale: () => void;
+  /** sends this script to the client (asks first) */
+  onSend: () => void;
 };
 
 /**
- * A script written straight in Ops, laid out like the page the client will read: number and title,
- * the details as pills, the goal, the script part by part, what to confirm, and the boxes under it.
+ * A script written like a document: the title and its details on top, one page of text under them, the
+ * comments beside the passage they are about. The client's comments have to be taken care of, one by
+ * one, before the script goes back; what each asked for and how it ended stays on the comment.
  */
-export function ZilScriptEditor({ script, onChange }: Props) {
+export function ZilScriptEditor({ workspaceSlug, projectId, script, onChange, onStale, onSend }: Props) {
   const { t } = useTranslation();
-  const setDetails = (field: keyof TZilScriptDetails) => (value: string) =>
-    onChange({ ...script, details: { ...script.details, [field]: value } });
-  const setPart = (index: number) => (part: TZilScriptPart) =>
-    onChange({ ...script, parts: script.parts.map((item, at) => (at === index ? part : item)) });
-  const movePart = (index: number) => (step: -1 | 1) => {
-    const parts = [...script.parts];
-    const [moved] = parts.splice(index, 1);
-    parts.splice(index + step, 0, moved);
-    onChange({ ...script, parts });
-  };
-  // what was just added: its field takes the focus once it is on screen, so typing goes there
-  const root = useRef<HTMLElement>(null);
-  const [focusId, setFocusId] = useState<string | null>(null);
+  const { getWorkspaceBySlug } = useWorkspace();
+  const { data: user } = useUser();
+  const editorRef = useRef<EditorRefApi | null>(null);
+  const page = useRef<HTMLElement>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ id: string; quote: string } | null>(null);
+  const [showResolved, setShowResolved] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [tick, setTick] = useState(0);
+  // where the passage being selected is, for the button at the sheet's edge
+  const [selectionTop, setSelectionTop] = useState<number | null>(null);
+  const [textComments] = useState(() =>
+    createTextComments({
+      onPick: setActiveId,
+      onUpdate: () => {
+        setTick((value) => value + 1);
+        const selection = textComments.selection();
+        const top = page.current?.getBoundingClientRect().top ?? 0;
+        setSelectionTop(selection ? selection.top - top : null);
+      },
+    })
+  );
+  const [initial] = useState(() => documentOf(script));
+
+  // the editor's callbacks outlive a render: they always start from the script as it is now
+  const latest = useRef(script);
+  const report = useRef(onChange);
   useEffect(() => {
-    if (!focusId) return;
-    const field = root.current?.querySelector<HTMLElement>(`[data-focus-id="${focusId}"]`);
-    if (!field) return;
-    field.focus();
-    setFocusId(null);
-  }, [focusId, script.parts.length, script.questions.length]);
-  const addPart = () => {
-    const id = crypto.randomUUID();
-    onChange({ ...script, parts: [...script.parts, { id, label: "", time: "", voice: "", screen: "", visual: "" }] });
-    setFocusId(id);
+    latest.current = script;
+    report.current = onChange;
+  }, [script, onChange]);
+  const update = useCallback((changes: Partial<TZilScript>) => {
+    latest.current = { ...latest.current, ...changes };
+    report.current(latest.current);
+  }, []);
+  // the text as this editor has it: one that comes from anywhere else is another person's
+  const written = useRef(script.body_html);
+  const onWrite = useCallback(
+    (html: string) => {
+      written.current = html;
+      update({ body_html: html, comments: commentsOf(latest.current), ...readDocument(html, latest.current) });
+    },
+    [update]
+  );
+  useEffect(() => {
+    if (script.body_html === written.current) return;
+    written.current = script.body_html;
+    onStale();
+  }, [script.body_html, onStale]);
+
+  const comments = commentsOf(script);
+  const open = comments.filter((comment) => !comment.resolved);
+  const resolved = comments.filter((comment) => comment.resolved);
+  const shown = showResolved ? comments : open;
+  const updateComment = (id: string, change: (comment: TZilScriptComment) => TZilScriptComment) =>
+    update({ comments: commentsOf(latest.current).map((item) => (item.id === id ? change(item) : item)) });
+
+  const author = user?.display_name ?? "";
+  const pick = (id: string | null) => {
+    setActiveId(id);
+    if (!id) return;
+    // a comment whose passage was deleted is found by its card
+    const target = textComments.elementOf(id) ?? document.querySelector(`[data-card="${CSS.escape(id)}"]`);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
-  const addQuestion = () => {
+  const next = (after?: string) => {
+    const waiting = orderBy(
+      commentsOf(latest.current).filter(
+        (comment) => comment.from === "client" && !comment.resolved && comment.id !== after
+      ),
+      (comment) => textComments.elementOf(comment.id)?.getBoundingClientRect().top ?? 0
+    );
+    const at = waiting.findIndex((comment) => comment.id === activeId);
+    const target = waiting[(at + 1) % waiting.length];
+    // the cursor first: moving it would cut the scroll short
+    if (target) textComments.focus(target.id);
+    pick(target?.id ?? null);
+  };
+  const startComment = () => {
+    const selection = textComments.selection();
+    if (!selection) return;
     const id = crypto.randomUUID();
-    onChange({ ...script, questions: [...script.questions, { id, text: "" }] });
-    setFocusId(id);
+    if (!textComments.add(id)) return;
+    setDraft({ id, quote: selection.text });
+    setActiveId(id);
+    setSelectionTop(null);
+  };
+  const cancelDraft = () => {
+    if (draft) textComments.remove(draft.id);
+    setDraft(null);
+    setActiveId(null);
   };
 
+  // the passages take the look of their comment
+  const looks = JSON.stringify([
+    ...shown.map((comment) => [
+      comment.id,
+      comment.resolved ? PASSAGE.team : PASSAGE[`${comment.from}${comment.id === activeId ? "_active" : ""}`],
+    ]),
+    ...(draft ? [[draft.id, PASSAGE.team_active]] : []),
+  ]);
+  useEffect(() => {
+    if (ready) textComments.setStyles(Object.fromEntries(JSON.parse(looks)));
+  }, [ready, looks, textComments]);
+
+  const workspaceId = getWorkspaceBySlug(workspaceSlug)?.id;
+  const references = script.boxes.references.text;
+  const withColumn = shown.length > 0 || resolved.length > 0 || !!draft;
   return (
-    <article ref={root} className="w-full space-y-8 px-8 py-6">
-      {/* number and title */}
-      <header className="space-y-1">
-        <input
-          value={script.code}
-          onChange={(event) => onChange({ ...script, code: event.target.value })}
-          aria-label={t("zil_scripts.code")}
-          className="w-14 rounded-sm bg-transparent px-1 py-0.5 text-12 text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
-        />
-        <div className="flex w-full">
-          <TextArea
-            value={script.title}
-            onChange={(event) => onChange({ ...script, title: event.target.value })}
-            placeholder={script.auto_title || t("zil_scripts.title_placeholder")}
-            aria-label={t("zil_scripts.title_placeholder")}
-            size="2xl"
-            surface="inline"
-            autoResize
-            rows={1}
+    <div className="flex min-h-full flex-col bg-surface-2">
+      <div className="sticky top-0 z-[5]">
+        <div className="flex h-11 items-center border-b border-subtle bg-surface-1 px-4">
+          <ZilScriptToolbar
+            editorRef={editorRef}
+            comments={textComments}
+            tick={tick}
+            canComment={selectionTop !== null}
+            onComment={startComment}
           />
+          {resolved.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={showResolved}
+              onClick={() => setShowResolved((value) => !value)}
+              className="ml-auto rounded-sm px-2 py-1 text-12 whitespace-nowrap text-secondary hover:bg-layer-1"
+            >
+              {t(showResolved ? "zil_scripts.comments.hide_resolved" : "zil_scripts.comments.show_resolved", {
+                count: resolved.length,
+              })}
+            </button>
+          )}
         </div>
-      </header>
-
-      {/* the script */}
-      <Section title={t("zil_scripts.script")}>
-        <div className="space-y-8">
-          {script.parts.map((part, index) => (
-            <PartEditor
-              key={part.id}
-              part={part}
-              first={index === 0}
-              last={index === script.parts.length - 1}
-              onChange={setPart(index)}
-              onMove={movePart(index)}
-              onRemove={() => onChange({ ...script, parts: script.parts.filter((item) => item.id !== part.id) })}
-            />
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={addPart}
-          className="flex items-center gap-1 rounded-sm px-1.5 py-1 text-13 text-secondary hover:bg-layer-1"
-        >
-          <Plus className="size-3.5" />
-          {t("zil_scripts.add_part")}
-        </button>
-      </Section>
-
-      {/* to confirm with the client */}
-      <Section title={t("zil_scripts.questions")} hint={t("zil_scripts.questions_hint")}>
-        {script.questions.length > 0 && (
-          <ul className="space-y-2">
-            {script.questions.map((question) => (
-              <li key={question.id} className="flex items-center gap-2">
-                <CircleHelp className="size-4 flex-shrink-0 text-warning-primary" aria-hidden="true" />
-                <input
-                  value={question.text}
-                  data-focus-id={question.id}
-                  onChange={(event) =>
-                    onChange({
-                      ...script,
-                      questions: script.questions.map((item) =>
-                        item.id === question.id ? { ...item, text: event.target.value } : item
-                      ),
-                    })
-                  }
-                  placeholder={t("zil_scripts.question_placeholder")}
-                  className={FIELD}
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChange({ ...script, questions: script.questions.filter((item) => item.id !== question.id) })
-                  }
-                  aria-label={t("delete")}
-                  className="rounded-sm p-1 text-tertiary hover:bg-layer-1 hover:text-danger-primary"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <button
-          type="button"
-          onClick={addQuestion}
-          className="flex items-center gap-1 rounded-sm px-1.5 py-1 text-13 text-secondary hover:bg-layer-1"
-        >
-          <Plus className="size-3.5" />
-          {t("zil_scripts.add_question")}
-        </button>
-      </Section>
-
-      {/* the boxes under the script */}
-      <div className="space-y-5 border-t border-subtle pt-6">
-        {(["copy", "references", "production"] as const).map((kind) => (
-          <BoxEditor
-            key={kind}
-            kind={kind}
-            box={script.boxes[kind]}
-            reactions={script.reference_reactions}
-            onChange={(box) => onChange({ ...script, boxes: { ...script.boxes, [kind]: box } })}
-          />
-        ))}
+        <ReviewBar script={script} comments={comments} onNext={() => next()} onSend={onSend} />
       </div>
 
-      {/* the sheet, last: once the script is written, Claude fills what was left empty */}
-      <div className="border-t border-subtle pt-6">
-        <Section title={t("zil_scripts.details")}>
-          <div className="grid grid-cols-[7rem_1fr] items-center gap-x-4 gap-y-2.5">
-            <span className="text-13 text-tertiary">{t("zil_scripts.format")}</span>
-            <Pills options={FORMATS} value={script.details.format} onChange={setDetails("format")} />
-            <span className="text-13 text-tertiary">{t("zil_scripts.network")}</span>
-            <Pills options={NETWORKS} value={script.details.network} onChange={setDetails("network")} />
-            <span className="text-13 text-tertiary">{t("zil_scripts.kind")}</span>
-            <Pills
-              options={[t("zil_scripts.paid"), t("zil_scripts.organic")]}
-              value={
-                script.details.kind === "paid"
-                  ? t("zil_scripts.paid")
-                  : script.details.kind === "organic"
-                    ? t("zil_scripts.organic")
-                    : ""
-              }
-              onChange={(value) =>
-                setDetails("kind")(
-                  value === t("zil_scripts.paid") ? "paid" : value === t("zil_scripts.organic") ? "organic" : ""
-                )
-              }
-            />
-            <span className="text-13 text-tertiary">{t("zil_scripts.duration")}</span>
-            <input
-              value={script.details.duration}
-              onChange={(event) => setDetails("duration")(event.target.value)}
-              placeholder={t("zil_scripts.duration_placeholder")}
-              className={cn(FIELD, "w-28")}
-            />
-            <span className="text-13 text-tertiary">{t("zil_scripts.speaker")}</span>
-            <input
-              value={script.details.speaker}
-              onChange={(event) => setDetails("speaker")(event.target.value)}
-              placeholder={t("zil_scripts.speaker_placeholder")}
-              className={cn(FIELD, "w-60")}
-            />
-            <span className="text-13 text-tertiary">{t("zil_scripts.publish_date")}</span>
-            <div className="w-fit">
-              <DateSelect
-                value={getDate(script.publish_date) ?? null}
-                onChange={(date) =>
-                  onChange({ ...script, publish_date: date ? (renderFormattedPayloadDate(date) ?? null) : null })
-                }
-                variant="pill-md"
-                clearable
-                placeholder={t("zil_scripts.publish_date")}
+      <div className="flex flex-1 items-start justify-center gap-5 px-6 py-6">
+        <article
+          ref={page}
+          className="relative w-full max-w-3xl min-w-96 rounded-md border border-subtle bg-surface-1 px-12 py-10"
+        >
+          <header className="space-y-1">
+            <div className="flex items-center gap-2">
+              <input
+                value={script.code}
+                onChange={(event) => update({ code: event.target.value })}
+                aria-label={t("zil_scripts.code")}
+                className="-ml-1 w-9 rounded-sm bg-transparent px-1 py-0.5 text-12 text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
               />
+              {script.status !== "changes" && <StatusLine script={script} />}
             </div>
-            <span className="self-start pt-1.5 text-13 text-tertiary">{t("zil_scripts.objective")}</span>
             <div className="flex w-full">
               <TextArea
-                value={script.objective}
-                onChange={(event) => onChange({ ...script, objective: event.target.value })}
-                placeholder={t("zil_scripts.objective_placeholder")}
-                size="md"
-                surface="field"
+                value={script.title}
+                onChange={(event) => update({ title: event.target.value })}
+                onKeyDown={(event) => {
+                  // from the title, Enter goes to the text like in a doc
+                  if (event.key !== "Enter" || event.metaKey || event.ctrlKey) return;
+                  event.preventDefault();
+                  editorRef.current?.focus("start");
+                }}
+                placeholder={script.auto_title || t("zil_scripts.title_placeholder")}
+                aria-label={t("zil_scripts.title_placeholder")}
+                size="2xl"
+                surface="inline"
                 autoResize
                 rows={1}
               />
             </div>
-          </div>
-        </Section>
+            <ZilScriptDetails script={script} onChange={update} />
+          </header>
+
+          {workspaceId && (
+            <ScriptText
+              editorRef={editorRef}
+              scriptId={script.id}
+              initial={initial}
+              workspaceSlug={workspaceSlug}
+              workspaceId={workspaceId}
+              projectId={projectId}
+              textComments={textComments}
+              onReady={setReady}
+              onWrite={onWrite}
+            />
+          )}
+
+          {references && (
+            <VideoReferences lines={references.split("\n")} reactions={script.reference_reactions} compact />
+          )}
+
+          {selectionTop !== null && !draft && (
+            <button
+              type="button"
+              // keeps the selection: the comment is about it
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={startComment}
+              aria-label={t("zil_scripts.comments.add")}
+              title={t("zil_scripts.comments.add")}
+              style={{ top: selectionTop }}
+              className="absolute right-0 grid size-8 translate-x-1/2 place-items-center rounded-full border border-subtle bg-surface-1 text-accent-primary shadow-raised-200 hover:bg-layer-1"
+            >
+              <MessageSquarePlus className="size-4" />
+            </button>
+          )}
+        </article>
+
+        {withColumn && (
+          <aside className="w-72 flex-shrink-0" aria-label={t("zil_scripts.comments.title")}>
+            <ZilScriptComments
+              comments={shown}
+              textComments={textComments}
+              page={page}
+              activeId={activeId}
+              draft={draft}
+              tick={tick}
+              onPick={pick}
+              onAdd={(text) => {
+                if (!draft) return;
+                const added: TZilScriptComment = {
+                  id: draft.id,
+                  from: "team",
+                  author,
+                  created_at: new Date().toISOString(),
+                  text,
+                  quote: draft.quote,
+                  replies: [],
+                  resolved: null,
+                };
+                setDraft(null);
+                update({ comments: [...commentsOf(latest.current), added] });
+              }}
+              onCancelDraft={cancelDraft}
+              onReply={(id, text) =>
+                updateComment(id, (comment) => ({
+                  ...comment,
+                  replies: [
+                    ...comment.replies,
+                    { id: crypto.randomUUID(), author, created_at: new Date().toISOString(), text },
+                  ],
+                }))
+              }
+              onResolve={(id) => {
+                const quote = textComments.textOf(id);
+                updateComment(id, (comment) => ({
+                  ...comment,
+                  resolved: { by: author, at: new Date().toISOString(), quote },
+                }));
+                next(id);
+              }}
+              onReopen={(id) => updateComment(id, (comment) => ({ ...comment, resolved: null }))}
+            />
+          </aside>
+        )}
       </div>
-    </article>
+    </div>
   );
 }

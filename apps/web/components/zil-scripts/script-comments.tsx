@@ -1,0 +1,337 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import type { RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, RotateCcw } from "lucide-react";
+import { orderBy } from "lodash-es";
+// plane imports
+import type { TTextComments } from "@plane/editor";
+import { useTranslation } from "@plane/i18n";
+import { Avatar } from "@makeplane/propel/components/avatar";
+import { Button } from "@makeplane/propel/components/button";
+import { TextArea } from "@makeplane/propel/components/text-area";
+import { cn } from "@plane/utils";
+// services
+import type { TZilScriptComment } from "@/services/zil-scripts.service";
+
+const GAP = 10;
+
+const same = (one: string, other: string) => one.replace(/\s+/g, " ").trim() === other.replace(/\s+/g, " ").trim();
+
+const when = (iso: string, locale: string) =>
+  iso
+    ? new Date(iso).toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    : "";
+
+/** A small box to write a comment or a note. */
+function Composer({
+  placeholder,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  placeholder: string;
+  submitLabel: string;
+  onSubmit: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const [text, setText] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  // without scrolling: the card is still finding its place beside the passage
+  useEffect(() => box.current?.querySelector("textarea")?.focus({ preventScroll: true }), []);
+  const submit = () => text.trim() && onSubmit(text.trim());
+  return (
+    <div ref={box} className="space-y-2">
+      <div className="flex w-full">
+        <TextArea
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            // ⌘ Enter sends the comment instead of going to the next script
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              event.stopPropagation();
+              submit();
+            }
+            if (event.key === "Escape") onCancel();
+          }}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          size="md"
+          surface="field"
+          autoResize
+          rows={2}
+        />
+      </div>
+      <div className="flex justify-end gap-1.5">
+        <Button variant="ghost" size="sm" stretch="auto" label={t("cancel")} onClick={onCancel} />
+        <Button
+          variant="primary"
+          size="sm"
+          stretch="auto"
+          label={submitLabel}
+          disabled={!text.trim()}
+          onClick={submit}
+        />
+      </div>
+    </div>
+  );
+}
+
+type CardProps = {
+  comment: TZilScriptComment;
+  active: boolean;
+  /** the passage as it reads now (null once it was deleted) */
+  now: string | null;
+  onReply: (text: string) => void;
+  onResolve: () => void;
+  onReopen: () => void;
+};
+
+/** One comment beside the text. The client's stands out and asks to be taken care of; the team's is quiet. */
+function CommentCard({ comment, active, now, onReply, onResolve, onReopen }: CardProps) {
+  const { t, currentLocale } = useTranslation();
+  const [replying, setReplying] = useState(false);
+  const client = comment.from === "client";
+  const author = comment.author || t("zil_scripts.comments.client");
+  const passage = comment.resolved ? comment.resolved.quote : now;
+  const edited = !!comment.quote && (passage === null || !same(passage, comment.quote));
+  return (
+    <div
+      className={cn(
+        "space-y-2.5 rounded-md border border-subtle bg-surface-1 p-3",
+        client && !comment.resolved && "border-l-4 border-l-(--border-color-warning-strong)",
+        active && "shadow-raised-200"
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <Avatar size="sm" alt={author} fallback={author.charAt(0).toUpperCase()} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-13 font-medium text-primary">{author}</p>
+          {comment.created_at && <p className="text-11 text-tertiary">{when(comment.created_at, currentLocale)}</p>}
+        </div>
+        {client && (
+          <span
+            className={cn(
+              "flex-shrink-0 rounded-sm px-1.5 py-0.5 text-11 font-medium",
+              comment.resolved ? "bg-layer-1 text-tertiary" : "bg-warning-subtle text-warning-primary"
+            )}
+          >
+            {comment.version
+              ? t("zil_scripts.comments.client_on", { version: comment.version })
+              : t("zil_scripts.comments.client")}
+          </span>
+        )}
+      </div>
+      {comment.quote && (
+        <p
+          className={cn(
+            "border-l-2 border-strong pl-2 text-12 break-words text-tertiary",
+            !active && "line-clamp-2",
+            edited && "line-through"
+          )}
+        >
+          {comment.quote}
+        </p>
+      )}
+      <p className="text-14 break-words whitespace-pre-wrap text-primary">{comment.text}</p>
+      {edited && (
+        <div className="border-l-2 border-success-strong pl-2">
+          <p className="text-11 font-medium text-success-primary">{t("zil_scripts.comments.now")}</p>
+          <p className="text-12 break-words whitespace-pre-wrap text-secondary">
+            {passage || t("zil_scripts.comments.text_removed")}
+          </p>
+        </div>
+      )}
+      {comment.replies.map((reply) => (
+        <div key={reply.id} className="text-12">
+          <p className="text-tertiary">
+            <span className="font-medium text-secondary">{reply.author}</span> · {when(reply.created_at, currentLocale)}
+          </p>
+          <p className="break-words whitespace-pre-wrap text-primary">{reply.text}</p>
+        </div>
+      ))}
+      {comment.resolved ? (
+        <div className="flex items-center gap-1.5 text-12 text-tertiary">
+          <Check className="size-3.5 text-success-primary" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            {t("zil_scripts.comments.resolved_by", {
+              author: comment.resolved.by,
+              date: when(comment.resolved.at, currentLocale),
+            })}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            stretch="auto"
+            icon={<RotateCcw className="size-3" />}
+            label={t("zil_scripts.comments.reopen")}
+            onClick={onReopen}
+          />
+        </div>
+      ) : replying ? (
+        <Composer
+          placeholder={t(client ? "zil_scripts.comments.note_placeholder" : "zil_scripts.comments.reply_placeholder")}
+          submitLabel={t("zil_scripts.comments.save")}
+          onSubmit={(text) => {
+            onReply(text);
+            setReplying(false);
+          }}
+          onCancel={() => setReplying(false)}
+        />
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant={client && edited ? "primary" : "secondary"}
+            size="sm"
+            stretch="auto"
+            icon={<Check className="size-3.5" />}
+            label={t("zil_scripts.comments.resolve")}
+            onClick={(event) => {
+              // resolving goes on to the next comment: the click doesn't pick this one again
+              event.stopPropagation();
+              onResolve();
+            }}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            stretch="auto"
+            label={t(client ? "zil_scripts.comments.note" : "zil_scripts.comments.reply")}
+            onClick={() => setReplying(true)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Props = {
+  comments: TZilScriptComment[];
+  textComments: TTextComments;
+  /** the sheet the cards sit beside */
+  page: RefObject<HTMLElement | null>;
+  activeId: string | null;
+  /** a comment being written: its passage is already tied to it */
+  draft: { id: string; quote: string } | null;
+  /** goes up on every change of the text: the cards follow their passages */
+  tick: number;
+  onPick: (id: string | null) => void;
+  onAdd: (text: string) => void;
+  onCancelDraft: () => void;
+  onReply: (id: string, text: string) => void;
+  onResolve: (id: string) => void;
+  onReopen: (id: string) => void;
+};
+
+/**
+ * The comments beside the sheet, each at the height of its passage. The picked one sits exactly beside
+ * it and the others make room, like in a doc; one whose passage was gone on opening goes to the top.
+ */
+export function ZilScriptComments(props: Props) {
+  const { comments, textComments, page, activeId, draft, tick, onPick, onAdd, onCancelDraft } = props;
+  const { t } = useTranslation();
+  const column = useRef<HTMLDivElement>(null);
+  const [tops, setTops] = useState<{ byId: Record<string, number>; height: number }>({ byId: {}, height: 0 });
+  const picked = draft?.id ?? activeId;
+  // where each passage last was: a card whose text was just deleted stays where the person is working
+  const lastAt = useRef<Record<string, number>>({});
+
+  const place = useCallback(() => {
+    // until the text is on the sheet there is nothing to sit beside (the sheet grows when it comes in)
+    if (!column.current || !page.current?.querySelector(".ProseMirror")) return;
+    const base = column.current.getBoundingClientRect().top;
+    const measured = Array.from(column.current.querySelectorAll<HTMLElement>("[data-card]")).map((card) => {
+      const id = card.dataset.card ?? "";
+      const passage = textComments.elementOf(id);
+      if (passage) lastAt.current[id] = Math.max(0, passage.getBoundingClientRect().top - base - 8);
+      return { id, height: card.offsetHeight, at: lastAt.current[id] ?? 0, top: 0 };
+    });
+    const cards = orderBy(measured, (card) => card.at);
+    const down = (from: number, start: number) => {
+      let free = start;
+      for (const card of cards.slice(from)) {
+        card.top = Math.max(card.at, free);
+        free = card.top + card.height + GAP;
+      }
+    };
+    down(0, 0);
+    const active = cards.findIndex((card) => card.id === picked);
+    if (active > 0) {
+      let limit = cards[active].at;
+      cards[active].top = limit;
+      for (const card of orderBy(cards.slice(0, active), (item) => item.top, "desc")) {
+        card.top = Math.min(card.top, limit - GAP - card.height);
+        limit = card.top;
+      }
+      // no room above: they start at the top and the picked one gives way
+      if (limit < 0) down(0, 0);
+      else down(active + 1, cards[active].top + cards[active].height + GAP);
+    }
+    const last = cards.at(-1);
+    const next = {
+      byId: Object.fromEntries(cards.map((card) => [card.id, card.top])),
+      height: last ? last.top + last.height : 0,
+    };
+    setTops((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
+  }, [textComments, page, picked]);
+
+  useLayoutEffect(place, [place, tick, comments, draft]);
+  // a card that grows (a note being written) or a sheet that changes width moves the rest
+  useEffect(() => {
+    if (!column.current) return;
+    const observer = new ResizeObserver(place);
+    column.current.querySelectorAll("[data-card]").forEach((card) => observer.observe(card));
+    if (page.current) observer.observe(page.current);
+    return () => observer.disconnect();
+  }, [place, page, comments, draft]);
+
+  const slot = (id: string) => ({
+    "data-card": id,
+    style: { top: tops.byId[id] ?? 0 },
+    className: cn(
+      "absolute inset-x-0 transition-[top] duration-200",
+      id === picked && "z-[1]",
+      tops.byId[id] === undefined && "invisible"
+    ),
+  });
+  return (
+    <div ref={column} className="relative" style={{ minHeight: tops.height }}>
+      {draft && (
+        <div {...slot(draft.id)}>
+          <div className="space-y-2.5 rounded-md border border-accent-strong bg-surface-1 p-3 shadow-raised-200">
+            <p className="line-clamp-2 border-l-2 border-strong pl-2 text-12 break-words text-tertiary">
+              {draft.quote}
+            </p>
+            <Composer
+              key={draft.id}
+              placeholder={t("zil_scripts.comments.placeholder")}
+              submitLabel={t("zil_scripts.comments.add")}
+              onSubmit={onAdd}
+              onCancel={onCancelDraft}
+            />
+          </div>
+        </div>
+      )}
+      {comments.map((comment) => (
+        // the passage can be picked from the text too; the card's own buttons are the keyboard's way in
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+        <div key={comment.id} {...slot(comment.id)} onClick={() => onPick(comment.id)}>
+          <CommentCard
+            comment={comment}
+            active={comment.id === picked}
+            now={textComments.textOf(comment.id)}
+            onReply={(text) => props.onReply(comment.id, text)}
+            onResolve={() => props.onResolve(comment.id)}
+            onReopen={() => props.onReopen(comment.id)}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

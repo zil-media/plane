@@ -1470,6 +1470,56 @@
       "error_too_big": "El archivo pesa más de {size} MB. Pegá el texto o guardalo sin imágenes.",
       "error_network": "Zil Ops no respondió. Tu documento sigue acá: probá de nuevo.",
       "error_expired": "Esta importación venció. Volvé a ordenar el documento."
+    },
+    "document_placeholder": "Escribí el guion, o poné / para agregar un título, un subtítulo o una lista",
+    "client_sees": "El cliente ve",
+    "toolbar": {
+      "label": "Formato del texto",
+      "undo": "Deshacer",
+      "redo": "Rehacer",
+      "bold": "Negrita",
+      "italic": "Cursiva",
+      "underline": "Subrayado",
+      "strikethrough": "Tachado",
+      "bulleted-list": "Lista",
+      "numbered-list": "Lista numerada",
+      "style": {
+        "text": "Texto",
+        "h2": "Título",
+        "h3": "Subtítulo"
+      },
+      "insert": "Insertar",
+      "insert_part": "Tramo nuevo",
+      "insert_screen": "En pantalla",
+      "insert_visual": "Imagen",
+      "insert_questions": "Para confirmar con el cliente",
+      "insert_copy": "Texto del posteo",
+      "insert_references": "Referencias",
+      "insert_production": "Producción"
+    },
+    "comments": {
+      "title": "Comentarios",
+      "add": "Comentar",
+      "placeholder": "Comentario para el equipo",
+      "reply": "Responder",
+      "reply_placeholder": "Respuesta para el equipo",
+      "note": "Nota interna",
+      "note_placeholder": "Nota para el equipo: el cliente no la ve",
+      "save": "Guardar",
+      "resolve": "Resuelto",
+      "reopen": "Reabrir",
+      "resolved_by": "Lo resolvió {author} · {date}",
+      "now": "Quedó así",
+      "text_removed": "Ese texto ya no está en el guion",
+      "client": "Cliente",
+      "client_on": "Cliente · v{version}",
+      "to_fix": "{count, plural, one{El cliente espera # cambio} other{El cliente espera # cambios}}",
+      "progress": "{done} de {total} resueltos",
+      "next": "Ir al siguiente",
+      "all_done": "{count, plural, one{Resolviste el cambio que pidió el cliente} other{Resolviste los # cambios que pidió el cliente}}",
+      "send_version": "Enviar la v{version}",
+      "show_resolved": "Ver resueltos ({count})",
+      "hide_resolved": "Ocultar resueltos"
     }
   }
 }
