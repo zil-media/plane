@@ -183,6 +183,9 @@ describe("what isn't writing it again", () => {
     paste(at("Hook"));
     paste(at("uno", true));
     expect(editor.getText({ blockSeparator: "|" })).toBe("Nuevo|dice|Hook|uno|Nuevo|dice|Cierre|fin");
+    // at the end of a title it doesn't take what that title has under it
+    paste(at("Cierre", true));
+    expect(editor.getText({ blockSeparator: "|" })).toBe("Nuevo|dice|Hook|uno|Nuevo|dice|Cierre|fin|Nuevo|dice");
   });
 
   it("moving it takes its comment along", async () => {
@@ -296,6 +299,7 @@ describe("whether a passage changed", () => {
   });
   it("sees a comma and a word", () => {
     expect(samePassage("Hola, a todos", "Hola a todos")).toBe(false);
+    expect(samePassage("Abrimos: ya?", "Abrimos: ya!")).toBe(false);
     expect(samePassage("Hola\nFIRMÁ HOY", "Hola\nEn pantalla: FIRMÁ YA")).toBe(false);
   });
 });

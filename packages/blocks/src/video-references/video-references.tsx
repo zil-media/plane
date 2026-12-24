@@ -78,6 +78,27 @@ function VideoCard({
   );
 }
 
+/** A line as it was written, with its links to open. */
+export function Linked({ line }: { line: string }) {
+  return line.split(/(https?:\/\/\S+)/).map((piece, at) =>
+    at % 2 === 1 ? (
+      <a
+        // the pieces of a line don't move
+        // oxlint-disable-next-line react/no-array-index-key
+        key={at}
+        href={piece}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-accent-primary underline"
+      >
+        {piece}
+      </a>
+    ) : (
+      piece
+    )
+  );
+}
+
 type Props = {
   /** the references, one per line as the team wrote them (shown in that order, numbered) */
   lines: string[];
@@ -105,7 +126,8 @@ export function VideoReferences({ lines, withOthers = false, compact = false, re
   const videos = [
     ...new Map(all.filter((video): video is TReference => !!video).map((video) => [video.src, video])).values(),
   ];
-  const others = withOthers ? unique.filter((_, index) => !all[index]) : [];
+  // a video that has something noted beside it (or another link) is also read as it was written
+  const others = withOthers ? unique.filter((line, index) => !all[index] || !isLink(line)) : [];
   if (videos.length === 0 && others.length === 0) return null;
   const reacted = videos.filter((video) => reactions[video.line]).length;
   return (
@@ -146,13 +168,7 @@ export function VideoReferences({ lines, withOthers = false, compact = false, re
         <ul className="space-y-1">
           {others.map((line) => (
             <li key={line} className="ml-4 list-disc">
-              {isLink(line) ? (
-                <a href={line} target="_blank" rel="noopener noreferrer" className="text-accent-primary underline">
-                  {line}
-                </a>
-              ) : (
-                line
-              )}
+              <Linked line={line} />
             </li>
           ))}
         </ul>

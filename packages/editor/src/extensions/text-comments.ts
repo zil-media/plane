@@ -68,6 +68,24 @@ const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 export const passageText = (quote: string) =>
   plain(quote).replace(/^(en pantalla|texto en pantalla|imagen|lo que se ve|on screen|image|visual)\s*:\s*/i, "");
 
+/** Whether what is pasted is a part, or several: a title with what goes under it. */
+const isPart = ({ content }: Slice) => {
+  const first = content.firstChild;
+  return content.childCount > 1 && first?.type.name === "heading" && first.attrs.level <= 2;
+};
+
+/** Where a part fits near a position: before the title it is at the start of, or after the part it is in. */
+function betweenParts(doc: ProseMirrorNode, pos: number) {
+  const $pos = doc.resolve(pos);
+  const isTitle = (node: ProseMirrorNode) => node.type.name === "heading" && node.attrs.level <= 2;
+  let at = $pos.index(0);
+  if (isTitle(doc.child(at)) && pos === $pos.start(1)) return $pos.before(1);
+  while (at + 1 < doc.childCount && !isTitle(doc.child(at + 1))) at += 1;
+  let end = 0;
+  for (let index = 0; index <= at; index += 1) end += doc.child(index).nodeSize;
+  return end;
+}
+
 /** The words of a passage, without what the client's page adds: labels, the address of a link. */
 const bare = (text: string, labels: boolean) =>
   (
@@ -87,7 +105,7 @@ export const samePassage = (now: string, quote: string) => {
   const [one, other] = [now.slice(0, COMPARED), quote.slice(0, COMPARED)];
   if (plain(one) === plain(other)) return true;
   // the punctuation is part of what they asked about: it only gives way where there are labels or links
-  if (!/\n|:|\(https?:/i.test(quote)) return false;
+  if (!/\n|\((?:https?:|mailto:|tel:)/i.test(`${now}${quote}`) && passageText(quote) === plain(quote)) return false;
   return bare(one, true) === bare(other, true) || bare(one, false) === bare(other, false);
 };
 
@@ -417,34 +435,31 @@ export function createTextComments({
             return tr;
           },
           props: {
-            // a whole part goes in as it is, before or after the block it is pasted on: joined to its text, two
-            // parts would be one
+            // a whole part goes in as it is, between two others: joined to the text of one, two parts would be one
             handlePaste: (view, _event, slice) => {
-              const { content } = slice;
-              const { $from, empty } = view.state.selection;
-              if (!empty || content.childCount < 2 || content.firstChild?.type.name !== "heading") return false;
-              if ($from.parent.content.size === 0) return false;
-              const at = $from.pos === $from.start(1) ? $from.before(1) : $from.after(1);
-              const tr = view.state.tr.insert(at, content);
-              tr.setSelection(TextSelection.near(tr.doc.resolve(at + content.size), -1));
+              if (!isPart(slice)) return false;
+              const { tr } = view.state;
+              if (!view.state.selection.empty) tr.deleteSelection();
+              const { $from } = tr.selection;
+              // on an empty line, that is its place
+              if ($from.depth === 0 || $from.parent.content.size === 0) {
+                if (view.state.selection.empty) return false;
+                const line = $from.depth === 0 ? $from.pos : $from.before(1);
+                tr.insert(line, slice.content);
+              } else tr.insert(betweenParts(tr.doc, $from.pos), slice.content);
               view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
               return true;
             },
             handleDrop: (view, event, slice, moved) => {
-              const { content } = slice;
-              if (content.childCount < 2 || content.firstChild?.type.name !== "heading") return false;
-              const spot = view.posAtCoords({ left: event.clientX, top: event.clientY });
-              if (!spot) return false;
-              const $at = view.state.doc.resolve(spot.pos);
-              if ($at.depth === 0) return false;
+              const spot = isPart(slice) ? view.posAtCoords({ left: event.clientX, top: event.clientY }) : null;
+              if (!spot || view.state.doc.resolve(spot.pos).depth === 0) return false;
               const { from, to } = view.state.selection;
               // onto itself: it stays
               if (moved && spot.pos >= from && spot.pos <= to) return true;
               const { tr } = view.state;
-              const target = $at.pos === $at.start(1) ? $at.before(1) : $at.after(1);
+              const target = betweenParts(tr.doc, spot.pos);
               if (moved) tr.deleteRange(from, to);
-              tr.insert(tr.mapping.map(target), content);
-              view.dispatch(tr.setMeta("uiEvent", "drop"));
+              view.dispatch(tr.insert(tr.mapping.map(target), slice.content).setMeta("uiEvent", "drop"));
               event.preventDefault();
               return true;
             },

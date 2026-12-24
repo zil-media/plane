@@ -105,9 +105,9 @@ const isReady = (script: TZilScript) => missingOf(script).length === 0 && openCl
  */
 class Autosaver {
   readonly drafts = new Map<string, TDraft>();
-  /** comments being written, by script, and notes under a comment, by comment: not sent yet */
+  /** comments being written, and notes under a comment (by comment), of each script: not sent yet */
   readonly comments = new Map<string, TCommentDraft>();
-  readonly notes = new Map<string, string>();
+  private readonly notes = new Map<string, Map<string, string>>();
   /** what the server won't take as it is: it waits for the next change instead of trying again */
   private readonly refused = new Set<string>();
   private timer: number | null = null;
@@ -121,7 +121,10 @@ class Autosaver {
     });
     // the browser asks before closing on something that isn't saved yet
     window.addEventListener("beforeunload", (event) => {
-      const halfWritten = [...Array.from(this.comments.values(), ({ text }) => text), ...this.notes.values()];
+      const halfWritten = [
+        ...Array.from(this.comments.values(), ({ text }) => text),
+        ...Array.from(this.notes.values()).flatMap((notes) => Array.from(notes.values())),
+      ];
       if (this.drafts.size === 0 && !halfWritten.some((text) => text.trim())) return;
       void this.flush();
       event.preventDefault();
@@ -137,6 +140,19 @@ class Autosaver {
     this.refused.delete(script.id);
     this.onState("saving");
     this.later(800);
+  }
+
+  notesOf(id: string) {
+    const notes = this.notes.get(id) ?? new Map<string, string>();
+    this.notes.set(id, notes);
+    return notes;
+  }
+
+  /** The script is no more, nor what was being said about it. */
+  drop(id: string) {
+    this.comments.delete(id);
+    this.notes.delete(id);
+    this.forget(id);
   }
 
   forget(id: string) {
@@ -407,6 +423,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           }
           if (body?.error === "Script not found") {
             // a teammate deleted it
+            saver.drop(next.id);
             void mutate();
             setToast({ type: "warning", title: t("zil_scripts.deleted_meanwhile") });
             return "replaced";
@@ -567,7 +584,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     try {
       await saver.flush();
       await service.deleteScript(workspaceSlug, projectId, batch.id, script.id);
-      saver.forget(script.id);
+      saver.drop(script.id);
       const rest = scripts.filter((item) => item.id !== script.id);
       await mutate(
         (now) =>
@@ -600,7 +617,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       picked.map((item) => service.deleteScript(workspaceSlug, projectId, batch.id, item.id))
     );
     const gone = picked.filter((_, at) => results[at].status === "fulfilled").map((item) => item.id);
-    gone.forEach((id) => saver.forget(id));
+    gone.forEach((id) => saver.drop(id));
     const rest = scripts.filter((item) => !gone.includes(item.id));
     await mutate(
       (now) =>
@@ -1087,7 +1104,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                     else saver.comments.delete(script.id);
                     setCommentDrafts((now) => ({ ...now, [script.id]: draft }));
                   }}
-                  notes={saver.notes}
+                  notes={saver.notesOf(script.id)}
                   onComments={(change, now) => changeComments(script, change, now)}
                   onSend={() => {
                     setSendIds([script.id]);

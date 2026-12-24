@@ -4,6 +4,6 @@
  * See the LICENSE file for details.
  */
 
-export { VideoReferences } from "./video-references";
+export { Linked, VideoReferences } from "./video-references";
 export { VIDEO_REACTIONS } from "./shared";
 export type { TVideoReaction } from "./shared";

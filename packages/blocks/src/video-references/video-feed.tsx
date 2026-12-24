@@ -24,7 +24,7 @@ const ROUND =
   "grid size-10 flex-shrink-0 place-items-center rounded-full bg-black/45 text-on-color ring-1 ring-white/25 backdrop-blur-sm transition-transform hover:scale-110 active:scale-95 disabled:pointer-events-none disabled:opacity-30";
 /** Two taps this close are one: "me encanta", like on the phone. */
 const DOUBLE_TAP = 280;
-/** Without a word from a player in this long, it isn't going to play here. */
+/** Without a word from a player in this long, it may not play here: it is said, and it can still come. */
 const PATIENCE = 12_000;
 
 /** Instagram's embed is a card: the video goes under its header, whole inside a box of up to 4:5. */
@@ -93,6 +93,7 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
   const [loaded, setLoaded] = useState(false);
   const [paused, setPaused] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [silent, setSilent] = useState(false);
   const [burst, setBurst] = useState<{ emoji: string; id: number } | null>(null);
   const name = PROVIDER_NAME[video.provider];
 
@@ -107,6 +108,7 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
     const message = messageOf(event.data);
     if (!message) return;
     window.clearTimeout(silence.current);
+    setSilent(false);
     const news = remote.read(message);
     if (news === "ready") {
       say(sound ? "unmute" : "mute");
@@ -121,13 +123,14 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
   });
   const onSilence = useEffectEvent(() => {
     // the ones that aren't told anything don't answer either: that they loaded is enough
-    if (remote || !loaded) setFailed(true);
+    if (remote || !loaded) setSilent(true);
   });
   const startOver = useEffectEvent(() => {
     setRemote(remoteOf(video, sound));
     setLoaded(false);
     setPaused(false);
     setFailed(false);
+    setSilent(false);
   });
   useEffect(() => {
     if (!active) return;
@@ -240,6 +243,9 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
               tabIndex={remote ? -1 : undefined}
               onLoad={() => {
                 setLoaded(true);
+                setSilent(false);
+                window.clearTimeout(silence.current);
+                if (remote) silence.current = window.setTimeout(() => onSilence(), PATIENCE);
                 for (const greeting of remote?.greet ?? [])
                   frame.current?.contentWindow?.postMessage(greeting, remote?.origin ?? "*");
               }}
@@ -258,7 +264,7 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"
             />
           )}
-          {failed && (
+          {(failed || silent) && (
             <p className="absolute top-1/2 right-20 left-6 z-[1] -translate-y-1/2 rounded-lg bg-black/70 p-4 text-center text-14 md:right-6">
               {t("zil_video.failed", { provider: name })}
             </p>
@@ -278,7 +284,7 @@ function Slide({ video, number, active, sound, onSound, reaction, onReact }: Sli
               )}
             </button>
           )}
-          {active && !loaded && !failed && (
+          {active && !loaded && !failed && !silent && (
             <span className="pointer-events-none absolute inset-0 z-[1] grid place-items-center">
               <LoaderCircle className="size-8 animate-spin text-on-color" aria-hidden="true" />
             </span>
@@ -374,8 +380,9 @@ export function VideoFeed({ videos, start, onClose, reactions, onReact }: Props)
   );
   // Back closes this and stays on the script, like on any phone: it has its own step in the history
   const close = () => {
+    // closed here and not on the way back: a player can have added steps of its own
+    onClose();
     if (window.history.state?.videoFeed) window.history.back();
-    else onClose();
   };
   const onBack = useEffectEvent(onClose);
   useEffect(() => {

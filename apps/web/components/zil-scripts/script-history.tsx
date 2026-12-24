@@ -13,7 +13,7 @@ import { Button } from "@makeplane/propel/components/button";
 import { setToast } from "@plane/blocks/toast";
 import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
-import { VIDEO_REACTIONS } from "@plane/blocks/video-references";
+import { Linked, VIDEO_REACTIONS } from "@plane/blocks/video-references";
 import { cn } from "@plane/utils";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
@@ -203,14 +203,9 @@ function VersionView({
             <p key={item.link} className="flex min-w-0 items-center gap-1.5 text-13 text-secondary">
               <span>{VIDEO_REACTIONS.find((r) => r.key === item.reaction)?.emoji}</span>
               <span className="shrink-0">{t(`zil_video.reaction.${item.reaction}`)}:</span>
-              <a
-                href={item.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="truncate text-accent-primary underline"
-              >
-                {item.link}
-              </a>
+              <span className="truncate">
+                <Linked line={item.link} />
+              </span>
             </p>
           ))}
           {feedback.reason && <p className="text-13 text-secondary">{feedback.reason}</p>}

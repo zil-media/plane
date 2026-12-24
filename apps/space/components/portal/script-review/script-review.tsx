@@ -65,9 +65,16 @@ function rejoin(
   const answers = { ...kept.answers };
   for (const { id, text } of item.questions)
     if (asked.get(id) === text && mine.answers[id] !== undefined) answers[id] = mine.answers[id];
-  const changed = item.questions.some(({ id }) => (answers[id] ?? "") !== (kept.answers[id] ?? ""));
+  const listed = new Set(item.sections.flatMap((section) => section.lines ?? []));
+  const reactions = {
+    ...kept.reactions,
+    ...Object.fromEntries(Object.entries(mine.reactions).filter(([line]) => listed.has(line))),
+  };
+  const changed =
+    item.questions.some(({ id }) => (answers[id] ?? "") !== (kept.answers[id] ?? "")) ||
+    Object.entries(reactions).some(([line, reaction]) => kept.reactions[line] !== reaction);
   if (late.length === 0 && !changed) return null;
-  return { ...kept, comments: [...kept.comments, ...late], answers };
+  return { ...kept, comments: [...kept.comments, ...late], answers, reactions };
 }
 
 /** The decision of a script, as a small tag. */
@@ -208,8 +215,6 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
     if (!batchId) {
       setNotice(null);
       loadedFor.current = null;
-      // the ones on their way are still the newest if they come back before they land
-      edited.current = new Set(Object.keys(lines.current));
       seen.current = new Map();
       // what was waiting for the typing to pause goes now; what fails after closing is not sent later by
       // surprise: reopening shows what the server has
@@ -220,6 +225,8 @@ export function PortalScriptReview({ projectId, batchId, preview, onClose }: Pro
         window.clearTimeout(timers.current[scriptId]);
         void send();
       }
+      // the ones on their way are still the newest if they come back before they land
+      edited.current = new Set(Object.keys(lines.current));
     }
   }, [batchId]);
   useEffect(() => {

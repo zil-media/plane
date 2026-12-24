@@ -1015,18 +1015,16 @@ def _read_parts(content):
     return [*parts, {"id": COPY, "voice": copy}] if copy else parts
 
 
-def post_copies(issue_ids):
-    """{post id: copy} of the posts whose script has one: what goes out with the post. Of an approved script,
-    the copy they approved (never what the team went on editing); of any other, the one being written."""
-    posts = ZilScript.objects.filter(issue_id__in=issue_ids)
-    copies = dict(posts.values_list("issue_id", "content__boxes__copy__text"))
-    approved = ZilScriptVersion.objects.filter(
-        script__in=posts.filter(status=ZilScript.APPROVED),
+def approved_copies(issue_ids):
+    """{post id: copy} of the posts whose script the client approved: the copy of the version they approved,
+    never what the team went on writing. It goes out with the post, also when it was hidden in the script."""
+    rows = ZilScriptVersion.objects.filter(
+        script__issue_id__in=issue_ids,
+        script__status=ZilScript.APPROVED,
         kind=ZilScriptVersion.SENT,
         number=F("script__version"),
     ).values_list("script__issue_id", "content__boxes__copy__text")
-    copies.update(approved)
-    return {issue_id: copy.strip() for issue_id, copy in copies.items() if isinstance(copy, str) and copy.strip()}
+    return {issue_id: copy.strip() for issue_id, copy in rows if isinstance(copy, str) and copy.strip()}
 
 
 def _what_changed(before, after):
@@ -1323,16 +1321,16 @@ def keep_late(verdict, script, raw):
         return
     kept = _kept_questions(before, content)
     answers = {key: value for key, value in data["answers"].items() if value and key in kept}
-    verdict.answers = {**(verdict.answers or {}), **answers}
     verdict.reactions = {**(verdict.reactions or {}), **data["reactions"]}
     # why they were discarding it: there again if they still want to
     verdict.reason = verdict.reason or data["reason"]
-    mine = verdict.comments or []
-    verdict.comments = []
+    # what they already have on the last one isn't touched by the late one
+    mine, answered = verdict.comments or [], verdict.answers or {}
+    verdict.comments, verdict.answers = [], answers
     carry_over(
         verdict, before, content, [item for item in data["comments"] if item["id"] not in {c["id"] for c in mine}]
     )
-    verdict.comments = [*mine, *verdict.comments]
+    verdict.comments, verdict.answers = [*mine, *verdict.comments], {**answered, **verdict.answers}
     if wrote(verdict) or not verdict._state.adding:
         verdict.save()
 

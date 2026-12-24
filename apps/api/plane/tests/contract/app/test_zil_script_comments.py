@@ -24,6 +24,7 @@ from plane.db.models import (
     ZilScript,
     ZilScriptComment,
     ZilScriptVersion,
+    ZilPublication,
 )
 from plane.tests.contract.app.test_zil_scripts import (  # noqa: F401 (fixtures)
     activities,
@@ -572,6 +573,13 @@ class TestRoundTrip:
         assert verdict["answers"] == {"q1": "Sí, pero con la real"}
         # one on no part of the script is no comment
         assert verdict["comments"] == []
+        # what they answered on the last version, another page still on the first doesn't take back
+        more = {"questions": [*asks["questions"], {"id": "q2", "text": "¿Con logo?"}], "title": "Tres"}
+        save(cm, workspace, kfc.project, batch, {**script, **more})
+        send(cm, workspace, kfc.project, batch, script)
+        cliente.put(url, {"decision": "", "answers": {"q2": "Con logo"}, "version": 3}, format="json")
+        cliente.put(url, {**late, "comments": [], "version": 1}, format="json")
+        assert cliente.get(base).data["verdicts"][script["id"]]["answers"]["q2"] == "Con logo"
 
     @pytest.mark.django_db
     def test_a_comment_on_an_approved_script_gets_to_the_team(self, workspace, kfc, cm, cliente):
@@ -701,6 +709,16 @@ class TestRoundTrip:
         save(cm, workspace, kfc.project, batch, {**now, "boxes": boxes})
         issue = Issue.objects.get(pk=now["issue_id"])
         assert "copy" not in post_gaps(issue)
+        # one they haven't approved is still the team's: they read the description, and approve that
+        ZilScript.objects.filter(issue=issue).update(status=ZilScript.CHANGES)
+        assert "copy" in post_gaps(issue) and client_copy(issue) is None
+        own = {"networks": ["instagram"], "source": {"own": ["networks"]}}
+        ZilPublication.objects.filter(pk=sheet_of(issue).pk).update(**own)
+        issue.description_html = "<p>La descripción</p>"
+        record_approval(issue)
+        sheet = sheet_of(issue)
+        assert sheet.approved["texts"] == {"instagram": "La descripción"} and sheet.text == "Nunca enviado"
+        ZilScript.objects.filter(issue=issue).update(status=ZilScript.APPROVED)
         assert client_copy(issue) == [{"networks": [], "text": "Vení a KFC"}]
         record_approval(issue)
         assert sheet_of(issue).text == "Vení a KFC"

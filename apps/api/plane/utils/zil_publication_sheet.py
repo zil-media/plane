@@ -40,11 +40,12 @@ from plane.db.models import (
     ZilPostReview,
     ZilPublication,
     ZilPublicationTarget as Target,
+    ZilScript,
 )
 from plane.utils import zil_metricool, zil_publication_media as media
 from plane.utils.zil_client_portal import STATUS_REVIEW, simple_status
 from plane.utils.zil_metricool import MetricoolError
-from plane.utils.zil_scripts import post_copies
+from plane.utils.zil_scripts import approved_copies
 from plane.utils.zil_publication_rules import BLOCK, NEAR, NETWORKS, NOTE, WARN, check, text_for
 
 TZ = ZoneInfo(zil_metricool.TIMEZONE)
@@ -183,7 +184,11 @@ def _is_label(line, pattern):
 
 
 def _item_text(issue):
-    copy = post_copies([issue.id]).get(issue.id)
+    copy = approved_copies([issue.id]).get(issue.id)
+    if not copy:
+        # not approved yet: the one being written, for the team; the client doesn't read it (`client_copy`)
+        content = ZilScript.objects.filter(issue_id=issue.id).values_list("content", flat=True).first() or {}
+        copy = str(((content.get("boxes") or {}).get("copy") or {}).get("text") or "").strip()
     if copy:
         return {"from": "script", "before": copy, "text": copy, "sure": True}
     before, text, sure = copy_from(issue.description_html)
@@ -449,6 +454,10 @@ def record_approval(issue):
     if publication is None:
         return
     sheet = as_sheet(publication, issue)
+    if client_copy(issue) is None:
+        # they read the description: when the ficha says something else (the copy of a script they haven't
+        # approved), that is still to be approved
+        sheet = {**sheet, "text": copy_from(issue.description_html)[1]}
     publication.approved_print, publication.approved = client_print(sheet), client_view(sheet)
     # whatever they had asked for before is answered by this yes
     publication.outside, publication.flags = {}, {}
@@ -457,15 +466,14 @@ def record_approval(issue):
 
 def client_copy(issue):
     """The texts the client reads in the portal: [{"networks", "text"}], one per different text. While nobody
-    of the team looked at the ficha, what it takes from the script (what they approve is what they read);
-    None: the description."""
+    of the team looked at the ficha, the copy of the script they approved; None: the description."""
     publication = ZilPublication.objects.filter(issue_id=issue.id).first()
     prepared = publication is not None and (
         publication.reviewed_at is not None or "text" in (publication.source.get("own") or [])
     )
     if not prepared:
-        item = _item_text(issue)
-        return [{"networks": [], "text": item["text"]}] if item["from"] == "script" else None
+        copy = approved_copies([issue.id]).get(issue.id)
+        return [{"networks": [], "text": copy}] if copy else None
     out = {}
     for network in publication.networks or [""]:
         text = text_for({"text": publication.text, "texts": publication.texts}, network)
