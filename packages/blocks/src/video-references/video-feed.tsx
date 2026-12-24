@@ -15,7 +15,7 @@ import { cn } from "@plane/utils";
 // local imports
 import { messageOf, remoteOf } from "./player";
 import type { TPlayerCommand } from "./player";
-import { EMOJI, PROVIDER_NAME, VIDEO_REACTIONS, usePoster } from "./shared";
+import { EMOJI, PROVIDER_NAME, VIDEO_REACTIONS, stillness, usePoster } from "./shared";
 import type { TVideoReaction } from "./shared";
 
 /** What goes over a video: it reads on a light one and on black. */
@@ -39,15 +39,13 @@ const onlyVideo = (ratio: number): CSSProperties => {
   };
 };
 
-const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /** The emoji going up over the video when it is chosen. */
 function Burst({ emoji, onDone }: { emoji: string; onDone: () => void }) {
   const span = useRef<HTMLSpanElement>(null);
   const done = useEffectEvent(onDone);
   useEffect(() => {
     const motion = span.current?.animate(
-      still()
+      stillness()
         ? [{ opacity: 1 }, { opacity: 0 }]
         : [
             { transform: "scale(0.4)", opacity: 0 },
@@ -350,7 +348,10 @@ export function VideoFeed({ videos, start, onClose, reactions, onReact }: Props)
   const go = (to: number) => {
     const box = scroller.current;
     if (box)
-      box.scrollTo({ top: Math.min(Math.max(to, 0), last) * box.clientHeight, behavior: still() ? "auto" : "smooth" });
+      box.scrollTo({
+        top: Math.min(Math.max(to, 0), last) * box.clientHeight,
+        behavior: stillness() ? "auto" : "smooth",
+      });
   };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.key === "Escape") {

@@ -1018,8 +1018,8 @@
     "pause": "Pausar",
     "mute": "Silenciar",
     "unmute": "Activar sonido",
-    "start": "Ver las referencias",
-    "resume": "Seguir viendo",
+    "start": "Verlas scrolleando",
+    "resume": "Seguir scrolleando",
     "end_title": "Esas eran todas",
     "end_pending": "{count, plural, one{Te queda una sin reacción. Podés dejarla así o volver a verla.} other{Te quedan # sin reacción. Podés dejarlas así o volver a verlas.}}",
     "see_pending": "Ver las que faltan",
@@ -1039,7 +1039,7 @@
       "dislike": "No va"
     },
     "client_reacted": "Cliente: {reaction}",
-    "react_prompt": "Contanos qué te parece cada una: {done} de {total}",
+    "react_prompt": "Deslizá y dejale un emoji a cada una: {done} de {total}",
     "all_reacted": "Reaccionaste a todas, gracias. Le llega al equipo con tu revisión."
   },
   "zil_portal": {

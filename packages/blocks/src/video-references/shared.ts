@@ -35,6 +35,9 @@ export const EMOJI = Object.fromEntries(VIDEO_REACTIONS.map((item) => [item.key,
   string
 >;
 
+/** Whether the person asked for less motion. */
+export const stillness = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** The cover of a video: the one the network serves directly, or its oEmbed thumbnail (TikTok's from Ops' API). */
 export function usePoster(video: TVideoEmbed) {
   const [poster, setPoster] = useState(video.poster);

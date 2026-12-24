@@ -7,11 +7,11 @@
 import { useState } from "react";
 import { Play } from "lucide-react";
 // plane imports
-import { Button } from "@makeplane/propel/components/button";
 import { useTranslation } from "@plane/i18n";
 import type { TVideoEmbed } from "@plane/utils";
 import { cn, videoEmbedOf } from "@plane/utils";
 // local imports
+import { FeedEntry } from "./feed-entry";
 import { EMOJI, PROVIDER_NAME, usePoster } from "./shared";
 import type { TVideoReaction } from "./shared";
 import { VideoFeed } from "./video-feed";
@@ -103,25 +103,17 @@ export function VideoReferences({ lines, withOthers = false, compact = false, re
   const reacted = videos.filter((video) => reactions[video.url]).length;
   return (
     <div className="space-y-3">
-      {onReact && videos.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-13 text-secondary">
-            {reacted === videos.length
-              ? t("zil_video.all_reacted")
-              : t("zil_video.react_prompt", { done: reacted, total: videos.length })}
-          </p>
-          {reacted < videos.length && (
-            <Button
-              variant="primary"
-              size="lg"
-              stretch="auto"
-              icon={<Play className="size-3.5 fill-current" />}
-              label={t(reacted === 0 ? "zil_video.start" : "zil_video.resume")}
-              onClick={() => setAt(videos.findIndex((video) => !reactions[video.url]))}
-            />
-          )}
-        </div>
-      )}
+      {onReact &&
+        videos.length > 0 &&
+        (reacted === videos.length ? (
+          <p className="text-13 text-secondary">{t("zil_video.all_reacted")}</p>
+        ) : (
+          <FeedEntry
+            videos={videos}
+            reacted={reacted}
+            onOpen={() => setAt(videos.findIndex((video) => !reactions[video.url]))}
+          />
+        ))}
       {videos.length > 0 && (
         <div
           className={cn(

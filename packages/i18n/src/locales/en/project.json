@@ -1018,8 +1018,8 @@
     "pause": "Pause",
     "mute": "Mute",
     "unmute": "Turn on sound",
-    "start": "Watch the references",
-    "resume": "Keep watching",
+    "start": "Scroll through them",
+    "resume": "Keep scrolling",
     "end_title": "That was all of them",
     "end_pending": "{count, plural, one{One has no reaction. You can leave it or watch it again.} other{# have no reaction. You can leave them or watch them again.}}",
     "see_pending": "See what's left",
@@ -1039,7 +1039,7 @@
       "dislike": "Not for us"
     },
     "client_reacted": "Client: {reaction}",
-    "react_prompt": "Tell us what you think of each one: {done} of {total}",
+    "react_prompt": "Swipe and leave an emoji on each one: {done} of {total}",
     "all_reacted": "You reacted to all of them, thanks. The team gets it with your review."
   },
   "zil_portal": {
