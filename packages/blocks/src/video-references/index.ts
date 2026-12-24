@@ -5,5 +5,5 @@
  */
 
 export { VideoReferences } from "./video-references";
-export { VIDEO_REACTIONS } from "./video-references";
-export type { TVideoReaction } from "./video-references";
+export { VIDEO_REACTIONS } from "./shared";
+export type { TVideoReaction } from "./shared";

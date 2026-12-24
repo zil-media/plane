@@ -117,6 +117,9 @@ Los dos caminos terminan en lo mismo: un lote con una publicación por guion y s
   decisión se toma de nuevo. Lo que comenta al aprobar también le llega al equipo.
 - El «Texto del posteo» se lee y se comenta como un tramo más. Aprobado el guion, es el copy que el cliente ve en la
   publicación mientras la descripción esté vacía y nadie haya preparado la ficha de Programación.
+- Las referencias se ven como un feed a pantalla completa (`packages/blocks/src/video-references/video-feed.tsx`): se
+  pasa deslizando y se reacciona con un emoji (dos toques: «Me encanta»). TikTok, YouTube y Vimeo arrancan solos, sin
+  sonido hasta que la persona lo activa; Instagram, Facebook y Drive no se dejan manejar y se tocan ahí mismo.
 
 **Desde un Google Doc** (queda para después: primero que el equipo escriba directo en Ops)
 

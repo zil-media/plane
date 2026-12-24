@@ -5,6 +5,7 @@
  */
 
 import { API_BASE_URL } from "@plane/constants";
+import type { TZilVideoReaction } from "@plane/types";
 // services
 import { APIService } from "@/services/api.service";
 
@@ -98,7 +99,7 @@ export type TZilScriptFeedback = {
   comments?: { part_id: string; quote: string; text: string }[];
   answers?: { question: string; answer: string }[];
   /** what they thought of each reference video, in the team's order */
-  reactions?: { link: string; reaction: "fire" | "like" | "doubt" | "dislike" }[];
+  reactions?: { link: string; reaction: TZilVideoReaction }[];
   reason?: string;
 };
 

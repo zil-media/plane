@@ -311,7 +311,7 @@ export type TZilPortalScriptComment = {
 
 /** What the client decided on a script, not sent yet. */
 /** What the client thinks of a reference video. */
-export type TZilVideoReaction = "fire" | "like" | "doubt" | "dislike";
+export type TZilVideoReaction = "fire" | "like" | "laugh" | "wow" | "doubt" | "dislike";
 
 export type TZilPortalScriptVerdict = {
   decision: TZilPortalScriptDecision | null;

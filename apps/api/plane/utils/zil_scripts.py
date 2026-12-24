@@ -1049,7 +1049,14 @@ def _what_changed(before, after):
 
 
 # what the client can say of a reference video: its emoji and words, for the comment in Ops
-REACTIONS = {"fire": "🔥 Me encanta", "like": "👍 Va", "doubt": "🤔 No sé", "dislike": "👎 No va"}
+REACTIONS = {
+    "fire": "🔥 Me encanta",
+    "like": "👍 Va",
+    "laugh": "😂 Me divierte",
+    "wow": "😮 Me sorprende",
+    "doubt": "🤔 No sé",
+    "dislike": "👎 No va",
+}
 
 
 def reference_lines(content):
