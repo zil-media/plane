@@ -90,30 +90,8 @@ function fromBoxes(script: TZilScript): string {
   return [...parts, questions && `<h2>${SECTION_TITLES.questions}</h2><ul>${questions}</ul>`, ...boxes].join("");
 }
 
-/** The client's comments and answers of a review, as comments of the document. */
-export function commentsOf(script: TZilScript): TZilScriptComment[] {
-  if (script.comments) return script.comments;
-  const feedback = script.client_feedback;
-  if (!feedback) return [];
-  const base = { from: "client" as const, author: "", created_at: "", version: feedback.version, replies: [] };
-  return [
-    ...feedback.comments.map((comment, at) => ({
-      ...base,
-      id: `client-${feedback.version}-${at}`,
-      text: comment.text,
-      quote: comment.quote,
-      part_id: comment.part_id,
-      resolved: null,
-    })),
-    ...feedback.answers.map((answer, at) => ({
-      ...base,
-      id: `answer-${feedback.version}-${at}`,
-      text: answer.answer,
-      quote: answer.question,
-      resolved: null,
-    })),
-  ];
-}
+/** The script's comments (none for a moment while a deploy has the panel ahead of the API). */
+export const commentsOf = (script: Pick<TZilScript, "comments">): TZilScriptComment[] => script.comments ?? [];
 
 /** Ties a comment to the first place its passage reads, inside its part when it names one. */
 function anchor(root: HTMLElement, comment: TZilScriptComment) {
@@ -146,7 +124,12 @@ function anchor(root: HTMLElement, comment: TZilScriptComment) {
 /** The script's document, with every open comment tied to its passage. */
 export function documentOf(script: TZilScript): string {
   const { body } = new DOMParser().parseFromString(script.body_html || fromBoxes(script), "text/html");
-  for (const comment of commentsOf(script)) {
+  const comments = commentsOf(script);
+  // a comment that was started and never saved left its mark behind
+  for (const mark of Array.from(body.querySelectorAll("span[data-comment-id]")))
+    if (!comments.some((comment) => comment.id === mark.getAttribute("data-comment-id")))
+      mark.replaceWith(...Array.from(mark.childNodes));
+  for (const comment of comments) {
     if (comment.resolved || body.querySelector(`[data-comment-id="${CSS.escape(comment.id)}"]`)) continue;
     anchor(body, comment);
   }
@@ -235,7 +218,9 @@ export function readDocument(html: string, before: TZilScript): Pick<TZilScript,
 
 /** The client's comments nobody took care of yet: what holds the script back. */
 export const openClientComments = (script: TZilScript) =>
-  commentsOf(script).filter((comment) => comment.from === "client" && !comment.resolved);
+  script.status === "changes"
+    ? commentsOf(script).filter((comment) => comment.from === "client" && !comment.resolved)
+    : [];
 
 /** What a script still needs before it can go to the client (the API checks the same). */
 export function missingOf(script: TZilScript): ("title" | "publish_date" | "hook" | "voice")[] {

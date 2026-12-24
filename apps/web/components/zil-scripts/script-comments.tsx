@@ -36,15 +36,22 @@ function Composer({
 }: {
   placeholder: string;
   submitLabel: string;
-  onSubmit: (text: string) => void;
+  /** whether it was saved: if not, the text stays to try again */
+  onSubmit: (text: string) => Promise<boolean>;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   // without scrolling: the card is still finding its place beside the passage
   useEffect(() => box.current?.querySelector("textarea")?.focus({ preventScroll: true }), []);
-  const submit = () => text.trim() && onSubmit(text.trim());
+  const submit = async () => {
+    if (!text.trim() || saving) return;
+    setSaving(true);
+    // once saved, the box is gone with its state
+    if (!(await onSubmit(text.trim()))) setSaving(false);
+  };
   return (
     <div ref={box} className="space-y-2">
       <div className="flex w-full">
@@ -56,7 +63,7 @@ function Composer({
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
               event.stopPropagation();
-              submit();
+              void submit();
             }
             if (event.key === "Escape") onCancel();
           }}
@@ -75,8 +82,8 @@ function Composer({
           size="sm"
           stretch="auto"
           label={submitLabel}
-          disabled={!text.trim()}
-          onClick={submit}
+          disabled={!text.trim() || saving}
+          onClick={() => void submit()}
         />
       </div>
     </div>
@@ -88,7 +95,7 @@ type CardProps = {
   active: boolean;
   /** the passage as it reads now (null once it was deleted) */
   now: string | null;
-  onReply: (text: string) => void;
+  onReply: (text: string) => Promise<boolean>;
   onResolve: () => void;
   onReopen: () => void;
 };
@@ -178,9 +185,10 @@ function CommentCard({ comment, active, now, onReply, onResolve, onReopen }: Car
         <Composer
           placeholder={t(client ? "zil_scripts.comments.note_placeholder" : "zil_scripts.comments.reply_placeholder")}
           submitLabel={t("zil_scripts.comments.save")}
-          onSubmit={(text) => {
-            onReply(text);
-            setReplying(false);
+          onSubmit={async (text) => {
+            const saved = await onReply(text);
+            if (saved) setReplying(false);
+            return saved;
           }}
           onCancel={() => setReplying(false)}
         />
@@ -222,9 +230,9 @@ type Props = {
   /** goes up on every change of the text: the cards follow their passages */
   tick: number;
   onPick: (id: string | null) => void;
-  onAdd: (text: string) => void;
+  onAdd: (text: string) => Promise<boolean>;
   onCancelDraft: () => void;
-  onReply: (id: string, text: string) => void;
+  onReply: (id: string, text: string) => Promise<boolean>;
   onResolve: (id: string) => void;
   onReopen: (id: string) => void;
 };
@@ -297,7 +305,8 @@ export function ZilScriptComments(props: Props) {
     className: cn(
       "absolute inset-x-0 transition-[top] duration-200",
       id === picked && "z-[1]",
-      tops.byId[id] === undefined && "invisible"
+      // see-through and not hidden: a new comment's box takes the focus before it has its place
+      tops.byId[id] === undefined && "opacity-0"
     ),
   });
   return (

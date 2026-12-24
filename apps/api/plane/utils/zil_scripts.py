@@ -17,6 +17,8 @@ import uuid
 from collections import namedtuple
 from datetime import date, timedelta
 
+import nh3
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
@@ -39,6 +41,8 @@ from plane.db.models import (
     ZilScriptVersion,
 )
 from plane.utils.zil_publication_guard import CODE, DELETE, MESSAGES, MOVE, STATE, held
+from plane.utils.content_validator import ALLOWED_STYLE_PROPERTIES, ALLOWED_TAGS, ATTRIBUTES, SAFE_PROTOCOLS
+from plane.utils.zil_script_comments import comments_of, keep_client_comments, waiting_for_fixes
 from plane.utils.zil_script_ai import carry_auto_title, fill_details, keep_filled_details, refresh_auto_title
 from plane.utils.zil_client_portal import (
     FORMAT_LABELS,
@@ -68,14 +72,19 @@ LIMITS = {
     "network": 40,
     "duration": 40,
     "speaker": 120,
-    "label": 80,
+    "label": 255,
     "time": 40,
-    "voice": 5000,
-    "screen": 1000,
-    "visual": 2000,
-    "question": 500,
-    "box": 10000,
+    # wide: these are read out of the document, and what the client reads is never cut short of it
+    "voice": 20000,
+    "screen": 10000,
+    "visual": 10000,
+    "question": 2000,
+    "box": 20000,
 }
+# the document itself, tags included; past this a save is refused, never cut
+MAX_BODY = 500_000
+# what the document may carry: what any page of Ops does, plus the marks that tie a passage to its comment
+BODY_ATTRIBUTES = {**ATTRIBUTES, "span": {*ATTRIBUTES.get("span", ()), "data-comment-id"}}
 # what a pasted or converted document can carry and Postgres refuses to store: NUL, half an emoji
 UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 SCRIPT_STATE = "Guion"
@@ -98,6 +107,21 @@ class ScriptError(Exception):
 
 def _text(value, limit):
     return UNSTORABLE.sub("", str(value or "")).strip()[:limit] if not isinstance(value, (dict, list)) else ""
+
+
+def _body(value):
+    """The document as the team wrote it, clean of anything Ops' editor doesn't write."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    if len(value) > MAX_BODY:
+        raise ScriptError("The script is too long", code="too_long")
+    return nh3.clean(
+        UNSTORABLE.sub("", value),
+        tags=ALLOWED_TAGS,
+        attributes=BODY_ATTRIBUTES,
+        url_schemes=SAFE_PROTOCOLS,
+        filter_style_properties=ALLOWED_STYLE_PROPERTIES,
+    )
 
 
 def _id(value):
@@ -149,6 +173,8 @@ def clean_content(raw):
             "speaker": _text(details.get("speaker"), LIMITS["speaker"]),
         },
         "objective": _text(raw.get("objective"), LIMITS["objective"]),
+        # empty for a script written in boxes (an import, an older copy): the panel lays it out from them
+        "body_html": _body(raw.get("body_html")),
         "parts": [
             {
                 "id": _id(part.get("id")),
@@ -282,6 +308,25 @@ def _comparable(content):
     return {key: (content or {}).get(key) for key in COMPARED}
 
 
+def _words(body):
+    """The document without the marks of its comments."""
+    soup = BeautifulSoup(body or "", "html.parser")
+    for mark in soup.select("span[data-comment-id]"):
+        mark.unwrap()
+    # two texts a mark used to split are one again
+    soup.smooth()
+    return str(soup)
+
+
+def _same_text(before, after):
+    """Whether a save changed nothing but which passages have a comment: that is no new text, neither for
+    the history nor for whoever else is writing."""
+    if _comparable(before) != _comparable(after):
+        return False
+    was, now = (before or {}).get("body_html"), (after or {}).get("body_html")
+    return not was or not now or _words(was) == _words(now)
+
+
 def last_sent(script):
     return ZilScriptVersion.objects.filter(script=script, kind=ZilScriptVersion.SENT).order_by("-number").first()
 
@@ -392,7 +437,8 @@ def _reference_reactions(script):
     return {item["link"]: item["reaction"] for item in (sent.feedback.get("reactions") or [])} if sent else {}
 
 
-def team_script(script, clients=None):
+def team_script(script, clients=None, comments=None):
+    """A script for the panel. `comments` ({script id: [comment]}) when the caller already has them."""
     content = script.content or {}
     issue = script.issue
     sent = last_sent(script) if script.status == ZilScript.CHANGES else None
@@ -406,6 +452,8 @@ def team_script(script, clients=None):
         "details": content.get("details") or empty_content()["details"],
         "publish_date": issue.target_date.isoformat() if issue.target_date else None,
         "objective": content.get("objective", ""),
+        "body_html": content.get("body_html", ""),
+        "comments": (comments if comments is not None else comments_of([script])).get(script.id, []),
         "parts": content.get("parts") or [],
         "questions": content.get("questions") or [],
         "boxes": content.get("boxes") or empty_content()["boxes"],
@@ -428,9 +476,12 @@ def team_script(script, clients=None):
 
 def team_batch(batch):
     clients = _client_ids(batch.project_id)
-    scripts = ZilScript.objects.filter(batch=batch, issue__deleted_at__isnull=True).select_related(
-        "issue", "project__workspace"
+    scripts = list(
+        ZilScript.objects.filter(batch=batch, issue__deleted_at__isnull=True).select_related(
+            "issue", "project__workspace"
+        )
     )
+    comments = comments_of(scripts)
     from plane.utils.zil_shoots import batch_shoot
 
     shoot, pending = batch_shoot(batch)
@@ -438,7 +489,7 @@ def team_batch(batch):
         "id": str(batch.id),
         "title": batch.title,
         "created_at": batch.created_at.isoformat(),
-        "scripts": [team_script(script, clients) for script in scripts],
+        "scripts": [team_script(script, clients, comments) for script in scripts],
         # its tanda ("Armar tanda") and how many approved scripts are in no tanda yet
         "shoot": shoot,
         "approved_pending": pending,
@@ -629,7 +680,7 @@ def update_script(script, data, user, record=True):
         issue.updated_by = user
         issue.save(update_fields=["name", "target_date", "updated_by", "updated_at"])
         _sync_labels(issue, content, before)
-        if record:
+        if record and not _same_text(before, content):
             _record_edit(script, content, user)
     return script
 
@@ -691,7 +742,8 @@ def send_scripts(batch, script_ids, user):
     """Send the chosen ready scripts to the client: those never sent (v1) and those the team changed
     since the client's copy (the next version, whatever the client had decided). Each send freezes a
     copy: the client sees that, not the text the team keeps editing. Returns how many went. Raises
-    ScriptError when the brand's portal is off."""
+    ScriptError when the brand's portal is off, or when one of them still has something the client asked
+    for to take care of (they may have asked after the panel loaded): then none goes."""
     project = batch.project
     if _portal_mapping(project.id) is None:
         raise ScriptError("The client portal is off for this brand", code="portal_off")
@@ -706,6 +758,9 @@ def send_scripts(batch, script_ids, user):
             .filter(batch=batch, issue__deleted_at__isnull=True)
             .select_related("issue")
         )
+        # with the scripts locked: a review the client is sending right now is either in, or waits
+        if waiting_for_fixes([script for script in scripts if str(script.id) in ids]).exists():
+            raise ScriptError("The client's comments come first", code="comments_open")
         guion = _state(project, SCRIPT_STATE)
         # a post already in Metricool keeps its state, whatever happens to its script
         scheduled = held([script.issue_id for script in scripts], STATE)
@@ -1097,6 +1152,8 @@ def send_review(portal, batch, user):
             elif verdict.decision == "changes":
                 script.status = ZilScript.CHANGES
                 script.rounds_used += 1
+                if sent is not None:
+                    keep_client_comments(script, sent, user)
                 for item in verdict.comments or []:
                     quote = escape(item.get("quote") or "")
                     comments.append(

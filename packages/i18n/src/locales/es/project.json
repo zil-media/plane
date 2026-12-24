@@ -1471,6 +1471,7 @@
       "error_network": "Zil Ops no respondió. Tu documento sigue acá: probá de nuevo.",
       "error_expired": "Esta importación venció. Volvé a ordenar el documento."
     },
+    "too_long": "El guion es demasiado largo para guardarlo. Pasá una parte a otro guion.",
     "document_placeholder": "Escribí el guion, o poné / para agregar un título, un subtítulo o una lista",
     "client_sees": "El cliente ve",
     "toolbar": {
@@ -1519,7 +1520,10 @@
       "all_done": "{count, plural, one{Resolviste el cambio que pidió el cliente} other{Resolviste los # cambios que pidió el cliente}}",
       "send_version": "Enviar la v{version}",
       "show_resolved": "Ver resueltos ({count})",
-      "hide_resolved": "Ocultar resueltos"
+      "hide_resolved": "Ocultar resueltos",
+      "save_error": "No pudimos guardar el comentario. Probá de nuevo.",
+      "come_first": "Todavía hay cambios que pidió el cliente sin resolver. Resolvelos y volvé a enviar.",
+      "nothing_new": "Resolviste todo sin cambiar el guion: no hay versión nueva para enviar"
     }
   }
 }

@@ -65,8 +65,8 @@ export type TZilScript = {
   publish_date: string | null;
   objective: string;
   /** the script as a document, as the team writes it; `parts`, `questions` and `boxes` are read from it */
-  body_html?: string;
-  comments?: TZilScriptComment[];
+  body_html: string;
+  comments: TZilScriptComment[];
   parts: TZilScriptPart[];
   questions: { id: string; text: string }[];
   boxes: Record<TZilScriptBox, { text: string; client_visible: boolean }>;
@@ -222,6 +222,40 @@ export class ZilScriptsService extends APIService {
   async deleteScript(workspaceSlug: string, projectId: string, batchId: string, scriptId: string): Promise<void> {
     return this.delete(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/`)
       .then(() => undefined)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Comment a passage (`quote`) or reply to a comment (`parent`). Answers every comment of the script. */
+  async addComment(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    scriptId: string,
+    comment: { id: string; text: string; quote?: string; parent?: string }
+  ): Promise<{ comments: TZilScriptComment[] }> {
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/comments/`, comment)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Resolve a comment, with how its passage reads now (null: taken out), or open it again. */
+  async settleComment(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    scriptId: string,
+    commentId: string,
+    change: { resolved: true; quote: string | null } | { resolved: false }
+  ): Promise<{ comments: TZilScriptComment[] }> {
+    return this.patch(
+      `${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/comments/${commentId}/`,
+      change
+    )
+      .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
       });

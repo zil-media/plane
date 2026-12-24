@@ -84,9 +84,12 @@ function ReviewBar({
   onSend: () => void;
 }) {
   const { t } = useTranslation();
-  const round = comments.filter((comment) => comment.from === "client" && comment.version === script.version);
+  // this round's, and any of an earlier one that was opened again
+  const round = comments.filter(
+    (comment) => comment.from === "client" && (comment.version === script.version || !comment.resolved)
+  );
   const done = round.filter((comment) => comment.resolved).length;
-  const open = comments.filter((comment) => comment.from === "client" && !comment.resolved).length;
+  const open = round.length - done;
   if (round.length === 0 || script.status !== "changes") return null;
   const finished = open === 0;
   return (
@@ -103,7 +106,9 @@ function ReviewBar({
       )}
       <p className={cn("text-13 font-medium", finished ? "text-success-primary" : "text-warning-primary")}>
         {finished
-          ? t("zil_scripts.comments.all_done", { count: round.length })
+          ? script.unsent_changes
+            ? t("zil_scripts.comments.all_done", { count: round.length })
+            : t("zil_scripts.comments.nothing_new")
           : t("zil_scripts.comments.to_fix", { count: open })}
       </p>
       <div className="flex items-center gap-1" aria-hidden="true">
@@ -120,7 +125,7 @@ function ReviewBar({
       <Link href={script.issue_path} className="text-13 text-secondary hover:text-primary">
         {t("zil_scripts.open_post")}
       </Link>
-      {finished ? (
+      {finished && !script.unsent_changes ? null : finished ? (
         <Button
           variant="primary"
           size="sm"
@@ -192,13 +197,24 @@ const ScriptText = memo(function ScriptText(props: TextProps) {
   );
 });
 
+export type TCommentChange =
+  | { add: { id: string; text: string; quote?: string; parent?: string } }
+  | { settle: string; to: { resolved: true; quote: string | null } | { resolved: false } };
+
 type Props = {
   workspaceSlug: string;
   projectId: string;
   script: TZilScript;
   onChange: (script: TZilScript) => void;
+  /** whether a text is what the server kept of this panel's own last save */
+  isOwnSave: (body: string) => boolean;
   /** the text changed somewhere else (another person's edit): the document has to open again with it */
   onStale: () => void;
+  /** saves a change to the comments; whether it was saved. `now`: how they look until the answer comes */
+  onComments: (
+    change: TCommentChange,
+    now?: (comments: TZilScriptComment[]) => TZilScriptComment[]
+  ) => Promise<boolean>;
   /** sends this script to the client (asks first) */
   onSend: () => void;
 };
@@ -208,7 +224,8 @@ type Props = {
  * comments beside the passage they are about. The client's comments have to be taken care of, one by
  * one, before the script goes back; what each asked for and how it ended stays on the comment.
  */
-export function ZilScriptEditor({ workspaceSlug, projectId, script, onChange, onStale, onSend }: Props) {
+export function ZilScriptEditor(props: Props) {
+  const { workspaceSlug, projectId, script, onChange, isOwnSave, onStale, onComments, onSend } = props;
   const { t } = useTranslation();
   const { getWorkspaceBySlug } = useWorkspace();
   const { data: user } = useUser();
@@ -250,23 +267,26 @@ export function ZilScriptEditor({ workspaceSlug, projectId, script, onChange, on
   const onWrite = useCallback(
     (html: string) => {
       written.current = html;
-      update({ body_html: html, comments: commentsOf(latest.current), ...readDocument(html, latest.current) });
+      update({ body_html: html, ...readDocument(html, latest.current) });
     },
     [update]
   );
   useEffect(() => {
     if (script.body_html === written.current) return;
+    if (isOwnSave(script.body_html)) {
+      // our own save read back (the server writes the same text its way): what was typed since stays
+      const html = written.current;
+      latest.current = { ...latest.current, body_html: html, ...readDocument(html, latest.current) };
+      return;
+    }
     written.current = script.body_html;
     onStale();
-  }, [script.body_html, onStale]);
+  }, [script, isOwnSave, onStale]);
 
   const comments = commentsOf(script);
   const open = comments.filter((comment) => !comment.resolved);
   const resolved = comments.filter((comment) => comment.resolved);
   const shown = showResolved ? comments : open;
-  const updateComment = (id: string, change: (comment: TZilScriptComment) => TZilScriptComment) =>
-    update({ comments: commentsOf(latest.current).map((item) => (item.id === id ? change(item) : item)) });
-
   const author = user?.display_name ?? "";
   const pick = (id: string | null) => {
     setActiveId(id);
@@ -425,40 +445,27 @@ export function ZilScriptEditor({ workspaceSlug, projectId, script, onChange, on
               draft={draft}
               tick={tick}
               onPick={pick}
-              onAdd={(text) => {
-                if (!draft) return;
-                const added: TZilScriptComment = {
-                  id: draft.id,
-                  from: "team",
-                  author,
-                  created_at: new Date().toISOString(),
-                  text,
-                  quote: draft.quote,
-                  replies: [],
-                  resolved: null,
-                };
-                setDraft(null);
-                update({ comments: [...commentsOf(latest.current), added] });
+              onAdd={async (text) => {
+                if (!draft) return false;
+                const saved = await onComments({ add: { id: draft.id, text, quote: draft.quote } });
+                if (saved) setDraft(null);
+                return saved;
               }}
               onCancelDraft={cancelDraft}
-              onReply={(id, text) =>
-                updateComment(id, (comment) => ({
-                  ...comment,
-                  replies: [
-                    ...comment.replies,
-                    { id: crypto.randomUUID(), author, created_at: new Date().toISOString(), text },
-                  ],
-                }))
-              }
+              onReply={(id, text) => onComments({ add: { id: crypto.randomUUID(), text, parent: id } })}
               onResolve={(id) => {
                 const quote = textComments.textOf(id);
-                updateComment(id, (comment) => ({
-                  ...comment,
-                  resolved: { by: author, at: new Date().toISOString(), quote },
-                }));
+                const ending = { by: author, at: new Date().toISOString(), quote };
+                void onComments({ settle: id, to: { resolved: true, quote } }, (now) =>
+                  now.map((item) => (item.id === id ? { ...item, resolved: ending } : item))
+                );
                 next(id);
               }}
-              onReopen={(id) => updateComment(id, (comment) => ({ ...comment, resolved: null }))}
+              onReopen={(id) =>
+                void onComments({ settle: id, to: { resolved: false } }, (now) =>
+                  now.map((item) => (item.id === id ? { ...item, resolved: null } : item))
+                )
+              }
             />
           </aside>
         )}

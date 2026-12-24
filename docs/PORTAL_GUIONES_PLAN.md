@@ -104,6 +104,14 @@ Los dos caminos terminan en lo mismo: un lote con una publicación por guion y s
   Un guion con cambios se corrige ahí mismo y vuelve al cliente como versión 2, 3…
 - Se escribe en el editor del panel, con «Siguiente guion» (⌘ Enter) para pasar de uno a otro.
 
+- El guion se escribe como un documento (`content.body_html`): un título abre un tramo («Hook · 0–5 s»), un
+  subtítulo dice qué es lo que sigue («En pantalla», «Imagen») y el resto es lo que se dice. «Para confirmar con
+  el cliente», «Texto del posteo», «Referencias» y «Producción» son títulos con significado propio. Los tramos,
+  preguntas y cajones que lee el cliente salen del documento en cada guardado (`script-document.ts`).
+- Al margen van los comentarios (`ZilScriptComment`): lo que pidió el cliente, uno por frase o respuesta, y los del
+  equipo, que el portal nunca muestra. Un guion con pedidos del cliente sin resolver no se puede volver a enviar;
+  cada uno guarda quién lo resolvió, cuándo y cómo quedó la frase, y se ve en el historial de esa versión.
+
 **Desde un Google Doc** (queda para después: primero que el equipo escriba directo en Ops)
 
 1. **Plantilla Zil de guiones** en Drive, hecha con la tabla de la sección 2: un título por lote,

@@ -60,6 +60,7 @@ from plane.app.views.project.zil_scripts import (
     ZilScriptBatchDetailEndpoint,
     ZilScriptBatchesEndpoint,
     ZilScriptByIssueEndpoint,
+    ZilScriptCommentsEndpoint,
     ZilScriptImportDetailEndpoint,
     ZilScriptImportEndpoint,
     ZilScriptImportTemplateEndpoint,
@@ -126,6 +127,16 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/scripts/<uuid:script_id>/versions/",
         ZilScriptVersionsEndpoint.as_view(),
         name="zil-script-versions",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/scripts/<uuid:script_id>/comments/",
+        ZilScriptCommentsEndpoint.as_view(),
+        name="zil-script-comments",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/scripts/<uuid:script_id>/comments/<uuid:comment_id>/",
+        ZilScriptCommentsEndpoint.as_view(),
+        name="zil-script-comment",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/send/",

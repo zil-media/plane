@@ -424,8 +424,9 @@ class ZilScriptBatch(BaseModel):
 
 class ZilScript(BaseModel):
     """A script of a batch, on its post: the post's name is the script's title and its target date
-    the publish date. `content` keeps the boxes as the team wrote them: details, objective, parts
-    (label, time, voice, screen, visual), questions and the copy / references / production boxes.
+    the publish date. `content` keeps the document as the team wrote it (`body_html`) and what the
+    client reads out of it: details, objective, parts (label, time, voice, screen, visual), questions
+    and the copy / references / production boxes.
 
     `status` is where the client's review is: "draft" (not sent), "review" (sent, waiting),
     "approved", "changes" or "discarded". A script sent again after changes is a new `version`."""
@@ -523,6 +524,46 @@ class ZilScriptVersion(BaseModel):
 
     def __str__(self):
         return f"{self.script_id} {self.kind} {self.number or ''}"
+
+
+class ZilScriptComment(BaseModel):
+    """A comment on a passage of a script, kept beside the document and not inside it: the text carries
+    a mark with the comment's id, so the passage follows the edits.
+
+    The client's (`from_client`) come from the review they sent on copy `version`: each has to be
+    resolved before the script goes back to them. The team's are internal, and so is every reply: none
+    of this ever reaches the portal. A resolved comment says who took care of it, when, and how the
+    passage read then (`resolved_quote`, null when the passage was taken out)."""
+
+    script = models.ForeignKey(ZilScript, on_delete=models.CASCADE, related_name="comments")
+    parent = models.ForeignKey("self", on_delete=models.CASCADE, null=True, blank=True, related_name="replies")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="zil_script_comments"
+    )
+    from_client = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(null=True, blank=True)
+    part_id = models.CharField(max_length=64, blank=True, default="")
+    # the passage as it read when it was commented
+    quote = models.TextField(blank=True, default="")
+    text = models.TextField()
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="zil_script_comments_resolved",
+    )
+    resolved_quote = models.TextField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Zil Script Comment"
+        verbose_name_plural = "Zil Script Comments"
+        db_table = "zil_script_comments"
+        ordering = ("created_at",)
+
+    def __str__(self):
+        return f"{self.script_id} {'client' if self.from_client else 'team'}: {self.text[:40]}"
 
 
 class ZilPortalVisit(BaseModel):

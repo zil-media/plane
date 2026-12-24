@@ -1,0 +1,163 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""The comments beside a script in the "Guiones" tab: the client's, one per thing they asked for in the
+review they sent, and the team's own. Only the team reads them; the portal never does."""
+
+import uuid
+
+from django.db import transaction
+from django.utils import timezone
+
+from plane.db.models import ZilScript, ZilScriptComment
+
+MAX_TEXT = 5000
+MAX_QUOTE = 5000
+
+
+def _name(user):
+    if user is None:
+        return ""
+    return (user.display_name or f"{user.first_name} {user.last_name}".strip() or user.email).strip()
+
+
+def comments_of(scripts):
+    """{script id: [comment]} for the panel, oldest first, each with its replies."""
+    rows = list(
+        ZilScriptComment.objects.filter(script__in=scripts)
+        .select_related("author", "resolved_by")
+        .order_by("created_at", "id")
+    )
+    replies = {}
+    for row in rows:
+        if row.parent_id:
+            replies.setdefault(row.parent_id, []).append(
+                {
+                    "id": str(row.id),
+                    "author": _name(row.author),
+                    "created_at": row.created_at.isoformat(),
+                    "text": row.text,
+                }
+            )
+    out = {}
+    for row in rows:
+        if row.parent_id:
+            continue
+        out.setdefault(row.script_id, []).append(
+            {
+                "id": str(row.id),
+                "from": "client" if row.from_client else "team",
+                "author": _name(row.author),
+                "created_at": row.created_at.isoformat(),
+                "text": row.text,
+                "quote": row.quote,
+                "part_id": row.part_id,
+                "version": row.version,
+                "replies": replies.get(row.id, []),
+                "resolved": {
+                    "by": _name(row.resolved_by),
+                    "at": row.resolved_at.isoformat(),
+                    "quote": row.resolved_quote,
+                }
+                if row.resolved_at
+                else None,
+            }
+        )
+    return out
+
+
+def _uuid(value):
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
+
+
+def add_comment(script, data, user):
+    """A comment of the team on a passage, or a reply (`parent`) to one. Its id comes from the panel, which
+    already tied the passage to it; the same one sent twice (a retry) is kept once."""
+    from plane.utils.zil_scripts import ScriptError, _text
+
+    pk, text = _uuid(data.get("id")), _text(data.get("text"), MAX_TEXT)
+    if pk is None or not text:
+        raise ScriptError("Write the comment")
+    parent = None
+    if data.get("parent"):
+        parent = ZilScriptComment.objects.filter(
+            script=script, parent__isnull=True, pk=_uuid(data.get("parent"))
+        ).first()
+        if parent is None:
+            raise ScriptError("Comment not found", code="comment_missing")
+    row, created = ZilScriptComment.objects.get_or_create(
+        pk=pk,
+        defaults={
+            "script": script,
+            "parent": parent,
+            "author": user,
+            "text": text,
+            "quote": "" if parent else _text(data.get("quote"), MAX_QUOTE),
+            "created_by": user,
+            "updated_by": user,
+        },
+    )
+    if not created and row.script_id != script.id:
+        raise ScriptError("Comment not found", code="comment_missing")
+    return row
+
+
+def settle_comment(script, comment_id, data, user):
+    """Resolve a comment, with how its passage reads now (`quote`, null when it was taken out), or open it
+    again. One already resolved keeps who did it and how it ended."""
+    from plane.utils.zil_scripts import ScriptError, _text
+
+    if not isinstance(data.get("resolved"), bool):
+        raise ScriptError("Say whether it is resolved")
+    with transaction.atomic():
+        row = (
+            ZilScriptComment.objects.select_for_update(of=("self",))
+            .filter(script=script, parent__isnull=True, pk=comment_id)
+            .first()
+        )
+        if row is None:
+            raise ScriptError("Comment not found", code="comment_missing")
+        if data["resolved"] == bool(row.resolved_at):
+            return row
+        quote = data.get("quote")
+        row.resolved_at = timezone.now() if data["resolved"] else None
+        row.resolved_by = user if data["resolved"] else None
+        row.resolved_quote = _text(quote, MAX_QUOTE) if data["resolved"] and quote is not None else None
+        row.updated_by = user
+        row.save(update_fields=["resolved_at", "resolved_by", "resolved_quote", "updated_by", "updated_at"])
+    return row
+
+
+def keep_client_comments(script, sent, user):
+    """What the client asked for on the copy they reviewed (`sent.feedback`), one comment per thing: each
+    passage they marked and each question they answered."""
+    feedback = sent.feedback or {}
+    asked = [(c.get("part_id") or "", c.get("quote") or "", c.get("text")) for c in feedback.get("comments") or []]
+    asked += [("", a.get("question") or "", a.get("answer")) for a in feedback.get("answers") or []]
+    for part_id, quote, text in asked:
+        # one by one: each has its own moment, so they keep the order the client wrote them in
+        ZilScriptComment.objects.create(
+            script=script,
+            author=user,
+            from_client=True,
+            version=sent.number,
+            part_id=str(part_id)[:64],
+            quote=quote,
+            text=text or "",
+            created_by=user,
+            updated_by=user,
+        )
+
+
+def waiting_for_fixes(scripts):
+    """Of these scripts, those the client asked changes on that nobody took care of yet."""
+    return ZilScript.objects.filter(
+        pk__in=ZilScriptComment.objects.filter(
+            script__in=scripts, from_client=True, parent__isnull=True, resolved_at__isnull=True
+        ).values("script_id"),
+        status=ZilScript.CHANGES,
+    )

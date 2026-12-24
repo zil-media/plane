@@ -26,6 +26,7 @@ from plane.db.models import (
     ZilClientPortal,
     ZilPostReview,
     ZilScript,
+    ZilScriptComment,
     ZilScriptVerdict,
 )
 
@@ -138,6 +139,14 @@ def save(cm, workspace, project, batch, script):
     response = cm.put(team_url(workspace, project, f"{batch['id']}/scripts/{script['id']}/"), script, format="json")
     assert response.status_code == status.HTTP_200_OK, response.data
     return response.data
+
+
+def resolve_all(cm, workspace, project, batch, script):
+    """The team takes care of everything the client asked for on the script."""
+    base = team_url(workspace, project, f"{batch['id']}/scripts/{script['id']}/comments/")
+    for comment in ZilScriptComment.objects.filter(script_id=script["id"], from_client=True, resolved_at=None):
+        response = cm.patch(f"{base}{comment.id}/", {"resolved": True, "quote": comment.quote}, format="json")
+        assert response.status_code == status.HTTP_200_OK, response.data
 
 
 def sent_batch(cm, workspace, project, count=3):
@@ -355,6 +364,7 @@ class TestTeam:
         }
         # sent again, it is the client's turn: their old comments no longer sit on the script
         save(cm, workspace, kfc.project, batch, write(listed, title="Corregido"))
+        resolve_all(cm, workspace, kfc.project, batch, script)
         cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
         assert cm.get(team_url(workspace, kfc.project)).data["batches"][0]["scripts"][0]["client_feedback"] is None
 
@@ -499,6 +509,7 @@ class TestPortal:
         assert ZilScript.objects.get(pk=script["id"]).status == "changes"
 
         save(cm, workspace, kfc.project, batch, write(script, title="Corregido"))
+        resolve_all(cm, workspace, kfc.project, batch, script)
         cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
 
         again = ZilScript.objects.get(pk=script["id"])
@@ -553,6 +564,7 @@ class TestVersions:
 
         fixed = {**script, "parts": [{**hook, "voice": "Nuevo hook"}, *script["parts"][1:]]}
         save(cm, workspace, kfc.project, batch, fixed)
+        resolve_all(cm, workspace, kfc.project, batch, script)
         cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
 
         seen = cliente.get(base).data["batch"]["scripts"][0]
@@ -713,6 +725,7 @@ class TestEdgeCases:
         cliente.put(f"{base}{script['id']}/verdict/", {"decision": "changes", "comments": two}, format="json")
         cliente.post(f"{base}send/", {"confirm": True}, format="json")
         save(cm, workspace, kfc.project, batch, write(script, title="v2"))
+        resolve_all(cm, workspace, kfc.project, batch, script)
         cm.post(team_url(workspace, kfc.project, f"{batch['id']}/send/"), {"scripts": [script["id"]]}, format="json")
         one = [{"id": "c3", "part_id": script["parts"][0]["id"], "quote": "Hook", "text": "tres"}]
         cliente.put(f"{base}{script['id']}/verdict/", {"decision": "changes", "comments": one}, format="json")

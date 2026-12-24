@@ -29,6 +29,7 @@ from plane.utils.zil_scripts import (
     update_script,
 )
 
+from plane.utils.zil_script_comments import add_comment, comments_of, settle_comment
 from plane.utils.zil_shoots import ShootError, shoot_from_batch
 
 from plane.utils.video_cover import video_cover
@@ -268,6 +269,39 @@ class ZilScriptVersionsEndpoint(BaseAPIView):
         except ScriptError as exc:
             return _bad(exc)
         return Response(team_script(script))
+
+
+class ZilScriptCommentsEndpoint(BaseAPIView):
+    """The comments beside the script, internal to the team. Each call answers {comments}: all of them.
+    POST {id, text, quote} → comment a passage; POST {id, text, parent} → reply to a comment.
+    PATCH <comment> {resolved: true, quote} → it is taken care of, and how the passage reads now;
+    {resolved: false} → open again."""
+
+    def _script(self, slug, project_id, batch_id, script_id):
+        if brand_mapping(slug, project_id) is None:
+            return None
+        return ZilScript.objects.filter(
+            project_id=project_id, batch_id=batch_id, pk=script_id, issue__deleted_at__isnull=True
+        ).first()
+
+    def _answer(self, script, change):
+        if script is None:
+            return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            change(script)
+        except ScriptError as exc:
+            return _bad(exc)
+        return Response({"comments": comments_of([script]).get(script.id, [])})
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, batch_id, script_id):
+        script = self._script(slug, project_id, batch_id, script_id)
+        return self._answer(script, lambda it: add_comment(it, request.data, request.user))
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def patch(self, request, slug, project_id, batch_id, script_id, comment_id):
+        script = self._script(slug, project_id, batch_id, script_id)
+        return self._answer(script, lambda it: settle_comment(it, comment_id, request.data, request.user))
 
 
 class ZilScriptImportTemplateEndpoint(BaseAPIView):

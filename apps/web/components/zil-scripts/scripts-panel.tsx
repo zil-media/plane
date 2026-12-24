@@ -37,14 +37,20 @@ import { useUser } from "@/hooks/store/user";
 import { useZilProjectPortal } from "@/hooks/use-zil-brands";
 // services
 import { ZilScriptsService } from "@/services/zil-scripts.service";
-import type { TZilScript, TZilScriptBatch, TZilScriptReviewStatus } from "@/services/zil-scripts.service";
+import type {
+  TZilScript,
+  TZilScriptBatch,
+  TZilScriptComment,
+  TZilScriptReviewStatus,
+} from "@/services/zil-scripts.service";
 // local imports
 import { readImportDraft } from "./import-draft";
 import { ZilImportScriptsModal } from "./import-modal";
 import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
-import { missingOf, openClientComments } from "./script-document";
+import { commentsOf, missingOf, openClientComments } from "./script-document";
 import { ZilScriptEditor } from "./script-editor";
+import type { TCommentChange } from "./script-editor";
 import { ZilScriptHistory } from "./script-history";
 
 const service = new ZilScriptsService();
@@ -247,6 +253,8 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       ),
     [mutate]
   );
+  // the text of each script as the server kept this panel's last save (its HTML can differ from the editor's)
+  const ownSaves = useRef<Record<string, string>>({});
   const {
     state: saveState,
     queue,
@@ -257,6 +265,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
         if (!batch) return;
         try {
           const saved = await service.updateScript(workspaceSlug, projectId, batch.id, next);
+          ownSaves.current[saved.id] = saved.body_html;
           // what the server works out (sent or not, status, version) follows; the text stays as typed
           await mutate(
             (now) =>
@@ -296,12 +305,59 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             setToast({ type: "error", title: t("zil_brand.publish.script_held") });
             return;
           }
-          setToast({ type: "error", title: t("zil_scripts.load_error") });
+          setToast({
+            type: "error",
+            title: t(body?.code === "too_long" ? "zil_scripts.too_long" : "zil_scripts.load_error"),
+          });
         }
       },
       [batch, workspaceSlug, projectId, t, mutate, replace, reopen]
     )
   );
+
+  // the comments go on their own, one change after another: each answer brings them all
+  const commentChain = useRef<Promise<unknown>>(Promise.resolve());
+  const commentTurns = useRef<Record<string, number>>({});
+  const changeComments = (
+    { id }: TZilScript,
+    change: TCommentChange,
+    now?: (comments: TZilScriptComment[]) => TZilScriptComment[]
+  ): Promise<boolean> => {
+    if (!batch) return Promise.resolve(false);
+    const show = (next: (comments: TZilScriptComment[]) => TZilScriptComment[]) =>
+      mutate(
+        (state) =>
+          state && {
+            batches: state.batches.map((item) => ({
+              ...item,
+              scripts: item.scripts.map((s) => (s.id === id ? { ...s, comments: next(commentsOf(s)) } : s)),
+            })),
+          },
+        { revalidate: false }
+      );
+    const turn = (commentTurns.current[id] ?? 0) + 1;
+    commentTurns.current[id] = turn;
+    if (now) void show(now);
+    const run = async () => {
+      try {
+        const { comments } =
+          "add" in change
+            ? await service.addComment(workspaceSlug, projectId, batch.id, id, change.add)
+            : await service.settleComment(workspaceSlug, projectId, batch.id, id, change.settle, change.to);
+        // one made meanwhile is already on screen: its own answer brings it too
+        if (commentTurns.current[id] === turn) await show(() => comments);
+        return true;
+      } catch {
+        setToast({ type: "error", title: t("zil_scripts.comments.save_error") });
+        // back to what the server has
+        void mutate();
+        return false;
+      }
+    };
+    const result = commentChain.current.then(run);
+    commentChain.current = result;
+    return result;
+  };
 
   const goTo = (at: number) => {
     void flush();
@@ -438,8 +494,16 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       setSendIds(null);
       setToast({
         type: "error",
-        title: code === "portal_off" ? t("zil_scripts.portal_off") : t("zil_scripts.load_error"),
+        title: t(
+          code === "portal_off"
+            ? "zil_scripts.portal_off"
+            : code === "comments_open"
+              ? "zil_scripts.comments.come_first"
+              : "zil_scripts.load_error"
+        ),
       });
+      // they asked for changes after this panel loaded: bring them in
+      if (code === "comments_open") void mutate();
     } finally {
       setSending(false);
     }
@@ -837,7 +901,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   workspaceSlug={workspaceSlug}
                   projectId={projectId}
                   script={script}
+                  isOwnSave={(body) => ownSaves.current[script.id] === body}
                   onStale={reopen}
+                  onComments={(change, now) => changeComments(script, change, now)}
                   onSend={() => {
                     setSendIds([script.id]);
                     setConfirmingSend(true);
