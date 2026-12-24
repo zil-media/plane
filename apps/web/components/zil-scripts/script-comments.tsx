@@ -123,7 +123,7 @@ function CommentCard({ comment, active, now, onReply, onResolve, onReopen }: Car
     <div
       className={cn(
         "space-y-2.5 rounded-md border border-subtle bg-surface-1 p-3",
-        client && !comment.resolved && "border-l-4 border-l-(--border-color-warning-strong)",
+        client && !comment.resolved && "border-warning-strong",
         active && "shadow-raised-200"
       )}
     >
@@ -149,17 +149,23 @@ function CommentCard({ comment, active, now, onReply, onResolve, onReopen }: Car
       {comment.quote && (
         <p
           className={cn(
-            "border-l-2 border-strong pl-2 text-12 break-words text-tertiary",
+            "text-12 break-words text-tertiary",
             active ? "max-h-40 overflow-y-auto" : "line-clamp-2",
             edited && "line-through"
           )}
         >
-          {comment.quote}
+          {client && !comment.resolved && !edited ? (
+            <mark className="rounded-xs bg-warning-subtle box-decoration-clone px-1 text-secondary">
+              {comment.quote}
+            </mark>
+          ) : (
+            `“${comment.quote}”`
+          )}
         </p>
       )}
       <p className="text-14 break-words whitespace-pre-wrap text-primary">{comment.text}</p>
       {edited && (
-        <div className="border-l-2 border-success-strong pl-2">
+        <div className="rounded-sm bg-success-subtle px-2 py-1.5">
           <p className="text-11 font-medium text-success-primary">{t("zil_scripts.comments.now")}</p>
           <p
             className={cn(
@@ -335,9 +341,7 @@ export function ZilScriptComments(props: Props) {
       {draft && (
         <div {...slot(draft.id)}>
           <div className="space-y-2.5 rounded-md border border-accent-strong bg-surface-1 p-3 shadow-raised-200">
-            <p className="line-clamp-2 border-l-2 border-strong pl-2 text-12 break-words text-tertiary">
-              {draft.quote}
-            </p>
+            <p className="line-clamp-2 text-12 break-words text-tertiary">“{draft.quote}”</p>
             <Composer
               key={draft.id}
               placeholder={t("zil_scripts.comments.placeholder")}

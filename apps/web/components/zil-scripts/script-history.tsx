@@ -89,13 +89,7 @@ export function ZilScriptContentView({
         {(content.parts ?? []).map((part) => {
           const change = partChange(part, before);
           return (
-            <div
-              key={part.id}
-              className={cn(
-                "border-l-2 py-1 pl-4",
-                change ? "rounded-r-md border-accent-strong bg-accent-subtle/40 pr-3" : "border-strong"
-              )}
-            >
+            <div key={part.id} className={cn("-mx-3 px-3 py-1", change && "rounded-md bg-accent-subtle/40 py-2")}>
               <p className="flex items-center gap-2 text-12 font-medium text-tertiary">
                 <span>
                   {part.label}
@@ -187,7 +181,7 @@ function VersionView({
                   <span className="font-medium text-primary">«{comment.quote}»</span> {comment.text}
                 </p>
                 {ending && (
-                  <div className="ml-1 border-l-2 border-success-strong pl-3">
+                  <div className="rounded-sm bg-success-subtle px-2 py-1.5">
                     <p className="text-12 text-success-primary">
                       {t("zil_scripts.comments.resolved_by", {
                         author: ending.by,

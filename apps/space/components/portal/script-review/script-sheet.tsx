@@ -141,7 +141,7 @@ function ScriptPart({
   };
 
   return (
-    <div className={cn("border-l-2 py-0.5 pl-4", change ? "border-accent-strong" : "border-subtle")}>
+    <div className={cn(change && "-mx-3 rounded-md bg-accent-subtle/40 px-3 py-2")}>
       <p className="flex flex-wrap items-center gap-x-2 text-12 text-tertiary">
         <span className="font-medium text-secondary">{part.label}</span>
         {part.time && <span>{part.time}</span>}
@@ -161,7 +161,7 @@ function ScriptPart({
         )}
       </p>
       {change && !change.new && showBefore && (
-        <div className="mt-1 space-y-1 rounded-md bg-layer-1 px-3 py-2 text-13 text-tertiary">
+        <div className="mt-1 space-y-1 rounded-md bg-surface-1 px-3 py-2 text-13 text-tertiary">
           <p className="text-11 font-medium">{t("zil_portal.scripts.before")}</p>
           {(["voice", "screen", "visual"] as const).map((field) =>
             change[field] !== undefined ? (
@@ -234,7 +234,9 @@ function ScriptPart({
       )}
       {quote && (
         <div className="mt-3 space-y-2 rounded-md border border-subtle bg-surface-1 p-3">
-          <p className="border-l-2 border-warning-strong pl-2 text-13 text-secondary">“{quote}”</p>
+          <p className="text-13">
+            <mark className="rounded-xs bg-warning-subtle box-decoration-clone px-1 py-0.5 text-primary">{quote}</mark>
+          </p>
           <textarea
             ref={box}
             value={text}
