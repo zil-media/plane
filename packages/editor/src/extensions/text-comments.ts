@@ -6,12 +6,14 @@
 
 import { getTextBetween, getTextSerializersFromSchema, Mark, mergeAttributes } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
-import { Fragment, Slice } from "@tiptap/pm/model";
+import { DOMParser as DocumentParser, Fragment, Slice } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
+import { Transform } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { closingSection } from "../helpers/script-document";
+import { commonEnds, takeText } from "./take-text";
 
 const MARK = "textComment";
 
@@ -56,23 +58,15 @@ function rangesOf(doc: ProseMirrorNode) {
   return ranges;
 }
 
+/** The document without the marks of its comments. */
+const withoutMarks = (doc: ProseMirrorNode) =>
+  new Transform(doc).removeMark(0, doc.content.size, doc.type.schema.marks[MARK]).doc;
+
 const textIn = (doc: ProseMirrorNode, range: TRange) =>
   getTextBetween(doc, range, {
     blockSeparator: "\n",
     textSerializers: getTextSerializersFromSchema(doc.type.schema),
   });
-
-/** How many characters two texts share at the start and, of the rest, at the end (never half an emoji). */
-export function commonEnds(before: string, after: string): [number, number] {
-  const most = Math.min(before.length, after.length);
-  let start = 0;
-  while (start < most && before[start] === after[start]) start++;
-  if (/[\uD800-\uDBFF]/.test(before[start - 1] ?? "")) start--;
-  let end = 0;
-  while (end < most - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
-  if (/[\uDC00-\uDFFF]/.test(before[before.length - end] ?? "")) end--;
-  return [start, end];
-}
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -263,9 +257,6 @@ function find(doc: ProseMirrorNode, { quote, block, nth = 0, section }: TPassage
   return ranges;
 }
 
-/** Where the cursor is: in its block, and from the start if that block is no more. */
-export type TTextCaret = { block: string | null; offset: number; pos: number };
-
 export type TTextComments = {
   /** The editor extension: hand it to the editor through its `extensions`. */
   extension: Mark;
@@ -286,9 +277,9 @@ export type TTextComments = {
   focus: (id: string) => void;
   /** Puts the cursor at the start of the text, past its first title. */
   focusText: () => void;
-  /** Where the cursor is (null while the person is somewhere else), to put it back once the text opens again. */
-  caret: () => TTextCaret | null;
-  placeCaret: (caret: TTextCaret) => void;
+  /** Brings in the text another person left, under whoever is writing: they go on where they were. Not an edit:
+   * nobody hears of it. False while there is no editor to bring it to. */
+  take: (html: string) => boolean;
   /** The class names of each comment's passage. */
   setStyles: (styles: TCommentStyles) => void;
   /** The selected passage and where it starts on screen (null when nothing is selected). */
@@ -620,26 +611,21 @@ export function createTextComments({
         .focus()
         .run();
     },
-    caret: () => {
+    take: (html) => {
       const now = live();
-      if (!now?.view.hasFocus()) return null;
-      const { $from } = now.state.selection;
-      return { block: $from.parent.attrs.id ?? null, offset: $from.parentOffset, pos: $from.pos };
-    },
-    placeCaret: ({ block, offset, pos }) => {
-      const now = live();
-      if (!now) return;
-      const { doc } = now.state;
-      let place = Math.min(pos, doc.content.size);
-      if (block)
-        doc.descendants((node, start) => {
-          if (node.isTextblock && node.attrs.id === block) place = start + 1 + Math.min(offset, node.content.size);
-        });
-      now
-        .chain()
-        .setTextSelection(TextSelection.near(doc.resolve(place)).from)
-        .focus(undefined, { scrollIntoView: false })
-        .run();
+      if (!now) return false;
+      const { schema, tr } = now.state;
+      const { body } = new DOMParser().parseFromString(html, "text/html");
+      const theirs = DocumentParser.fromSchema(schema).parse(body, { preserveWhitespace: true });
+      takeText(tr, theirs, withoutMarks);
+      // the passages as they tied them: it is the same text now
+      for (const [id, ranges] of rangesOf(theirs)) {
+        const mark = schema.marks[MARK].create({ commentId: id });
+        tr.removeMark(0, tr.doc.content.size, mark);
+        for (const { from, to } of ranges) tr.addMark(from, to, mark);
+      }
+      now.view.dispatch(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true));
+      return true;
     },
     setStyles: (styles) => {
       const now = live();

@@ -8,7 +8,8 @@ import { Editor } from "@tiptap/core";
 import { Slice } from "@tiptap/pm/model";
 import { StarterKit } from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { commonEnds, createTextComments, samePassage } from "../text-comments";
+import { commonEnds } from "../take-text";
+import { createTextComments, samePassage } from "../text-comments";
 import type { TTextComments } from "../text-comments";
 import { UniqueID } from "../unique-id/extension";
 
@@ -370,5 +371,155 @@ describe("accepting what would read there", () => {
   it("never splits an emoji", () => {
     expect(commonEnds("a😀b", "a😁b")).toEqual([1, 1]);
     expect(commonEnds("aa", "aaa")).toEqual([2, 0]);
+  });
+});
+
+describe("another person's text coming in", () => {
+  /** The text with the cursor ("|") or the selection ("[…]") in it. */
+  const shown = () => {
+    const { from, to } = editor.state.selection;
+    const blocks: string[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (!node.isTextblock) return;
+      const places = [from, to].map((place) => place - pos - 1);
+      let text = node.textContent;
+      const inside = (place: number) => place >= 0 && place <= node.content.size;
+      if (from === to) {
+        if (inside(places[0])) text = `${text.slice(0, places[0])}|${text.slice(places[0])}`;
+      } else {
+        if (inside(places[1])) text = `${text.slice(0, places[1])}]${text.slice(places[1])}`;
+        if (inside(places[0])) text = `${text.slice(0, places[0])}[${text.slice(places[0])}`;
+      }
+      blocks.push(text);
+    });
+    return blocks.join(" / ");
+  };
+  const after = (text: string) => editor.commands.setTextSelection(at(text, true));
+  const TWO = '<p data-id="a">Con luz cálida. Pesa poco.</p><p data-id="b">Cierre final</p>';
+
+  it("leaves the cursor after the same letter, whatever changed around it", async () => {
+    for (const [theirs, wanted] of [
+      [
+        '<p data-id="a">Con una luz cálida. Pesa poco.</p><p data-id="b">Cierre final</p>',
+        "Con una luz cálida. Pesa poco.| / Cierre final",
+      ],
+      [
+        '<p data-id="a">Con luz cálida. Pesa poco.</p><p data-id="b">Otro cierre</p>',
+        "Con luz cálida. Pesa poco.| / Otro cierre",
+      ],
+      [
+        '<p data-id="n">Nuevo arranque</p><p data-id="a">Con luz cálida. Pesa poco.</p><p data-id="b">Fin</p>',
+        "Nuevo arranque / Con luz cálida. Pesa poco.| / Fin",
+      ],
+      [
+        '<p data-id="a">Con luz cálida.</p><p data-id="c">Pesa poco.</p><p data-id="b">Cierre final</p>',
+        "Con luz cálida. / Pesa poco.| / Cierre final",
+      ],
+      ['<p data-id="b">Cierre final</p>', "|Cierre final"],
+    ]) {
+      await open(TWO);
+      after("Pesa poco.");
+      expect(comments.take(theirs)).toBe(true);
+      expect(shown()).toBe(wanted);
+    }
+  });
+
+  it("does it too between two changes, and when their paragraphs have other ids", async () => {
+    await open("<h2>Hook</h2><p>Uno viejo</p><h2>Cuerpo</h2><p>tres intensidades de luz</p><p>Dos viejo</p>");
+    after("tres intensidades");
+    comments.take(
+      '<h2 data-id="1">Hook</h2><p data-id="2">Uno nuevo y largo</p><h2 data-id="3">Cuerpo</h2><p data-id="4">tres intensidades de luz</p><p data-id="5">Dos nuevo</p>'
+    );
+    expect(shown()).toBe("Hook / Uno nuevo y largo / Cuerpo / tres intensidades| de luz / Dos nuevo");
+    const ids: string[] = [];
+    editor.state.doc.descendants((node) => void (node.attrs.id && ids.push(node.attrs.id)));
+    expect(ids).toEqual(["1", "2", "3", "4", "5"]);
+  });
+
+  it("goes to the end of the one before when their paragraph is no more", async () => {
+    await open(
+      '<p data-id="a">Antes</p><p data-id="b">Lo que se borra</p><h3 data-id="c">Imagen</h3><p data-id="d">x</p>'
+    );
+    after("se borra");
+    comments.take('<p data-id="a">Antes</p><h3 data-id="c">Imagen</h3><p data-id="d">x</p>');
+    expect(shown()).toBe("Antes| / Imagen / x");
+  });
+
+  it("keeps what was selected to be written over", async () => {
+    await open(TWO);
+    select("luz cálida");
+    comments.take('<p data-id="a">Ya con luz cálida. Pesa poco.</p><p data-id="b">Cierre final</p>');
+    expect(shown()).toBe("Ya con [luz cálida]. Pesa poco. / Cierre final");
+    type("x");
+    expect(shown()).toBe("Ya con x|. Pesa poco. / Cierre final");
+  });
+
+  it("goes into lists, and brings the format", async () => {
+    await open('<ul><li data-id="l1"><p data-id="a">uno</p></li><li data-id="l2"><p data-id="b">dos</p></li></ul>');
+    after("dos");
+    comments.take(
+      '<ul><li data-id="l1"><p data-id="a">uno <strong>más</strong></p></li><li data-id="l2"><p data-id="b">dos</p></li><li data-id="l3"><p data-id="c">tres</p></li></ul>'
+    );
+    expect(shown()).toBe("uno más / dos| / tres / ");
+    expect(editor.getHTML()).toContain("<strong>más</strong>");
+  });
+
+  it("is no edit, and undoing takes back only one's own", async () => {
+    await open(TWO);
+    after("Pesa poco.");
+    type(" Mío.");
+    updates = 0;
+    comments.take('<p data-id="a">Con una luz cálida. Pesa poco. Mío.</p><p data-id="b">Otro cierre</p>');
+    expect(updates).toBe(0);
+    editor.commands.undo();
+    expect(editor.getText({ blockSeparator: " / " })).toBe("Con una luz cálida. Pesa poco. / Otro cierre");
+  });
+
+  it("the passages come as they left them, and those it doesn't know stay", async () => {
+    await open(TWO);
+    select("Pesa poco");
+    comments.add("mine");
+    select("Cierre");
+    comments.add("both");
+    comments.take(
+      '<p data-id="a">Con una luz cálida. Pesa poco.</p><p data-id="b"><span data-comment-id="both">Cierre muy</span> final</p>'
+    );
+    expect([comments.textOf("mine"), comments.textOf("both")]).toEqual(["Pesa poco", "Cierre muy"]);
+  });
+
+  it("ends up saying what they left, whatever it was", async () => {
+    const words = ["uno", "dos", "tres", "ana", "banana", "sol", "luz", ""];
+    let seed = 7;
+    const pick = (size: number) => (seed = (seed * 16807) % 2147483647) % size;
+    const text = () =>
+      Array.from({ length: pick(5) }, () => words[pick(words.length)])
+        .join(" ")
+        .replace(/ +/g, " ")
+        .trim();
+    const page = () =>
+      Array.from({ length: 1 + pick(5) }, () => {
+        const id = pick(3) ? ` data-id="${pick(6)}"` : "";
+        return pick(5) ? `<p${id}>${text()}</p>` : `<h2${id}>${text()}</h2>`;
+      }).join("");
+    // without the empty line the editor keeps last
+    const said = () =>
+      editor
+        .getHTML()
+        .replace(/ data-id="[^"]*"/g, "")
+        .replace(/(<p><\/p>)+$/, "");
+    for (let turn = 0; turn < 300; turn += 1) {
+      const [ours, theirs] = [page(), page()];
+      // oxlint-disable-next-line no-await-in-loop
+      await open(theirs);
+      const wanted = said();
+      editor.destroy();
+      // oxlint-disable-next-line no-await-in-loop
+      await open(ours);
+      editor.commands.setTextSelection(1 + pick(editor.state.doc.content.size));
+      comments.take(theirs);
+      expect(said(), `${ours} → ${theirs}`).toBe(wanted);
+      editor.destroy();
+    }
+    await open("<p></p>");
   });
 });

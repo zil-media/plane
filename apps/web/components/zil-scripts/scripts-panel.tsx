@@ -51,7 +51,7 @@ import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
 import { commentsOf, missingOf, onlyComments, openClientComments, openMarks, textKey } from "./script-document";
 import { ZilScriptEditor } from "./script-editor";
-import type { TCommentChange, TCommentDraft, TPlace } from "./script-editor";
+import type { TCommentChange, TCommentDraft } from "./script-editor";
 import { ZilScriptHistory } from "./script-history";
 
 const service = new ZilScriptsService();
@@ -427,12 +427,6 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     return own;
   }, []);
   const [opened, setOpened] = useState<Record<string, number>>({});
-  const places = useRef(new Map<string, TPlace>());
-  const takePlace = useCallback((id: string) => {
-    const place = places.current.get(id);
-    places.current.delete(id);
-    return place;
-  }, []);
   const told = useRef(new Set<string>());
   const saver = autosaverOf(projectId);
   const { state: saveState } = useAutosave(
@@ -571,6 +565,13 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             : await service.settleComment(workspaceSlug, projectId, batch.id, id, change.settle, change.to);
         // one made meanwhile is already on screen: its own answer brings it too
         if (commentTurns.current[id] === turn) await show(() => comments);
+        // said after giving it back, it is one more thing to be done on it: that is in its review
+        if (
+          "add" in change &&
+          !change.add.parent &&
+          scripts.find((item) => item.id === id)?.check?.state === "returned"
+        )
+          void mutate();
         return true;
       } catch (commentError) {
         const long = (commentError as { code?: string } | undefined)?.code === "comment_too_long";
@@ -1261,11 +1262,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   projectId={projectId}
                   script={script}
                   takeOwnSave={takeOwnSave}
-                  onStale={(id, place) => {
-                    if (place) places.current.set(id, place);
-                    setOpened((now) => ({ ...now, [id]: (now[id] ?? 0) + 1 }));
-                  }}
-                  takePlace={takePlace}
+                  onStale={(id) => setOpened((now) => ({ ...now, [id]: (now[id] ?? 0) + 1 }))}
                   draft={commentDrafts[script.id] ?? null}
                   onDraft={(draft) => {
                     if (draft) saver.comments.set(script.id, draft);

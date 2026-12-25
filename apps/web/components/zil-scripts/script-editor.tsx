@@ -23,7 +23,7 @@ import Link from "next/link";
 import { v4 as uuidv4 } from "uuid";
 // plane imports
 import { createTextComments, scriptReader } from "@plane/editor";
-import type { EditorRefApi, TPassage, TTextCaret, TTextComments } from "@plane/editor";
+import type { EditorRefApi, TPassage, TTextComments } from "@plane/editor";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@makeplane/propel/components/text-area";
@@ -413,20 +413,6 @@ const ScriptText = memo(function ScriptText(props: TextProps) {
   );
 });
 
-/** Where the person is on the sheet: in the text, or in one of its fields. */
-export type TPlace = { caret: TTextCaret } | { field: string; start: number; end: number };
-
-const isField = (element: Element | null): element is HTMLInputElement | HTMLTextAreaElement =>
-  element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
-
-/** The field of the sheet's own (not a comment's) the person is writing in. */
-function fieldPlace(page: HTMLElement | null): TPlace | null {
-  const { activeElement: element } = document;
-  const field = element?.getAttribute("aria-label");
-  if (!field || !isField(element) || !page?.contains(element)) return null;
-  return { field, start: element.selectionStart ?? 0, end: element.selectionEnd ?? 0 };
-}
-
 export type TCommentDraft = TPassage & { id: string; text: string };
 
 export type TCommentChange =
@@ -440,10 +426,8 @@ type Props = {
   onChange: (script: TZilScript) => void;
   /** the text the server kept of this panel's last save, once (its HTML can differ from the editor's) */
   takeOwnSave: (id: string) => string | undefined;
-  /** the text changed somewhere else (another person's edit): the document has to open again with it */
-  onStale: (id: string, place: TPlace | null) => void;
-  /** where the person was when it did, once */
-  takePlace: (id: string) => TPlace | undefined;
+  /** the text changed somewhere else before this one was open: the document has to open again with it */
+  onStale: (id: string) => void;
   /** a comment being written, kept by the panel: it outlives the document opening again */
   draft: TCommentDraft | null;
   onDraft: (draft: TCommentDraft | null) => void;
@@ -512,7 +496,8 @@ export function ZilScriptEditor(props: Props) {
     })
   );
   const [initial] = useState(() => documentOf(script));
-  const [readOut] = useState(() => scriptReader(script, initial));
+  const readOut = useRef<ReturnType<typeof scriptReader> | null>(null);
+  readOut.current ??= scriptReader(script, initial);
 
   // the editor's callbacks outlive a render: they always start from the script as it is now
   const latest = useRef(script);
@@ -525,6 +510,9 @@ export function ZilScriptEditor(props: Props) {
     latest.current = { ...latest.current, ...changes };
     report.current(latest.current);
   }, []);
+  // the comments whose mark was looked for, and how many times another person's text came in
+  const tied = useRef(new Set<string>());
+  const [taken, setTaken] = useState(0);
   // the text open here, as it came in and as it was last written
   const openText = useRef({ came: textKey(script), written: "" });
   const textNow = textKey(script);
@@ -533,29 +521,28 @@ export function ZilScriptEditor(props: Props) {
   useEffect(() => {
     const own = takeOwnSave(script.id);
     const { came, written } = openText.current;
-    if ([came, written, own].some((text) => sameText(textNow, text))) openText.current.came = textNow;
-    else {
-      const caret = textComments.caret();
-      stale.current(script.id, caret ? { caret } : fieldPlace(page.current));
-    }
-  }, [script.id, textNow, takeOwnSave, textComments]);
-  // it opened again under someone who was writing: they go on where they were
-  const [place] = useState(() => props.takePlace(script.id));
-  useEffect(() => {
-    if (!place) return;
-    if ("caret" in place) {
-      if (ready) textComments.placeCaret(place.caret);
+    if ([came, written, own].some((text) => sameText(textNow, text))) {
+      openText.current.came = textNow;
       return;
     }
-    const field = page.current?.querySelector(`[aria-label="${CSS.escape(place.field)}"]`) ?? null;
-    if (!isField(field)) return;
-    field.focus({ preventScroll: true });
-    field.setSelectionRange(place.start, place.end);
-  }, [place, ready, textComments]);
+    // another person's: it comes in under whoever is here, without opening the sheet again
+    const html = documentOf(latest.current);
+    const were = Array.from(tied.current).filter((id) => textComments.textOf(id) !== null);
+    if (!textComments.take(html)) {
+      stale.current(script.id);
+      return;
+    }
+    openText.current = { came: textNow, written: "" };
+    readOut.current = scriptReader(latest.current, html);
+    // a passage they wrote over may have lost its mark: it is looked for again
+    for (const id of were) if (textComments.textOf(id) === null) tied.current.delete(id);
+    setTaken((value) => value + 1);
+  }, [script.id, textNow, takeOwnSave, textComments]);
   const onWrite = useCallback(
     (html: string) => {
       openText.current.written = html;
-      const { parts, questions, boxes } = readOut(html);
+      if (!readOut.current) return;
+      const { parts, questions, boxes } = readOut.current(html);
       const kept = latest.current.boxes;
       update({
         body_html: html,
@@ -568,7 +555,7 @@ export function ZilScriptEditor(props: Props) {
         },
       });
     },
-    [readOut, update]
+    [update]
   );
 
   const comments = commentsOf(script);
@@ -613,6 +600,17 @@ export function ZilScriptEditor(props: Props) {
     resolve(id, textComments.textOf(id));
     next(id);
   };
+  // what was accepted here, as it read before: undone with ⌘Z, it is to be done again
+  const accepted = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [id, before] of accepted.current) {
+      if (textComments.textOf(id) !== before) continue;
+      accepted.current.delete(id);
+      void onComments({ settle: id, to: { resolved: false } }, (now) =>
+        now.map((item) => (item.id === id ? { ...item, resolved: null } : item))
+      );
+    }
+  }, [tick, textComments, onComments]);
   const startComment = () => {
     // one at a time: the one being written isn't thrown away
     const selection = draft ? null : textComments.selection();
@@ -636,7 +634,6 @@ export function ZilScriptEditor(props: Props) {
 
   // A comment without its mark (the client's just came in, or a teammate who hadn't seen it saved over it)
   // is tied to where its passage reads. Once tied here, a mark that goes is a passage that was taken out.
-  const tied = useRef(new Set<string>());
   const waiting = [...open.map((comment) => ({ id: comment.id, ...passageOf(comment) })), ...(draft ? [draft] : [])];
   const untied = useRef(waiting);
   untied.current = waiting;
@@ -648,7 +645,7 @@ export function ZilScriptEditor(props: Props) {
       tied.current.add(item.id);
       if (textComments.textOf(item.id) === null) textComments.tie(item.id, item);
     }
-  }, [ready, waitingIds, textComments]);
+  }, [ready, waitingIds, taken, textComments]);
 
   // the passages take the look of their comment
   const looks = JSON.stringify([
@@ -824,13 +821,17 @@ export function ZilScriptEditor(props: Props) {
               onReply={(id, text) => onComments({ add: { id: uuidv4(), text, parent: id } })}
               onAccept={(id) => {
                 const suggestion = comments.find((item) => item.id === id)?.suggestion;
+                const before = textComments.textOf(id);
                 if (!suggestion || !textComments.replace(id, suggestion)) return;
                 // on to the next one now: by the time it is kept, the person is already writing somewhere
                 next(id);
                 setAccepting((now) => new Set([...now, id]));
                 // done once the text is kept: if another person's came in instead, it is still to do
                 void props.onKeep().then((kept) => {
-                  if (kept) resolve(id, suggestion);
+                  if (kept) {
+                    resolve(id, suggestion);
+                    if (before !== null && before !== suggestion) accepted.current.set(id, before);
+                  }
                   setAccepting((now) => new Set([...now].filter((item) => item !== id)));
                 });
               }}
