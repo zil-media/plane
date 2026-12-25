@@ -90,34 +90,34 @@ function StatusLine({ script, toReview }: { script: TZilScript; toReview: boolea
                 { name: check.by, count: left }
               ),
             ]
-          : script.outcome === "published" && !script.unsent_changes
-            ? [
-                Check,
-                "text-success-primary",
-                script.publish_date
-                  ? t("zil_scripts.published_hint", { date: renderFormattedDate(script.publish_date) ?? "" })
-                  : t("zil_scripts.status.published"),
-              ]
-            : script.outcome === "unpublished"
-              ? [Clock, "text-tertiary", t("zil_scripts.unpublished_hint")]
-              : script.status === "discarded"
-                ? [X, "text-tertiary", t("zil_scripts.discarded_hint")]
-                : script.unsent_changes && script.status !== "draft"
-                  ? [
-                      Send,
-                      "text-accent-primary",
-                      t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 }),
-                    ]
-                  : missing.length > 0
+          : toReview
+            ? [Check, "text-tertiary", t("zil_scripts.check.not_asked")]
+            : script.outcome === "published" && !script.unsent_changes
+              ? [
+                  Check,
+                  "text-success-primary",
+                  script.publish_date
+                    ? t("zil_scripts.published_hint", { date: renderFormattedDate(script.publish_date) ?? "" })
+                    : t("zil_scripts.status.published"),
+                ]
+              : script.outcome === "unpublished"
+                ? [Clock, "text-tertiary", t("zil_scripts.unpublished_hint")]
+                : script.status === "discarded"
+                  ? [X, "text-tertiary", t("zil_scripts.discarded_hint")]
+                  : script.unsent_changes && script.status !== "draft"
                     ? [
-                        CircleAlert,
-                        "text-warning-primary",
-                        missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · "),
+                        Send,
+                        "text-accent-primary",
+                        t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 }),
                       ]
-                    : script.status === "review"
-                      ? [Clock, "text-accent-primary", t("zil_scripts.waiting_client", { version: script.version })]
-                      : toReview
-                        ? [Check, "text-tertiary", t("zil_scripts.check.not_asked")]
+                    : missing.length > 0
+                      ? [
+                          CircleAlert,
+                          "text-warning-primary",
+                          missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · "),
+                        ]
+                      : script.status === "review"
+                        ? [Clock, "text-accent-primary", t("zil_scripts.waiting_client", { version: script.version })]
                         : [
                             Check,
                             "text-success-primary",
@@ -565,11 +565,14 @@ export function ZilScriptEditor(props: Props) {
     if (target) textComments.focus(target.id);
     pick(target?.id ?? null);
   };
-  const settle = (id: string, quote = textComments.textOf(id)) => {
+  const resolve = (id: string, quote: string | null) => {
     const ending = { by: author, at: new Date().toISOString(), quote };
     void onComments({ settle: id, to: { resolved: true, quote } }, (now) =>
       now.map((item) => (item.id === id ? { ...item, resolved: ending } : item))
     );
+  };
+  const settle = (id: string) => {
+    resolve(id, textComments.textOf(id));
     next(id);
   };
   const startComment = () => {
@@ -783,9 +786,11 @@ export function ZilScriptEditor(props: Props) {
               onReply={(id, text) => onComments({ add: { id: uuidv4(), text, parent: id } })}
               onAccept={(id) => {
                 const suggestion = comments.find((item) => item.id === id)?.suggestion;
+                if (!suggestion || !textComments.replace(id, suggestion)) return;
+                // on to the next one now: by the time it is kept, the person is already writing somewhere
+                next(id);
                 // done once the text is kept: if another person's came in instead, it is still to do
-                if (suggestion && textComments.replace(id, suggestion))
-                  void props.onKeep().then((kept) => kept && settle(id, suggestion));
+                void props.onKeep().then((kept) => kept && resolve(id, suggestion));
               }}
               onResolve={settle}
               onReopen={(id) =>

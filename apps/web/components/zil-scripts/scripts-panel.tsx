@@ -438,23 +438,29 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
           ownSaves.current.set(saved.id, textKey(saved));
           told.current.delete(saved.id);
           // what the server works out (sent or not, status, version) follows; the text stays as typed
-          await patch(saved.id, (s) => ({
-            ...s,
-            // as the server wrote it, unless more was typed meanwhile
-            body_html: saver.drafts.get(saved.id)?.script === next ? saved.body_html : s.body_html,
-            status: saved.status,
-            version: saved.version,
-            unsent_changes: saved.unsent_changes,
-            open_comments: saved.open_comments,
-            // an approval is of a text: writing on it can undo it
-            check: saved.check,
-            next_reader: saved.next_reader,
-            loaded_at: saved.loaded_at,
-            auto_title: saved.auto_title,
-            // the "Ficha" fields Claude filled once the script was written (only the empty ones)
-            details: fillEmpty(s.details, saved.details),
-            objective: s.objective || saved.objective,
-          }));
+          let moved = false;
+          await patch(saved.id, (s) => {
+            // its review went on while this was being written: it comes in with its comments, not without them
+            moved = !!saved.check && saved.check.at !== s.check?.at;
+            return {
+              ...s,
+              // as the server wrote it, unless more was typed meanwhile
+              body_html: saver.drafts.get(saved.id)?.script === next ? saved.body_html : s.body_html,
+              status: saved.status,
+              version: saved.version,
+              unsent_changes: saved.unsent_changes,
+              open_comments: saved.open_comments,
+              // an approval is of a text: writing on it can undo it
+              check: moved ? s.check : saved.check,
+              next_reader: saved.next_reader,
+              loaded_at: saved.loaded_at,
+              auto_title: saved.auto_title,
+              // the "Ficha" fields Claude filled once the script was written (only the empty ones)
+              details: fillEmpty(s.details, saved.details),
+              objective: s.objective || saved.objective,
+            };
+          });
+          if (moved) void mutate();
           return "saved";
         } catch (saveError) {
           const body = saveError as { code?: string; error?: string; script?: TZilScript } | undefined;
