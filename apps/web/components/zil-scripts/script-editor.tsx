@@ -142,7 +142,7 @@ function ProgressBar({
   return (
     <div
       className={cn(
-        "flex items-center gap-4 border-b px-6 py-2.5",
+        "flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-6 py-2.5",
         finished ? "border-success-strong bg-success-subtle" : "border-warning-strong bg-warning-subtle"
       )}
     >
@@ -158,7 +158,9 @@ function ProgressBar({
           <span key={at} className={cn("h-1.5 w-6 rounded-full", at < done ? "bg-success-primary" : "bg-surface-1")} />
         ))}
       </div>
-      <span className="flex-1 text-12 text-secondary">{t("zil_scripts.comments.progress", { done, total })}</span>
+      <span className="flex-1 text-12 whitespace-nowrap text-secondary">
+        {t("zil_scripts.comments.progress", { done, total })}
+      </span>
       {children}
     </div>
   );
@@ -170,12 +172,15 @@ function CheckBar({
   comments,
   approves,
   approver,
+  askable,
   onNext,
   onAsk,
   onAnswer,
 }: {
   script: TZilScript;
   comments: TZilScriptComment[];
+  /** complete, and with someone to read it */
+  askable: boolean;
   /** the person looking is who approves */
   approves: boolean;
   /** who approves the brand's scripts, if someone does */
@@ -260,7 +265,7 @@ function CheckBar({
           label={t("zil_scripts.comments.next")}
           onClick={onNext}
         />
-      ) : (
+      ) : askable ? (
         <Button
           variant="primary"
           size="sm"
@@ -269,22 +274,33 @@ function CheckBar({
           label={t("zil_scripts.check.ask_again")}
           onClick={() => onAsk()}
         />
-      )}
+      ) : null}
     </ProgressBar>
   );
 }
 
-/** What the client asked for and how much of it is done; once it all is, the next step is sending it. */
+/** What the client asked for and how much of it is done; once it all is, the next step is sending it, or having it
+ * approved where someone does. */
 function ReviewBar({
   script,
   comments,
+  toReview,
+  askable,
+  approves,
   onNext,
   onSend,
+  onAsk,
+  onAnswer,
 }: {
   script: TZilScript;
   comments: TZilScriptComment[];
+  toReview: boolean;
+  askable: boolean;
+  approves: boolean;
   onNext: () => void;
   onSend: () => void;
+  onAsk: () => void;
+  onAnswer: (answer: "approved") => void;
 }) {
   const { t } = useTranslation();
   // this round's, and any of an earlier one that was opened again
@@ -310,7 +326,17 @@ function ReviewBar({
       <Link href={script.issue_path} className="text-13 text-secondary hover:text-primary">
         {t("zil_scripts.open_post")}
       </Link>
-      {finished && !script.unsent_changes ? null : finished ? (
+      {finished && (!script.unsent_changes || (toReview && (!askable || !!script.check))) ? null : finished &&
+        toReview ? (
+        <Button
+          variant="primary"
+          size="sm"
+          stretch="auto"
+          icon={<UserCheck className="size-3.5" />}
+          label={t(approves ? "zil_scripts.check.approve" : "zil_scripts.check.ask_one")}
+          onClick={() => (approves ? onAnswer("approved") : onAsk())}
+        />
+      ) : finished ? (
         <Button
           variant="primary"
           size="sm"
@@ -411,8 +437,12 @@ type Props = {
   /** the review inside the team: whether the person approves, asking for it again and answering it */
   approves: boolean;
   approver?: string;
+  /** saves what is written now; whether the server kept it */
+  onKeep: () => Promise<boolean>;
   /** complete, and still to be approved before it can go to the client */
   toReview: boolean;
+  /** its review can be asked for */
+  askable: boolean;
   onAsk: (straight?: boolean) => void;
   onAnswer: (answer: "approved" | "returned") => void;
 };
@@ -529,8 +559,7 @@ export function ZilScriptEditor(props: Props) {
     if (target) textComments.focus(target.id);
     pick(target?.id ?? null);
   };
-  const settle = (id: string) => {
-    const quote = textComments.textOf(id);
+  const settle = (id: string, quote = textComments.textOf(id)) => {
     const ending = { by: author, at: new Date().toISOString(), quote };
     void onComments({ settle: id, to: { resolved: true, quote } }, (now) =>
       now.map((item) => (item.id === id ? { ...item, resolved: ending } : item))
@@ -588,6 +617,12 @@ export function ZilScriptEditor(props: Props) {
 
   const workspaceId = getWorkspaceBySlug(workspaceSlug)?.id;
   const references = script.boxes.references.text;
+  // the bars over the sheet already say where it is: what came back and is still to do, or whose turn it is
+  const state = script.check?.state;
+  const barSays =
+    (state === "returned" && (openMarks(script).length > 0 || props.askable)) ||
+    (state === "approver" && props.approves) ||
+    (script.status === "changes" && (!state || state === "returned"));
   const withColumn = shown.length > 0 || resolved.length > 0 || !!draft;
   return (
     <div className="flex min-h-full flex-col bg-surface-2">
@@ -613,12 +648,23 @@ export function ZilScriptEditor(props: Props) {
             </button>
           )}
         </div>
-        <ReviewBar script={script} comments={comments} onNext={() => next()} onSend={onSend} />
+        <ReviewBar
+          script={script}
+          comments={comments}
+          toReview={props.toReview}
+          askable={props.askable}
+          approves={props.approves}
+          onNext={() => next()}
+          onSend={onSend}
+          onAsk={props.onAsk}
+          onAnswer={props.onAnswer}
+        />
         <CheckBar
           script={script}
           comments={comments}
           approves={props.approves}
           approver={props.approver}
+          askable={props.askable}
           onNext={() => next()}
           onAsk={props.onAsk}
           onAnswer={props.onAnswer}
@@ -638,12 +684,10 @@ export function ZilScriptEditor(props: Props) {
                 aria-label={t("zil_scripts.code")}
                 className="-ml-1 w-9 rounded-sm bg-transparent px-1 py-0.5 text-12 text-tertiary outline-none hover:bg-layer-1 focus:bg-layer-1"
               />
-              {script.status !== "changes" &&
-                !(script.check?.state === "returned" || (props.approves && script.check?.state === "approver")) && (
-                  <StatusLine script={script} toReview={props.toReview} />
-                )}
+              {!barSays && <StatusLine script={script} toReview={props.toReview} />}
               {props.approver &&
-                (script.check?.state === "agent" || (props.approves && props.toReview && !script.check)) && (
+                (script.check?.state === "agent" ||
+                  (props.approves && props.askable && !script.check && script.status !== "changes")) && (
                   <button
                     type="button"
                     onClick={() => (props.approves ? props.onAnswer("approved") : props.onAsk(true))}
@@ -733,7 +777,9 @@ export function ZilScriptEditor(props: Props) {
               onReply={(id, text) => onComments({ add: { id: uuidv4(), text, parent: id } })}
               onAccept={(id) => {
                 const suggestion = comments.find((item) => item.id === id)?.suggestion;
-                if (suggestion && textComments.replace(id, suggestion)) settle(id);
+                // done once the text is kept: if another person's came in instead, it is still to do
+                if (suggestion && textComments.replace(id, suggestion))
+                  void props.onKeep().then((kept) => kept && settle(id, suggestion));
               }}
               onResolve={settle}
               onReopen={(id) =>

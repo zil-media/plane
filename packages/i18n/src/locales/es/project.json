@@ -1619,6 +1619,7 @@
     },
     "check": {
       "ask": "Pedir revisión ({count})",
+      "ask_one": "Pedir revisión",
       "ask_again": "Pedir revisión de nuevo",
       "ask_error": "No pudimos pedir la revisión. Probá de nuevo.",
       "answer_error": "No pudimos guardar tu respuesta. Probá de nuevo.",

@@ -98,12 +98,21 @@ const AGENT_READING = 4000;
 
 /** Not with the client as it reads now: what the review inside the team is about. */
 const isOurs = (script: TZilScript) => script.status === "draft" || script.unsent_changes;
-/** Written, and nobody has it: its review can be asked for (again, once what was marked is taken care of). */
+/** Written, and nobody has it: its review can be asked for (again, once what was marked is taken care of), while
+ * there is someone left to read it. */
 const isAskable = (script: TZilScript) =>
   isOurs(script) &&
+  script.next_reader !== null &&
   openClientComments(script).length === 0 &&
   missingOf(script).every((item) => item === "publish_date") &&
   (!script.check || (script.check.state === "returned" && openMarks(script).length === 0));
+
+/** All the client asked for on this version is done: the bar over the sheet offers the next one. */
+const isRoundDone = (script: TZilScript) =>
+  script.status === "changes" &&
+  script.unsent_changes &&
+  openClientComments(script).length === 0 &&
+  commentsOf(script).some((comment) => comment.from === "client");
 
 /** Complete, and with what the client asked for taken care of. */
 const isReady = (script: TZilScript) => missingOf(script).length === 0 && openClientComments(script).length === 0;
@@ -122,6 +131,7 @@ class Autosaver {
   private readonly notes = new Map<string, Map<string, string>>();
   /** what the server won't take as it is: it waits for the next change instead of trying again */
   private readonly refused = new Set<string>();
+  private readonly results = new Map<string, TSaveResult>();
   private timer: number | null = null;
   private chain: Promise<void> = Promise.resolve();
   save: (draft: TDraft) => Promise<TSaveResult> = () => Promise.resolve("failed");
@@ -181,6 +191,14 @@ class Autosaver {
     return this.chain;
   }
 
+  /** Saves now what is written of this script; whether the server kept it (another person's text may have come in). */
+  async keep(id: string): Promise<boolean> {
+    if (!this.drafts.has(id)) return true;
+    this.results.delete(id);
+    await this.flush();
+    return this.results.get(id) === "saved";
+  }
+
   private later(wait: number) {
     if (this.timer) window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => void this.flush(), wait);
@@ -195,6 +213,7 @@ class Autosaver {
       // one after another, on purpose
       // oxlint-disable-next-line no-await-in-loop
       const result = await this.save(draft);
+      this.results.set(id, result);
       const changed = this.drafts.get(id) !== draft;
       if (result === "failed") failed = true;
       else if (result === "refused") {
@@ -337,7 +356,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const barLeads =
     !!script &&
     isOurs(script) &&
-    ((approves && script.check?.state === "approver") || (!!script.check && isAskable(script)));
+    ((approves && script.check?.state === "approver") ||
+      (!!script.check && isAskable(script)) ||
+      (isRoundDone(script) && (isCleared(script) || isAskable(script))));
   const withAgent = scripts.filter((item) => item.check?.state === "agent").length;
   const readyTotal = scripts.filter(isCleared).length;
   const picked = scripts.filter((item) => selected.has(item.id));
@@ -425,6 +446,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             version: saved.version,
             unsent_changes: saved.unsent_changes,
             open_comments: saved.open_comments,
+            // an approval is of a text: writing on it can undo it
+            check: saved.check,
+            next_reader: saved.next_reader,
             loaded_at: saved.loaded_at,
             auto_title: saved.auto_title,
             // the "Ficha" fields Claude filled once the script was written (only the empty ones)
@@ -1231,7 +1255,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                     setSendIds([script.id]);
                     setConfirmingSend(true);
                   }}
-                  toReview={!isCleared(script)}
+                  onKeep={() => saver.keep(script.id)}
+                  toReview={isReady(script) && !isCleared(script)}
+                  askable={(!!agent || !!approver) && isAskable(script)}
                   approves={approves}
                   approver={approver?.name}
                   onAsk={(straight) => void askReview([script.id], straight)}

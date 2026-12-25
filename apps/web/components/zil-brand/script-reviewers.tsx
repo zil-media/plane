@@ -11,25 +11,20 @@ import { MemberSelect } from "@plane/blocks/property-select";
 import type { MemberOption } from "@plane/blocks/property-select";
 import type { TZilScriptReviewers } from "@plane/types";
 import { getFileURL } from "@plane/utils";
-// hooks
-import { useZilProjectBrand } from "@/hooks/use-zil-brands";
 // local imports
 import { ChangeLimit } from "./change-limit";
 
 type Props = {
-  workspaceSlug: string;
-  projectId: string;
   reviewers: TZilScriptReviewers;
   disabled: boolean;
   onChange: (change: { agent?: boolean; rounds?: number; approver?: string | null }) => void;
 };
 
 /** Who reads the scripts before they go to the client: first the agent, then the person who approves. */
-export function ZilScriptReviewers({ workspaceSlug, projectId, reviewers, disabled, onChange }: Props) {
+export function ZilScriptReviewers({ reviewers, disabled, onChange }: Props) {
   const { t } = useTranslation();
-  const { data } = useZilProjectBrand(workspaceSlug, projectId);
   const { agent, rounds, approver } = reviewers;
-  const options: MemberOption[] = (data?.ops.team ?? []).map((person) => ({
+  const options: MemberOption[] = reviewers.people.map((person) => ({
     id: person.id,
     display_name: person.display_name,
     avatar_url: getFileURL(person.avatar_url),

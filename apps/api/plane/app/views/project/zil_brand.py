@@ -474,7 +474,7 @@ def serialize_portal(mapping, portal):
     """The "Portal del cliente" section of the Marca tab: on/off, its link and the client accounts."""
     from plane.utils.zil_client_portal import access_status, is_paused, portal_url
     from plane.utils.zil_portal_activity import last_visits
-    from plane.utils.zil_script_check import agent_of, reviewers_of
+    from plane.utils.zil_script_check import agent_of, approvers, reviewers_of
     from plane.utils.zil_script_comments import name_of
 
     who = reviewers_of(mapping.project_id)
@@ -497,6 +497,10 @@ def serialize_portal(mapping, portal):
             "agent": {"name": name_of(agent), "on": who.agent is not None} if agent else None,
             "rounds": portal.script_rounds if portal else 2,
             "approver": {"id": str(approver.id), "name": name_of(approver)} if approver else None,
+            "people": [
+                {"id": str(person.id), "display_name": name_of(person), "avatar_url": person.avatar_url or ""}
+                for person in approvers(mapping.project_id)
+            ],
         },
         "clients": [
             {

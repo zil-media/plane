@@ -8,7 +8,7 @@ import { Editor } from "@tiptap/core";
 import { Slice } from "@tiptap/pm/model";
 import { StarterKit } from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTextComments, samePassage } from "../text-comments";
+import { commonEnds, createTextComments, samePassage } from "../text-comments";
 import type { TTextComments } from "../text-comments";
 import { UniqueID } from "../unique-id/extension";
 
@@ -338,5 +338,37 @@ describe("inserting", () => {
     comments.insertBlocks("<h2>Referencias</h2><p></p>", "end");
     type(" dos");
     expect(editor.getText({ blockSeparator: "|" })).toBe("Referencias|uno dos|B|tres");
+  });
+});
+
+describe("accepting what would read there", () => {
+  const accept = async (html: string, from: string, to: string, text: string) => {
+    await open(html);
+    select(from, to);
+    comments.add("c");
+    expect(comments.replace("c", text)).toBe(true);
+    expect(comments.textOf("c")).toBe(text);
+    return editor.getHTML().replace(/<\/?span[^>]*>| data-id="[^"]*"/g, "");
+  };
+
+  it("changes only the words that change: the others keep how they look", async () => {
+    expect(
+      await accept("<p><strong>Tu momento</strong> beauty o de relax</p>", "Tu", "relax", "Tu momento de relax")
+    ).toBe("<p><strong>Tu momento</strong> de relax</p>");
+    expect(
+      await accept("<p>Luz cálida y <strong>sin cables</strong>.</p>", "Luz", ".", "Luz tenue y sin cables.")
+    ).toBe("<p>Luz tenue y <strong>sin cables</strong>.</p>");
+  });
+
+  it("writes it all, adds at the end or takes out, and the same text is nothing", async () => {
+    expect(await accept("<p>uno dos tres</p>", "dos", "dos", "2")).toBe("<p>uno 2 tres</p>");
+    expect(await accept("<p>uno dos</p>", "uno", "dos", "uno dos tres")).toBe("<p>uno dos tres</p>");
+    expect(await accept("<p>uno dos tres</p>", "uno", "tres", "uno tres")).toBe("<p>uno tres</p>");
+    expect(await accept("<p>uno dos</p>", "uno", "dos", "uno dos")).toBe("<p>uno dos</p>");
+  });
+
+  it("never splits an emoji", () => {
+    expect(commonEnds("a😀b", "a😁b")).toEqual([1, 1]);
+    expect(commonEnds("aa", "aaa")).toEqual([2, 0]);
   });
 });

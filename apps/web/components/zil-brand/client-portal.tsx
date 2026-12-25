@@ -313,8 +313,6 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
       </div>
       {portal.script_review && (
         <ZilScriptReviewers
-          workspaceSlug={workspaceSlug}
-          projectId={projectId}
           reviewers={portal.script_review}
           disabled={!isEditable || busy === "limits"}
           onChange={(change) =>

@@ -21,6 +21,7 @@ from plane.db.models import (
     Issue,
     Notification,
     ProjectMember,
+    User,
     ZilClientPortal,
     ZilScript,
     ZilScriptCheck,
@@ -39,16 +40,16 @@ def agent_of(project_id):
     return project_agents(project_id).order_by("display_name", "id").first()
 
 
+def approvers(project_id):
+    """Who can approve: someone who works on the brand, neither its client nor an agent."""
+    members = ProjectMember.objects.filter(project_id=project_id, is_active=True, role__gte=ROLE.MEMBER.value)
+    return User.objects.filter(pk__in=members.values("member_id"), is_active=True, is_bot=False).order_by(
+        "display_name", "id"
+    )
+
+
 def can_approve(project_id, user_id):
-    """Someone who works on the brand: neither its client nor an agent."""
-    return ProjectMember.objects.filter(
-        project_id=project_id,
-        member_id=user_id,
-        is_active=True,
-        role__gte=ROLE.MEMBER.value,
-        member__is_active=True,
-        member__is_bot=False,
-    ).exists()
+    return approvers(project_id).filter(pk=user_id).exists()
 
 
 def reviewers_of(project_id):
@@ -422,7 +423,7 @@ def _to_answer(script, user, row, stage):
 
 def answer_review(script, data, user):
     """The person who approves says "approved", or gives it back ("returned") for what they commented on it."""
-    from plane.utils.zil_scripts import ScriptConflict, ScriptError, _seen_before
+    from plane.utils.zil_scripts import ScriptConflict, ScriptError, _seen_before, missing
 
     answer = data.get("answer") if isinstance(data, dict) else None
     if answer not in ("approved", "returned"):
@@ -442,6 +443,8 @@ def answer_review(script, data, user):
         if answer == "approved":
             if stage == ZilScriptCheck.APPROVED:
                 return script
+            if missing(script.content or {}, True):
+                raise ScriptError("The script isn't complete", code="incomplete")
             row = _to_answer(script, user, row, stage)
             row.stage, row.content = ZilScriptCheck.APPROVED, script.content or {}
         else:

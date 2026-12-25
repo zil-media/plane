@@ -62,6 +62,18 @@ const textIn = (doc: ProseMirrorNode, range: TRange) =>
     textSerializers: getTextSerializersFromSchema(doc.type.schema),
   });
 
+/** How many characters two texts share at the start and, of the rest, at the end (never half an emoji). */
+export function commonEnds(before: string, after: string): [number, number] {
+  const most = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < most && before[start] === after[start]) start++;
+  if (/[\uD800-\uDBFF]/.test(before[start - 1] ?? "")) start--;
+  let end = 0;
+  while (end < most - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  if (/[\uDC00-\uDFFF]/.test(before[before.length - end] ?? "")) end--;
+  return [start, end];
+}
+
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** What a client selected, without the label the portal writes before the text ("En pantalla: …"). */
@@ -567,7 +579,13 @@ export function createTextComments({
       const { tr, doc, schema } = now.state;
       const [from, to] = [ranges[0].from, ranges[ranges.length - 1].to];
       if (!doc.resolve(from).sameParent(doc.resolve(to))) return false;
-      now.view.dispatch(tr.replaceWith(from, to, schema.text(text, doc.nodeAt(from)?.marks)));
+      // only what changes: the words that stay keep how they look (a bold one in the middle)
+      const [start, end] = commonEnds(doc.textBetween(from, to, undefined, "\ufffc"), text);
+      const [at, until] = [from + start, to - end];
+      const written = text.slice(start, text.length - end);
+      if (written) tr.replaceWith(at, until, schema.text(written, doc.nodeAt(at < to ? at : at - 1)?.marks));
+      else if (at < until) tr.delete(at, until);
+      now.view.dispatch(tr);
       return true;
     },
     textOf: (id) => {

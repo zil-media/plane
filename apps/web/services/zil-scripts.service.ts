@@ -111,6 +111,8 @@ export type TZilScript = {
   unsent_changes: boolean;
   /** null until someone asks for its review */
   check?: TZilScriptCheck | null;
+  /** who would get it if its review were asked for now: null, nobody (the agent has no rounds left) */
+  next_reader?: "agent" | "approver" | null;
   /** client comments not answered yet */
   open_comments: number;
   /** the post in Ops ("/slug/browse/ATE-12/"), where the client's comments are */

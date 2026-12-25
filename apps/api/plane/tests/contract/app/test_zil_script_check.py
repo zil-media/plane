@@ -71,6 +71,7 @@ def review(workspace, kfc, cm, boss, bruno):
         "agent": {"name": "Bruno", "on": True},
         "rounds": 2,
         "approver": {"id": approver, "name": "Valentina"},
+        "people": response.data["script_review"]["people"],
     }
 
 
@@ -344,6 +345,11 @@ class TestTheApproval:
         tab.edit(boss, "Hook: ya no le toca")
         assert tab.check(cm) is None
 
+    def test_an_unfinished_one_is_not_approved(self, tab, cm, boss):
+        script = tab.script(cm)
+        save(cm, tab.workspace, tab.project, tab.batch, {**script, "parts": []})
+        refused(tab.answer(boss, "approved"), 400, "incomplete")
+
     def test_the_same_answer_twice_is_one(self, tab, cm, boss):
         tab.ask(cm, straight=True)
         tab.comment(boss, "Idea repetida")
@@ -557,7 +563,18 @@ class TestTheSettings:
             assert cm.patch(settings_url(kfc.project), body, format="json").status_code == 400
 
     def test_it_starts_off(self, kfc, cm):
-        assert cm.get(settings_url(kfc.project)).data["script_review"] == {"agent": None, "rounds": 2, "approver": None}
+        review = cm.get(settings_url(kfc.project)).data["script_review"]
+        assert (review["agent"], review["rounds"], review["approver"]) == (None, 2, None)
+
+    def test_only_those_who_can_are_offered(self, kfc, cm, bruno, cliente, boss):
+        guest = User.objects.create(email="invitado@zil.test", username="invitado", display_name="Invitado")
+        ProjectMember.objects.create(project=kfc.project, member=guest, role=5)
+        people = cm.get(settings_url(kfc.project)).data["script_review"]["people"]
+        names = [person["display_name"] for person in people]
+        assert "Valentina" in names and not {"Invitado", "Bruno"} & set(names)
+        for person in people:
+            body = {"script_review": {"approver": person["id"]}}
+            assert cm.patch(settings_url(kfc.project), body, format="json").status_code == 200
 
 
 def test_the_history_is_the_same_with_a_review(tab, cm, boss):

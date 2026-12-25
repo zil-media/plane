@@ -1619,6 +1619,7 @@
     },
     "check": {
       "ask": "Ask for review ({count})",
+      "ask_one": "Ask for review",
       "ask_again": "Ask for review again",
       "ask_error": "We couldn't ask for the review. Try again.",
       "answer_error": "We couldn't save your answer. Try again.",

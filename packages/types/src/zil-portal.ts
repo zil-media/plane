@@ -155,6 +155,8 @@ export type TZilScriptReviewers = {
   agent: { name: string; on: boolean } | null;
   rounds: number;
   approver: { id: string; name: string } | null;
+  /** who can be chosen to approve */
+  people: { id: string; display_name: string; avatar_url: string }[];
 };
 
 export type TZilPortalSettings = {
