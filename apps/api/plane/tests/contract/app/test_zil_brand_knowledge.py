@@ -10,6 +10,7 @@ import json
 import uuid
 from datetime import timedelta
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.utils import timezone
@@ -281,7 +282,7 @@ class TestPeople:
         item = post(agent, api(kfc.project, "knowledge/"), heard())
         body = {"text": "El logo, en blanco", "topic": "limits", "fixed": False, "quote": "otra", "source": "team"}
         fixed = cm.patch(app(kfc.project, f"{item['id']}/"), body, format="json").data
-        assert fixed == {**item, "text": "El logo, en blanco", "topic": "limits", "fixed": False}
+        assert fixed == {**item, "text": "El logo, en blanco", "topic": "limits", "fixed": False, "by_person": True}
 
     def test_replacing_keeps_the_chain_and_closes_the_old_one(self, kfc, cm):
         first = post(cm, app(kfc.project), fact(text="Uno"))
@@ -403,6 +404,31 @@ class TestAgentWrites:
             url = api(kfc.project, f"knowledge/{pk}/")
             refused(agent.patch(url, {"text": "x"}, format="json"), 403, "written_by_person")
             refused(agent.post(f"{url}retire/", {}, format="json"), 403, "written_by_person")
+
+    @pytest.mark.parametrize("touched", ["corrected", "restored"])
+    def test_what_a_person_corrected_stands_against_what_was_said_before(self, touched, kfc, cm, agent):
+        item = post(agent, api(kfc.project, "knowledge/"), heard())
+        url = app(kfc.project, f"{item['id']}/")
+        assert item["by_person"] is False
+        if touched == "corrected":
+            cm.patch(url, {"text": "Logo en blanco, salvo en packaging"}, format="json")
+        else:
+            post(cm, f"{url}retire/", code=200)
+            post(cm, f"{url}restore/", code=200)
+        day = timezone.localdate(timezone=ZoneInfo("America/Argentina/Buenos_Aires"))
+        replace = api(kfc.project, f"knowledge/{item['id']}/replace/")
+        before = heard(text="Siempre en blanco", said_on=(day - timedelta(days=1)).isoformat())
+        refused(agent.post(replace, before, format="json"), 403, "written_by_person")
+        assert agent.get(api(kfc.project, "knowledge/")).data["items"][0]["by_person"] is True
+        post(agent, replace, heard(text="Ahora en negro", said_on=day.isoformat()))
+
+    def test_a_correction_over_another_persons_is_told(self, kfc, cm):
+        item = post(cm, app(kfc.project), fact())
+        url, was = app(kfc.project, f"{item['id']}/"), {key: item[key] for key in ("topic", "text", "fixed")}
+        assert cm.patch(url, {"text": "Uno", "was": was}, format="json").status_code == 200
+        refused(cm.patch(url, {"text": "Otro", "was": was}, format="json"), 409, "knowledge_closed")
+        # what the other person didn't touch is no clash
+        assert cm.patch(url, {"fixed": not item["fixed"], "was": was}, format="json").data["text"] == "Uno"
 
     def test_it_replaces_a_persons_only_with_something_the_client_said_later(self, workspace, kfc, cm, agent):
         written = post(cm, app(kfc.project), fact(said_on="2026-12-05", side="client", said_by="Marta"))

@@ -153,8 +153,11 @@ export function useZilKnowledge(workspaceSlug: string, projectId: string) {
     data,
     error,
     add: (input: TZilKnowledgeInput) => save(zilBrandService.addKnowledge(workspaceSlug, projectId, input)),
-    correct: (id: string, changes: Partial<Pick<TZilKnowledge, "topic" | "text" | "fixed">>) =>
-      save(zilBrandService.correctKnowledge(workspaceSlug, projectId, id, changes)),
+    correct: (
+      id: string,
+      changes: Partial<Pick<TZilKnowledge, "topic" | "text" | "fixed">>,
+      was: Partial<Pick<TZilKnowledge, "topic" | "text" | "fixed">>
+    ) => save(zilBrandService.correctKnowledge(workspaceSlug, projectId, id, changes, was)),
     replace: (id: string, input: TZilKnowledgeInput & { reason?: string }) =>
       save(zilBrandService.replaceKnowledge(workspaceSlug, projectId, id, input), id),
     retire: (id: string, reason: string) => save(zilBrandService.retireKnowledge(workspaceSlug, projectId, id, reason)),

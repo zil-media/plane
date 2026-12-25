@@ -263,6 +263,9 @@ function find(doc: ProseMirrorNode, { quote, block, nth = 0, section }: TPassage
   return ranges;
 }
 
+/** Where the cursor is: in its block, and from the start if that block is no more. */
+export type TTextCaret = { block: string | null; offset: number; pos: number };
+
 export type TTextComments = {
   /** The editor extension: hand it to the editor through its `extensions`. */
   extension: Mark;
@@ -283,6 +286,9 @@ export type TTextComments = {
   focus: (id: string) => void;
   /** Puts the cursor at the start of the text, past its first title. */
   focusText: () => void;
+  /** Where the cursor is (null while the person is somewhere else), to put it back once the text opens again. */
+  caret: () => TTextCaret | null;
+  placeCaret: (caret: TTextCaret) => void;
   /** The class names of each comment's passage. */
   setStyles: (styles: TCommentStyles) => void;
   /** The selected passage and where it starts on screen (null when nothing is selected). */
@@ -612,6 +618,27 @@ export function createTextComments({
         .chain()
         .setTextSelection(start ?? 1)
         .focus()
+        .run();
+    },
+    caret: () => {
+      const now = live();
+      if (!now?.view.hasFocus()) return null;
+      const { $from } = now.state.selection;
+      return { block: $from.parent.attrs.id ?? null, offset: $from.parentOffset, pos: $from.pos };
+    },
+    placeCaret: ({ block, offset, pos }) => {
+      const now = live();
+      if (!now) return;
+      const { doc } = now.state;
+      let place = Math.min(pos, doc.content.size);
+      if (block)
+        doc.descendants((node, start) => {
+          if (node.isTextblock && node.attrs.id === block) place = start + 1 + Math.min(offset, node.content.size);
+        });
+      now
+        .chain()
+        .setTextSelection(TextSelection.near(doc.resolve(place)).from)
+        .focus(undefined, { scrollIntoView: false })
         .run();
     },
     setStyles: (styles) => {

@@ -288,12 +288,16 @@ def _close(row, status, user, reason):
 
 
 def correct(zil_brand_id, pk, data, user):
-    """Its wording: the quote and where it came from never change."""
+    """Its wording: the quote and where it came from never change. `was`: how what changes read for whoever
+    corrects it. Another person's correction made meanwhile isn't written over."""
     fields = _wording(data, required=False)
+    was = data.get("was") if isinstance(data, dict) else None
     with transaction.atomic():
         row = _locked(zil_brand_id, pk)
         _open(row)
         _not_a_persons(row, user)
+        if isinstance(was, dict) and any(key in was and getattr(row, key) != was[key] for key in fields):
+            raise KnowledgeError("Someone corrected it meanwhile", "knowledge_closed", 409)
         for key, value in fields.items():
             setattr(row, key, value)
         if fields:
@@ -315,6 +319,9 @@ def replace(zil_brand_id, pk, data, user):
         if is_agent(user) and _by_a_person(old):
             # the one thing that takes over what a person wrote: the client saying something else after it
             since = old.said_on or timezone.localdate(old.created_at, timezone=TZ)
+            if old.updated_by is not None and not is_agent(old.updated_by):
+                # they corrected it, or brought it back, knowing what had been said until then
+                since = max(since, timezone.localdate(old.updated_at, timezone=TZ))
             if not by_client or fields["said_on"] < since:
                 raise KnowledgeError(
                     "A person wrote it: only something the client said later replaces it", "written_by_person", 403
@@ -466,6 +473,8 @@ def items_of(zil_brand_id, user):
                 "name": name_of(row.created_by),
                 "agent": is_agent(row.created_by),
             },
+            # wrote it, corrected it or brought it back: an agent only changes it with something said later
+            "by_person": _by_a_person(row),
             "created_at": row.created_at.isoformat(),
             "previous": _before(row, replaced),
             "ended_at": _iso(row.ended_at),

@@ -354,6 +354,16 @@ class TestTheApproval:
         save(cm, tab.workspace, tab.project, tab.batch, {**script, "parts": []})
         refused(tab.answer(boss, "approved"), 400, "incomplete")
 
+    def test_what_they_say_after_giving_it_back_is_also_to_be_done(self, tab, cm, boss):
+        tab.ask(cm, straight=True)
+        first = tab.comment(boss, "Idea repetida")
+        tab.answer(boss, "returned")
+        more = tab.comment(boss, "Y falta el precio")
+        tab.comment(cm, "Lo veo")
+        assert tab.script(cm)["check"]["marks"] == [first, more]
+        tab.settle(cm, first)
+        assert tab.ask(cm) == 0
+
     def test_the_same_answer_twice_is_one(self, tab, cm, boss):
         tab.ask(cm, straight=True)
         tab.comment(boss, "Idea repetida")
@@ -520,6 +530,29 @@ class TestWhoHears:
         two.ask(cm, 0)
         two.done(agent, at=1)
         assert said_to("cm@zil.test") == [] and said_to("estratega@zil.test") == ["1 guion espera tu aprobación"]
+
+    def test_one_changed_after_they_approved_it_isnt_told_as_ready(self, two, cm, boss):
+        two.ask(cm, straight=True)
+        two.answer(boss, "approved")
+        two.edit(cm, "Hook: otra cosa")
+        two.answer(boss, "approved", at=1)
+        assert said_to("cm@zil.test") == ["Valentina aprobó 1 guion"]
+
+    def test_sending_again_doesnt_repeat_what_was_told(self, two, cm, agent, kfc):
+        cm.patch(settings_url(kfc.project), {"script_review": {"approver": None}}, format="json")
+        two.ask(cm)
+        two.mark(agent)
+        two.done(agent)
+        for voice in ("Hook: v1", "Hook: v2", "Hook: v3"):
+            two.edit(cm, voice, at=1)
+            assert post(cm, two.url("send/"), {"scripts": two.ids[1:]}, code=200)["sent"] == 1
+        assert said_to("cm@zil.test") == ["Bruno te devolvió 1 guion"]
+
+    def test_turned_off_halfway_the_approver_hears_of_those_it_had_read_too(self, two, cm, agent, kfc):
+        two.ask(cm)
+        two.done(agent)
+        cm.patch(settings_url(kfc.project), {"script_review": {"agent": False}}, format="json")
+        assert said_to("estratega@zil.test") == ["2 guiones esperan tu aprobación"]
 
     def test_whoever_starts_approving_hears_of_what_waits_for_them(self, two, cm, agent, kfc):
         other = User.objects.create(email="otra@zil.test", username="otra", display_name="Otra")

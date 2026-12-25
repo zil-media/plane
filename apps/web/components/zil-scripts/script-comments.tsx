@@ -47,8 +47,13 @@ function Composer({
   const [text, setText] = useState(initial);
   const [saving, setSaving] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  // without scrolling: the card is still finding its place beside the passage
-  useEffect(() => box.current?.querySelector("textarea")?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const area = box.current?.querySelector("textarea");
+    // without scrolling: the card is still finding its place beside the passage
+    area?.focus({ preventScroll: true });
+    // one left halfway goes on where it was left
+    area?.setSelectionRange(area.value.length, area.value.length);
+  }, []);
   const submit = async () => {
     if (!text.trim() || saving) return;
     setSaving(true);

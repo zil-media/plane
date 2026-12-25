@@ -214,14 +214,16 @@ export class ZilBrandService extends APIService {
       });
   }
 
-  /** Correct how a fact is written: the client's words and where they came from never change. */
+  /** Correct how a fact is written: the client's words and where they came from never change. `was`: how what
+   * changes read, so another person's correction made meanwhile isn't written over. */
   async correctKnowledge(
     workspaceSlug: string,
     projectId: string,
     knowledgeId: string,
-    changes: Partial<Pick<TZilKnowledge, "topic" | "text" | "fixed">>
+    changes: Partial<Pick<TZilKnowledge, "topic" | "text" | "fixed">>,
+    was: Partial<Pick<TZilKnowledge, "topic" | "text" | "fixed">>
   ): Promise<TZilKnowledge> {
-    return this.patch(`${this.knowledge(workspaceSlug, projectId)}/${knowledgeId}/`, changes)
+    return this.patch(`${this.knowledge(workspaceSlug, projectId)}/${knowledgeId}/`, { ...changes, was })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

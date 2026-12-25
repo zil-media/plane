@@ -28,5 +28,5 @@ export * from "@/types";
 
 // additional exports
 export { createTextComments, samePassage } from "@/extensions/text-comments";
-export type { TPassage, TTextComments } from "@/extensions/text-comments";
+export type { TPassage, TTextCaret, TTextComments } from "@/extensions/text-comments";
 export { TrailingNode } from "@/extensions/trailing-node";

@@ -23,7 +23,7 @@ import Link from "next/link";
 import { v4 as uuidv4 } from "uuid";
 // plane imports
 import { createTextComments, scriptReader } from "@plane/editor";
-import type { EditorRefApi, TPassage, TTextComments } from "@plane/editor";
+import type { EditorRefApi, TPassage, TTextCaret, TTextComments } from "@plane/editor";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@makeplane/propel/components/text-area";
@@ -39,7 +39,7 @@ import type { TZilScript, TZilScriptComment } from "@/services/zil-scripts.servi
 // local imports
 import { ZilScriptComments } from "./script-comments";
 import { ZilScriptDetails } from "./script-details";
-import { commentsOf, documentOf, missingOf, marksOf, openMarks, passageOf, textKey } from "./script-document";
+import { commentsOf, documentOf, missingOf, marksOf, openMarks, passageOf, sameText, textKey } from "./script-document";
 import { ZilScriptToolbar } from "./script-toolbar";
 
 /** How a commented passage looks in the text: the client's, the team's, and the picked one stronger. */
@@ -413,6 +413,20 @@ const ScriptText = memo(function ScriptText(props: TextProps) {
   );
 });
 
+/** Where the person is on the sheet: in the text, or in one of its fields. */
+export type TPlace = { caret: TTextCaret } | { field: string; start: number; end: number };
+
+const isField = (element: Element | null): element is HTMLInputElement | HTMLTextAreaElement =>
+  element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
+
+/** The field of the sheet's own (not a comment's) the person is writing in. */
+function fieldPlace(page: HTMLElement | null): TPlace | null {
+  const { activeElement: element } = document;
+  const field = element?.getAttribute("aria-label");
+  if (!field || !isField(element) || !page?.contains(element)) return null;
+  return { field, start: element.selectionStart ?? 0, end: element.selectionEnd ?? 0 };
+}
+
 export type TCommentDraft = TPassage & { id: string; text: string };
 
 export type TCommentChange =
@@ -427,7 +441,9 @@ type Props = {
   /** the text the server kept of this panel's last save, once (its HTML can differ from the editor's) */
   takeOwnSave: (id: string) => string | undefined;
   /** the text changed somewhere else (another person's edit): the document has to open again with it */
-  onStale: (id: string) => void;
+  onStale: (id: string, place: TPlace | null) => void;
+  /** where the person was when it did, once */
+  takePlace: (id: string) => TPlace | undefined;
   /** a comment being written, kept by the panel: it outlives the document opening again */
   draft: TCommentDraft | null;
   onDraft: (draft: TCommentDraft | null) => void;
@@ -517,9 +533,25 @@ export function ZilScriptEditor(props: Props) {
   useEffect(() => {
     const own = takeOwnSave(script.id);
     const { came, written } = openText.current;
-    if (textNow === came || textNow === written || textNow === own) openText.current.came = textNow;
-    else stale.current(script.id);
-  }, [script.id, textNow, takeOwnSave]);
+    if ([came, written, own].some((text) => sameText(textNow, text))) openText.current.came = textNow;
+    else {
+      const caret = textComments.caret();
+      stale.current(script.id, caret ? { caret } : fieldPlace(page.current));
+    }
+  }, [script.id, textNow, takeOwnSave, textComments]);
+  // it opened again under someone who was writing: they go on where they were
+  const [place] = useState(() => props.takePlace(script.id));
+  useEffect(() => {
+    if (!place) return;
+    if ("caret" in place) {
+      if (ready) textComments.placeCaret(place.caret);
+      return;
+    }
+    const field = page.current?.querySelector(`[aria-label="${CSS.escape(place.field)}"]`) ?? null;
+    if (!isField(field)) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(place.start, place.end);
+  }, [place, ready, textComments]);
   const onWrite = useCallback(
     (html: string) => {
       openText.current.written = html;

@@ -136,7 +136,8 @@ export function KnowledgeModal({ editing, knowledge, onClose, onSaved }: Props) 
     if (mode === "correct")
       return knowledge.correct(
         fact.id,
-        pickBy(written, (value, key) => value !== fact[key as keyof typeof written])
+        pickBy(written, (value, key) => value !== fact[key as keyof typeof written]),
+        { topic: fact.topic, text: fact.text, fixed: fact.fixed }
       );
     const input = {
       id,

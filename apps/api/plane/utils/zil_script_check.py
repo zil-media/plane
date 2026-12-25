@@ -283,14 +283,18 @@ def reviewers_changed(project, before, user):
     left, batches = set(), {}
     with transaction.atomic():
         scripts = list(_locked(project=project, checks__stage__in=(ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER)))
-        rows = last_checks(scripts)
-        for script in {script.id: script for script in scripts}.values():
+        rows, scripts = last_checks(scripts), list({script.id: script for script in scripts}.values())
+        for script in scripts:
             row = rows[script.id]
-            taken = row.stage == ZilScriptCheck.AGENT and _stage(script, row, who) != ZilScriptCheck.AGENT
-            if taken:
+            if row.stage == ZilScriptCheck.AGENT and _stage(script, row, who) != ZilScriptCheck.AGENT:
                 _take(row)
                 left.add(row.asked)
-            if _stage(script, row, who) == ZilScriptCheck.APPROVER and (taken or who.approver != before.approver):
+        for script in scripts:
+            row = rows[script.id]
+            # with those it had read already: nobody had heard of them while it still had others
+            if _stage(script, row, who) == ZilScriptCheck.APPROVER and (
+                row.asked in left or who.approver != before.approver
+            ):
                 batches.setdefault(script.batch, []).append(script)
     for asked in left:
         # who approves hears of all of it below
@@ -299,9 +303,24 @@ def reviewers_changed(project, before, user):
         _tell_approver(batch, waiting, user, who)
 
 
+def take_sent(rows):
+    """Of the scripts just sent, those the agent was still on aren't its any more. Returns what was handed over
+    with them, for `rest_of`."""
+    taken = [row for row in rows if row.stage == ZilScriptCheck.AGENT]
+    for row in taken:
+        _take(row)
+    return {row.asked for row in taken}
+
+
+def rest_of(asked, project_id):
+    """Some of what was handed over together isn't waited for any more: whoever waited for all of it hears of the
+    rest."""
+    _tell_read(asked, reviewers_of(project_id))
+    _tell_approved(asked)
+
+
 def left_out(row, project_id):
-    """This script, handed over with others, was deleted or sent as it was: whoever waited for all of them hears
-    of the rest."""
+    """This script, handed over with others, was deleted: whoever waited for all of them hears of the rest."""
     who = reviewers_of(project_id)
     if row.stage == ZilScriptCheck.AGENT:
         _tell_read(row.asked, who)
@@ -428,6 +447,18 @@ def _to_answer(script, user, row, stage):
         content=script.content or {},
         created_by=user,
     )
+
+
+def marked_too(script, comment, user):
+    """The person who gave it back says one more thing about it: that is also to be done."""
+    with transaction.atomic():
+        script = _locked(pk=script.pk).get()
+        row = last_checks([script]).get(script.id)
+        if _stage(script, row, reviewers_of(script.project_id)) == ZilScriptCheck.RETURNED and (
+            row.answered_by_id == user.id
+        ):
+            row.marks = [*row.marks, str(comment.pk)]
+            row.save(update_fields=["marks", "updated_at"])
 
 
 def answer_review(script, data, user):
@@ -656,7 +687,8 @@ def _tell_answer(script, row, user):
 def _tell_approved(asked):
     """Who asked hears that they can be sent, when none of what they handed over is left to answer."""
     rows = _group(asked)
-    approved = [row for row in rows if row.stage == ZilScriptCheck.APPROVED]
+    # one changed since is to be approved again
+    approved = [row for row in rows if row.stage == ZilScriptCheck.APPROVED and _same(row.content, row.script.content)]
     if not approved or any(row.stage in (ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER) for row in rows):
         return
     first = approved[0]

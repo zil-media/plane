@@ -25,6 +25,19 @@ export const textKey = ({ body_html, parts, questions, boxes }: TZilScript): str
     boxes.production.text,
   ]);
 
+const unmarked = (html: string) => {
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  for (const mark of Array.from(body.querySelectorAll("span[data-comment-id]")))
+    mark.replaceWith(...Array.from(mark.childNodes));
+  body.normalize();
+  return body.innerHTML;
+};
+
+/** Whether two of those keys are the same text: a comment only leaves its mark on it. */
+export const sameText = (one: string, other: string | undefined): boolean =>
+  one === other ||
+  (!!other && [one, other].some((key) => key.includes("data-comment-id")) && unmarked(one) === unmarked(other));
+
 /** The document the script opens as: its own, or laid out from the boxes it was written in. */
 export function documentOf(script: TZilScript): string {
   const { body } = new DOMParser().parseFromString(script.body_html || scriptDocument(script), "text/html");

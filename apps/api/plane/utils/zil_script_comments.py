@@ -126,6 +126,7 @@ def add_comment(script, data, user, knowledge=(), suggestion=""):
     that back it, and `suggestion` what would read in place of the passage. The agents it is for hear of it,
     once."""
     from plane.bgtasks.zil_agent_events_task import dispatch_script_reply
+    from plane.utils.zil_script_check import marked_too
     from plane.utils.zil_scripts import ScriptError, _text
 
     data = _fields(data)
@@ -161,6 +162,8 @@ def add_comment(script, data, user, knowledge=(), suggestion=""):
     if not created and row.script_id != script.id:
         raise ScriptError("Comment not found", code="comment_missing")
     if created:
+        if parent is None and not is_agent(user):
+            marked_too(script, row, user)
         dispatch_script_reply(row)
     return row
 

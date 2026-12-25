@@ -924,7 +924,7 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
     many went, and how many stayed for each reason: {to_fix, changed, missing, already, unapproved}: where someone
     approves the scripts, none goes without it. Raises ScriptError
     when the brand's portal is off, or when what the client asked for is why none went."""
-    from plane.utils.zil_script_check import is_approved, last_checks, left_out, reviewers_of
+    from plane.utils.zil_script_check import is_approved, last_checks, rest_of, reviewers_of, take_sent
 
     project = batch.project
     if _portal_mapping(project.id) is None:
@@ -1002,15 +1002,16 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
             sent_issues.append(script.issue)
             if script.id in checks:
                 reviews.append(checks[script.id])
+        # sent while the agent was still on them
+        freed = take_sent(reviews)
         if to_fix and not sent and not any(count for reason, count in stayed.items() if reason != "to_fix"):
             raise ScriptError("The client's comments come first", code="comments_open")
     # the post the client will read about has someone in charge: whoever sent it, unless it has one
     assign_if_unassigned(sent_issues, user)
     if sent:
         notify_clients_scripts(project, batch, sent)
-    # sent while the agent was still on them: the rest of what was handed over isn't waiting for these any more
-    for row in {row.asked: row for row in reviews if row.stage == row.AGENT}.values():
-        left_out(row, project.id)
+    for asked in freed:
+        rest_of(asked, project.id)
     return sent, stayed
 
 

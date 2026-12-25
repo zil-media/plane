@@ -51,7 +51,7 @@ import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
 import { commentsOf, missingOf, onlyComments, openClientComments, openMarks, textKey } from "./script-document";
 import { ZilScriptEditor } from "./script-editor";
-import type { TCommentChange, TCommentDraft } from "./script-editor";
+import type { TCommentChange, TCommentDraft, TPlace } from "./script-editor";
 import { ZilScriptHistory } from "./script-history";
 
 const service = new ZilScriptsService();
@@ -427,6 +427,12 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     return own;
   }, []);
   const [opened, setOpened] = useState<Record<string, number>>({});
+  const places = useRef(new Map<string, TPlace>());
+  const takePlace = useCallback((id: string) => {
+    const place = places.current.get(id);
+    places.current.delete(id);
+    return place;
+  }, []);
   const told = useRef(new Set<string>());
   const saver = autosaverOf(projectId);
   const { state: saveState } = useAutosave(
@@ -640,6 +646,13 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   };
   const answerReview = async (answered: TZilScript, answer: "approved" | "returned") => {
     if (!batch) return;
+    // what they were writing beside it is why it goes back: it goes with it
+    const writing = saver.comments.get(answered.id);
+    if (answer === "returned" && writing?.text.trim()) {
+      if (!(await changeComments(answered, { add: writing }))) return;
+      saver.comments.delete(answered.id);
+      setCommentDrafts((now) => ({ ...now, [answered.id]: null }));
+    }
     try {
       await saver.flush();
       await setBatch(await service.answerReview(workspaceSlug, projectId, batch.id, answered, answer));
@@ -1248,7 +1261,11 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   projectId={projectId}
                   script={script}
                   takeOwnSave={takeOwnSave}
-                  onStale={(id) => setOpened((now) => ({ ...now, [id]: (now[id] ?? 0) + 1 }))}
+                  onStale={(id, place) => {
+                    if (place) places.current.set(id, place);
+                    setOpened((now) => ({ ...now, [id]: (now[id] ?? 0) + 1 }));
+                  }}
+                  takePlace={takePlace}
                   draft={commentDrafts[script.id] ?? null}
                   onDraft={(draft) => {
                     if (draft) saver.comments.set(script.id, draft);
