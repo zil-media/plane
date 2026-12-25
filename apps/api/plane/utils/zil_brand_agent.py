@@ -25,6 +25,7 @@ from plane.db.models import (
     ZilScriptComment,
     ZilScriptVersion,
 )
+from plane.utils.zil_agents import agent_names, is_agent, names_agent
 from plane.utils.zil_brand_knowledge import KnowledgeError, backing, issue_path, pass_of
 from plane.utils.zil_client import ZilUnavailable, get_zil_brand, get_zil_brand_material, zil_enabled
 from plane.utils.zil_client_portal import CONTENT_LABELS, comment_text
@@ -46,6 +47,9 @@ SCOPES = ("draft", "open", "history", "all")
 FIRST_PASS = timedelta(days=30)
 # a review leaves its comments on the post right after it is kept on the copy, in one go
 SAME_REVIEW = timedelta(minutes=1)
+# what was written this long ago may still be on its way in (a review is kept in one go): it is read now if
+# it is there, and again the next time
+STILL_COMING = timedelta(seconds=30)
 CALL_FIELDS = ("id", "title", "date", "purpose", "summary")
 
 # its post went out, was dropped, or is from a month before Ops kept the scripts
@@ -238,11 +242,13 @@ def calls_of(slug, zil_brand_id, user):
 # ---------------------------------------------------------------------------
 
 
-def my_projects(user, zil_brand_id):
+def my_projects(user, zil_brand_id, only_workspace=None):
     """The projects of the brand this user is on, in every workspace: how far a brand was read is one for
-    all of them, so what is new is read in all of them too."""
+    all of them, so what is new is read in all of them too. `only_workspace`: the slug of the one the
+    caller's connection was granted for."""
     return list(
         ProjectMember.objects.filter(
+            **({"workspace__slug": only_workspace} if only_workspace else {}),
             member=user,
             is_active=True,
             role__gte=ROLE.MEMBER.value,
@@ -254,6 +260,17 @@ def my_projects(user, zil_brand_id):
             workspace__deleted_at__isnull=True,
         ).values_list("project_id", flat=True)
     )
+
+
+def _naming(comments, user):
+    """The comments that name this agent, as the ones that wake it."""
+    if not is_agent(user):
+        return []
+    named = Q(pk__in=[])
+    for name in agent_names(user):
+        named |= Q(text__icontains=f"@{name}")
+    rows = comments.filter(named, from_client=False, author__isnull=False).order_by().values_list("pk", "text")
+    return [pk for pk, text in rows if names_agent(user, text)]
 
 
 def _news(projects, user, since, until):
@@ -298,7 +315,9 @@ def _news(projects, user, since, until):
             project__in=projects,
             issue__deleted_at__isnull=True,
         ).exclude(issue__external_source=HISTORY_SOURCE),
-        "replies": comments.filter(Q(parent__author=user) | Exists(mine), parent__isnull=False)
+        "replies": comments.filter(
+            Q(parent__isnull=False) & (Q(parent__author=user) | Exists(mine)) | Q(pk__in=_naming(comments, user))
+        )
         .exclude(author=user)
         .exclude(pk__in=ZilScriptComment.objects.filter(agent).values("pk")),
         # by the text: a comment or a review touches the script, not what it says
@@ -317,14 +336,15 @@ def _of_script(script):
     }
 
 
-def news_of(slug, zil_brand_id, user, since=None):
+def news_of(slug, zil_brand_id, user, since=None, only_workspace=None):
     """What came in on the brand since a moment: by default, since it was last read."""
     # before reading: what lands meanwhile is for the next time
-    until = timezone.now()
+    now = timezone.now()
     if since is None:
         read = pass_of(zil_brand_id)
-        since = read.read_until if read else until - FIRST_PASS
-    found = _news(my_projects(user, zil_brand_id), user, since, until)
+        since = read.read_until if read else now - FIRST_PASS
+    until = min(now, max(now - STILL_COMING, since))
+    found = _news(my_projects(user, zil_brand_id, only_workspace), user, since, now)
     beside = ("author", "parent__author", "script__issue", "script__project__workspace")
     try:
         material = get_zil_brand_material(slug, zil_brand_id, user.email, since) if zil_enabled() else None
@@ -376,10 +396,11 @@ def news_of(slug, zil_brand_id, user, since=None):
         "replies": [
             {
                 "id": str(row.id),
-                "parent": str(row.parent_id),
+                # the comment that opens the thread, where an answer goes: itself when it names the agent there
+                "parent": str(row.parent_id or row.id),
                 **_of_script(row.script),
-                "quote": row.parent.quote,
-                "comment": row.parent.text,
+                "quote": (row.parent or row).quote,
+                "comment": row.parent.text if row.parent else "",
                 "text": row.text,
                 "author": name_of(row.author),
                 "created_at": row.created_at.isoformat(),
@@ -392,7 +413,7 @@ def news_of(slug, zil_brand_id, user, since=None):
     }
 
 
-def my_brands(slug, user):
+def my_brands(slug, user, only_workspace=None):
     """The brands of the workspace this user is on, with how much there is to read on each since the last
     time (without asking Workspace). A changed text counts in `drafts`, not in `news`."""
     until = timezone.now()
@@ -421,7 +442,8 @@ def my_brands(slug, user):
     out = []
     for mapping in mappings:
         read = passes.get(mapping.zil_brand_id)
-        found = _news(my_projects(user, mapping.zil_brand_id), user, read or until - FIRST_PASS, until)
+        projects = my_projects(user, mapping.zil_brand_id, only_workspace)
+        found = _news(projects, user, read or until - FIRST_PASS, until)
         out.append(
             {
                 "project_id": str(mapping.project_id),

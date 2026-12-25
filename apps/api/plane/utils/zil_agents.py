@@ -8,7 +8,11 @@ Bots are hidden from member pickers (`member__is_bot=False`); agents are the
 exception, and they belong to every project of the workspaces Zil grants them
 so people can assign them work. Brand projects (and "Migración") are the
 exception to that: an agent joins a brand only when someone adds it there.
+What an agent may write on one through the public API is in `plane.api.views.agent_on_brand`.
 """
+
+# Python imports
+import re
 
 # Django imports
 from django.db.models import Q
@@ -21,6 +25,15 @@ AGENT_MAX_PROJECT_ROLE = 15  # Member — an agent is never a project admin
 
 def is_agent(user):
     return bool(user and user.is_bot and user.bot_type == BotTypeEnum.ZIL_AGENT)
+
+
+def names_agent(agent, text):
+    """Whether a text names an agent ("@Bruno")."""
+    return any(re.search(rf"(?<!\w)@{re.escape(name)}(?!\w)", text, re.I) for name in agent_names(agent))
+
+
+def agent_names(agent):
+    return {name.strip() for name in (agent.display_name, agent.first_name) if name and name.strip()}
 
 
 def human_or_agent_member_q(prefix="member__"):

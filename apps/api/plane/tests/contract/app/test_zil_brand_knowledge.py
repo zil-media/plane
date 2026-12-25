@@ -13,6 +13,7 @@ from unittest import mock
 
 import pytest
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework.test import APIClient
 
 from plane.db.models import (
@@ -20,6 +21,8 @@ from plane.db.models import (
     BotTypeEnum,
     Issue,
     IssueComment,
+    McpOAuthClient,
+    McpOAuthGrant,
     ProjectMember,
     User,
     Workspace,
@@ -237,7 +240,10 @@ class TestPeople:
     def test_the_same_one_sent_twice_is_kept_once(self, kfc, cm):
         body = fact()
         first = post(cm, app(kfc.project), body)
-        assert post(cm, app(kfc.project), {**body, "text": "Otra cosa"}, code=200) == first
+        assert post(cm, app(kfc.project), body, code=200) == first
+        # the answer got lost and they went on writing: what they wrote last holds
+        again = post(cm, app(kfc.project), {**body, "text": "Otra cosa"}, code=200)
+        assert (again["id"], again["text"]) == (first["id"], "Otra cosa")
         assert ZilBrandKnowledge.objects.count() == 1
 
     @pytest.mark.parametrize(
@@ -493,7 +499,7 @@ class TestScripts:
 
         url = api(kfc.project, f"scripts/{script['id']}/")
         for method in (agent.patch, agent.put, agent.delete, agent.post):
-            assert method(url, {"resolved": True}, format="json").status_code == 405
+            assert method(url, {"resolved": True}, format="json").status_code in (403, 405)
         assert agent.patch(f"{url}comments/{pk}/", {"resolved": True}, format="json").status_code == 404
         # its key opens nothing of the team's own tab
         inside = team_url(workspace, kfc.project, f"{batch['id']}/send/")
@@ -604,7 +610,11 @@ class TestNews:
         after = agent.get(api(kfc.project, "news/")).data
         assert after["since"] == news["until"]
         kinds = ("client_comments", "reviews", "publication_comments", "replies", "drafts")
-        assert not any(after[kind] for kind in kinds)
+        # what came in just now is told once more, and what was already there isn't
+        assert [len(after[kind]) for kind in kinds] == [1, 1, 0, 1, 1]
+        ZilBrandPass.objects.update(read_until=timezone.now())
+        read = agent.get(api(kfc.project, "news/")).data
+        assert not any(read[kind] for kind in kinds) and read["until"] == read["since"]
         assert cm.get(app(kfc.project)).data["pass"]["note"] == "Dos cosas"
 
     def test_it_covers_the_units_of_the_brand_the_agent_is_on(self, workspace, kfc, cm, agent, bruno, other_unit):
@@ -616,6 +626,63 @@ class TestNews:
         ProjectMember.objects.create(project=other_unit.project, member=bruno, role=15)
         found = agent.get(api(kfc.project, "news/")).data["client_comments"]
         assert [(row["workspace_slug"], row["project_id"]) for row in found] == [("zil", str(other_unit.project_id))]
+
+    def test_what_was_still_being_kept_while_it_read_is_told_the_next_time(self, workspace, kfc, cm, agent):
+        _, script = script_with(cm, workspace, kfc.project)
+        read = agent.get(api(kfc.project, "news/")).data
+        post(agent, api(kfc.project, "pass/"), {"read_until": read["until"]}, code=200)
+        # written before the agent read, and kept after
+        late = ZilScriptComment.objects.create(script_id=script["id"], from_client=True, text="Sin música")
+        ZilScriptComment.objects.filter(pk=late.pk).update(created_at=timezone.now() - timedelta(seconds=10))
+
+        news = agent.get(api(kfc.project, "news/")).data
+        assert [row["text"] for row in news["client_comments"]] == ["Sin música"]
+        # what is there is told at once, never held back
+        assert timezone.now() - timedelta(minutes=1) < parse_datetime(news["until"]) < late.created_at
+
+    def test_a_comment_that_names_it_is_a_reply_and_is_told_once(self, workspace, kfc, cm, agent, bruno):
+        batch, script = script_with(cm, workspace, kfc.project)
+        url = comments_url(workspace, kfc.project, batch, script)
+        known = [post(agent, api(kfc.project, "knowledge/"), heard())["id"]]
+        mine, opens, reply = (str(uuid.uuid4()) for _ in range(3))
+        beside = {"id": mine, "quote": "Hook: lo que", "text": "Ojo @Bruno", "knowledge": known}
+        post(agent, api(kfc.project, f"scripts/{script['id']}/comments/"), beside)
+        post(cm, url, {"id": opens, "quote": "Cierre", "text": "@bruno, ¿va?"}, code=200)
+        post(cm, url, {"id": reply, "parent": mine, "text": "Sí @Bruno"}, code=200)
+        post(cm, url, {"id": str(uuid.uuid4()), "quote": "x", "text": "Para @Brunoteca y bruno@zil.test"}, code=200)
+        # what a client writes is already in their comments
+        ZilScriptComment.objects.create(script_id=script["id"], from_client=True, text="@Bruno", author=bruno)
+
+        news = agent.get(api(kfc.project, "news/")).data
+        assert [(r["id"], r["parent"], r["quote"], r["comment"], r["text"]) for r in news["replies"]] == [
+            (opens, opens, "Cierre", "", "@bruno, ¿va?"),
+            (reply, mine, "Hook: lo que", "Ojo @Bruno", "Sí @Bruno"),
+        ]
+        brand_row = agent.get(f"/api/v1/workspaces/{workspace.slug}/zil-brands/").data[0]
+        assert brand_row["news"] == len(news["replies"]) + len(news["client_comments"])
+        # it isn't for whoever else reads the brand
+        assert with_key(User.objects.get(email="cm@zil.test")).get(api(kfc.project, "news/")).data["replies"] == []
+
+    def test_a_connection_granted_for_one_workspace_reads_no_other(self, workspace, kfc, other_unit):
+        person = User.objects.get(email="cm@zil.test")
+        WorkspaceMember.objects.create(workspace=other_unit.workspace, member=person, role=15)
+        ProjectMember.objects.create(project=other_unit.project, member=person, role=15)
+        batch = new_batch(as_user(person), other_unit.workspace, other_unit.project, 1)
+        ZilScriptComment.objects.create(script_id=batch["scripts"][0]["id"], from_client=True, text="Allá")
+        token = APIToken.objects.create(user=person, label="connector", workspace=workspace)
+        app_client = McpOAuthClient.objects.create(client_id="claude")
+        grant = McpOAuthGrant.objects.create(client=app_client, api_token=token, refresh_hash="x")
+        connection = APIClient()
+        connection.credentials(HTTP_X_API_KEY=token.token)
+        brands = f"/api/v1/workspaces/{workspace.slug}/zil-brands/"
+
+        assert connection.get(api(other_unit.project, "news/")).status_code == 403
+        assert connection.get(api(kfc.project, "news/")).data["client_comments"] == []
+        assert connection.get(brands).data[0]["news"] == 0
+
+        McpOAuthGrant.objects.filter(pk=grant.pk).update(all_workspaces=True)
+        found = connection.get(api(kfc.project, "news/")).data["client_comments"]
+        assert [row["text"] for row in found] == ["Allá"] and connection.get(brands).data[0]["news"] == 1
 
     def test_the_pass_never_goes_back(self, kfc, agent):
         now = timezone.now()

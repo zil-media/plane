@@ -89,6 +89,7 @@ from plane.utils.order_queryset import (
     sanitize_order_by,
 )
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
+from .agent_on_brand import AgentCommentMixin
 from .base import BaseAPIView
 from plane.utils.host import base_host
 from plane.utils.serializers import writable_data
@@ -1476,8 +1477,10 @@ class IssueLinkDetailAPIEndpoint(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class IssueCommentListCreateAPIEndpoint(BaseAPIView):
+class IssueCommentListCreateAPIEndpoint(AgentCommentMixin, BaseAPIView):
     """Issue Comment List and Create Endpoint"""
+
+    agent_brand_methods = ("POST",)
 
     serializer_class = IssueCommentSerializer
     model = IssueComment
@@ -1641,8 +1644,10 @@ class IssueCommentListCreateAPIEndpoint(BaseAPIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-class IssueCommentDetailAPIEndpoint(BaseAPIView):
+class IssueCommentDetailAPIEndpoint(AgentCommentMixin, BaseAPIView):
     """Work Item Comment Detail Endpoint"""
+
+    agent_brand_methods = ("PATCH",)
 
     serializer_class = IssueCommentSerializer
     model = IssueComment

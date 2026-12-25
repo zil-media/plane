@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { pickBy } from "lodash-es";
 import { v4 as uuidv4 } from "uuid";
 // plane imports
 import { useTranslation } from "@plane/i18n";
@@ -131,7 +132,12 @@ export function KnowledgeModal({ editing, knowledge, onClose, onSaved }: Props) 
     if (mode === "retire") return knowledge.retire(fact.id, reason.trim());
     if (!topic) return;
     const written = { topic, text: text.trim(), fixed };
-    if (mode === "correct") return knowledge.correct(fact.id, written);
+    // only what changed: a teammate may have corrected the rest meanwhile
+    if (mode === "correct")
+      return knowledge.correct(
+        fact.id,
+        pickBy(written, (value, key) => value !== fact[key as keyof typeof written])
+      );
     const input = {
       id,
       ...written,
@@ -158,8 +164,10 @@ export function KnowledgeModal({ editing, knowledge, onClose, onSaved }: Props) 
     }
   };
 
+  // a stray click or Esc doesn't throw away what was written: Cancel does
+  const typed = text !== (mode === "correct" ? fact.text : "") || !!quote || !!reason;
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !typed && !saving && onClose()}>
       <DialogContent size="md">
         <form
           className="flex min-h-0 flex-1 flex-col"

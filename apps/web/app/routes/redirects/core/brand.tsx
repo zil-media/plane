@@ -4,14 +4,11 @@
  * See the LICENSE file for details.
  */
 
-import { redirect } from "react-router";
+import { Navigate } from "react-router";
 import type { Route } from "./+types/brand";
 
-export const clientLoader = ({ params }: Route.ClientLoaderArgs) => {
+/** In place of `/brand` in the history: a redirect of the loader leaves it there, and going back returns to it. */
+export default function Brand({ params }: Route.ComponentProps) {
   const { workspaceSlug, projectId } = params;
-  throw redirect(`/${workspaceSlug}/projects/${projectId}/brand/knowledge/`);
-};
-
-export default function Brand() {
-  return null;
+  return <Navigate to={`/${workspaceSlug}/projects/${projectId}/brand/knowledge/`} replace />;
 }

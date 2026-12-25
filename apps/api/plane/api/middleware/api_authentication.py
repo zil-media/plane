@@ -51,17 +51,19 @@ class APIKeyAuthentication(authentication.BaseAuthentication):
         The MCP server already routes calls to the granted workspaces; this enforces it in the API
         too, so the token can't be used directly against another workspace the person belongs to.
         Personal tokens and connectors granted "all my workspaces" keep the person's full access.
+        Returns the slug of that one workspace, or None when the token isn't tied to any.
         """
         try:
             grant = api_token.mcp_oauth_grant
         except APIToken.mcp_oauth_grant.RelatedObjectDoesNotExist:
-            return
+            return None
         if grant.all_workspaces or api_token.workspace is None:
-            return
+            return None
         match = getattr(request, "resolver_match", None)
         slug = match.kwargs.get("slug") if match else None
         if slug and slug != api_token.workspace.slug:
             raise PermissionDenied("This connection only has access to the workspace it was granted for.")
+        return api_token.workspace.slug
 
     def authenticate(self, request):
         # Throttle by IP before doing anything else, so that floods of
@@ -76,8 +78,11 @@ class APIKeyAuthentication(authentication.BaseAuthentication):
 
         # Validate the API token
         user, token = self.validate_api_token(token)
-        self.check_workspace_scope(self.api_token, request)
+        only_workspace = self.check_workspace_scope(self.api_token, request)
 
         # Mark the underlying Django request, which is the one APITokenLogMiddleware sees
-        getattr(request, "_request", request).api_key_authenticated = True
+        django_request = getattr(request, "_request", request)
+        django_request.api_key_authenticated = True
+        # for what answers with more than the workspace of the URL
+        django_request.api_key_only_workspace = only_workspace
         return user, token

@@ -17,7 +17,6 @@ Actions performed by an agent bot are ignored so agents never wake each other.
 # Python imports
 import logging
 import os
-import re
 
 # Third party imports
 import requests
@@ -32,7 +31,7 @@ from plane.bgtasks.notification_task import extract_comment_mentions, extract_me
 from plane.db.models import BotTypeEnum, Issue, User, ZilScriptComment
 from plane.utils.exception_logger import log_exception
 from plane.utils.uuid import is_valid_uuid
-from plane.utils.zil_agents import is_agent
+from plane.utils.zil_agents import is_agent, names_agent
 
 logger = logging.getLogger("plane.worker")
 
@@ -201,12 +200,6 @@ def dispatch_script_review(author, script, version_id, text):
         )
 
 
-def _names(agent, text):
-    """Whether a comment names an agent ("@Bruno")."""
-    names = {name.strip() for name in (agent.display_name, agent.first_name) if name and name.strip()}
-    return any(re.search(rf"(?<!\w)@{re.escape(name)}(?!\w)", text, re.I) for name in names)
-
-
 def dispatch_script_reply(comment):
     """A person answered on a thread where an agent wrote, or named one in a comment beside a script."""
     author = comment.author
@@ -224,7 +217,7 @@ def dispatch_script_reply(comment):
         }
     issue = _script_issue(script)
     for agent in agents:
-        if agent.id in thread or _names(agent, comment.text):
+        if agent.id in thread or names_agent(agent, comment.text):
             deliver_zil_agent_event.delay(
                 _script_event(
                     "script_reply",

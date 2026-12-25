@@ -38,15 +38,26 @@ from plane.utils.zil_script_comments import comments_of
 from plane.utils.zil_scripts import ScriptError
 
 
+def _only_workspace(request):
+    """The workspace this connection was granted for; None when it may use all of the person's."""
+    return getattr(request, "api_key_only_workspace", None)
+
+
+class AgentBrandAPIView(BaseAPIView):
+    """What an agent may write of a brand: the rules on each thing are in the utils these call."""
+
+    agent_brand_methods = ("POST", "PATCH")
+
+
 class ApiZilBrandsEndpoint(BaseAPIView):
     """GET → the brands of the workspace the caller is on, and how much there is to read on each."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def get(self, request, slug):
-        return Response(my_brands(slug, request.user))
+        return Response(my_brands(slug, request.user, _only_workspace(request)))
 
 
-class ApiBrandKnowledgeEndpoint(BaseAPIView):
+class ApiBrandKnowledgeEndpoint(AgentBrandAPIView):
     """GET → what is known of the brand. POST {id, topic, text, fixed, side, said_by, said_on, quote, source,
     source_ref, source_label} → one more; the same id sent again answers with the one there is."""
 
@@ -60,7 +71,7 @@ class ApiBrandKnowledgeEndpoint(BaseAPIView):
         return item_response(mapping, row, request.user, created)
 
 
-class ApiBrandKnowledgeDetailEndpoint(BaseAPIView):
+class ApiBrandKnowledgeDetailEndpoint(AgentBrandAPIView):
     """PATCH {topic?, text?, fixed?} → corrects how it is written."""
 
     @on_brand
@@ -68,7 +79,7 @@ class ApiBrandKnowledgeDetailEndpoint(BaseAPIView):
         return item_response(mapping, correct(mapping.zil_brand_id, pk, request.data, request.user), request.user)
 
 
-class ApiBrandKnowledgeReplaceEndpoint(BaseAPIView):
+class ApiBrandKnowledgeReplaceEndpoint(AgentBrandAPIView):
     """POST, as a new one plus `reason?` → the new one, in place of this."""
 
     @on_brand
@@ -77,7 +88,7 @@ class ApiBrandKnowledgeReplaceEndpoint(BaseAPIView):
         return item_response(mapping, row, request.user, created)
 
 
-class ApiBrandKnowledgeRetireEndpoint(BaseAPIView):
+class ApiBrandKnowledgeRetireEndpoint(AgentBrandAPIView):
     """POST {reason?} → it doesn't hold any more, and nothing takes its place."""
 
     @on_brand
@@ -85,7 +96,7 @@ class ApiBrandKnowledgeRetireEndpoint(BaseAPIView):
         return item_response(mapping, retire(mapping.zil_brand_id, pk, request.data, request.user), request.user)
 
 
-class ApiBrandScriptsEndpoint(BaseAPIView):
+class ApiBrandScriptsEndpoint(AgentBrandAPIView):
     """GET ?scope=draft|open|history|all&updated_since=<iso> → {scripts}."""
 
     @on_brand
@@ -103,7 +114,7 @@ def _no_script():
     return Response({"error": "Script not found", "code": "script_missing"}, status=status.HTTP_404_NOT_FOUND)
 
 
-class ApiBrandScriptEndpoint(BaseAPIView):
+class ApiBrandScriptEndpoint(AgentBrandAPIView):
     """GET → the script as people read it, with its comments and its versions."""
 
     @on_brand
@@ -112,7 +123,7 @@ class ApiBrandScriptEndpoint(BaseAPIView):
         return _no_script() if script is None else Response(script_detail(script))
 
 
-class ApiBrandScriptCommentsEndpoint(BaseAPIView):
+class ApiBrandScriptCommentsEndpoint(AgentBrandAPIView):
     """POST {id, quote, nth?, text, knowledge} → a comment beside that passage, for the team; or
     {id, parent, text} → a reply. Answers {comments}: all of the script's."""
 
@@ -128,7 +139,7 @@ class ApiBrandScriptCommentsEndpoint(BaseAPIView):
         return Response({"comments": comments_of([script]).get(script.id, [])}, status=status.HTTP_201_CREATED)
 
 
-class ApiBrandCalendarEndpoint(BaseAPIView):
+class ApiBrandCalendarEndpoint(AgentBrandAPIView):
     """GET ?month=YYYY-MM → {posts}: the posts of the month."""
 
     @on_brand
@@ -136,7 +147,7 @@ class ApiBrandCalendarEndpoint(BaseAPIView):
         return Response({"posts": calendar_of(mapping.project, request.GET.get("month"))})
 
 
-class ApiBrandCallsEndpoint(BaseAPIView):
+class ApiBrandCallsEndpoint(AgentBrandAPIView):
     """GET → {calls, unavailable}: the brand's calls, or that Workspace gave no answer."""
 
     @on_brand
@@ -144,7 +155,7 @@ class ApiBrandCallsEndpoint(BaseAPIView):
         return Response(calls_of(self.workspace_slug, mapping.zil_brand_id, request.user))
 
 
-class ApiBrandNewsEndpoint(BaseAPIView):
+class ApiBrandNewsEndpoint(AgentBrandAPIView):
     """GET ?since=<iso> → what came in on the brand since then (by default, since it was last read). While
     `material_unavailable`, what clients said outside Ops is still to be read."""
 
@@ -152,11 +163,17 @@ class ApiBrandNewsEndpoint(BaseAPIView):
     def get(self, request, mapping):
         since = request.GET.get("since")
         return Response(
-            news_of(self.workspace_slug, mapping.zil_brand_id, request.user, moment(since, "since") if since else None)
+            news_of(
+                self.workspace_slug,
+                mapping.zil_brand_id,
+                request.user,
+                moment(since, "since") if since else None,
+                _only_workspace(request),
+            )
         )
 
 
-class ApiBrandPassEndpoint(BaseAPIView):
+class ApiBrandPassEndpoint(AgentBrandAPIView):
     """POST {read_until, note?} → how far the brand was read. It never goes back."""
 
     @on_brand

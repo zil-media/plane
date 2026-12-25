@@ -57,7 +57,7 @@ function Origin({ fact }: { fact: TZilKnowledge }) {
   const { t } = useTranslation();
   const who =
     fact.side === "team"
-      ? fact.said_by || fact.author.name
+      ? fact.said_by || t("zil_brand.team")
       : fact.said_by
         ? t("zil_brand.knowledge.said_by_client", { name: fact.said_by })
         : t("zil_scripts.comments.client");
@@ -130,7 +130,7 @@ export function KnowledgeItem({ fact, canEdit, onAction }: Props) {
   return (
     <li className="flex items-start gap-3 px-4 py-3">
       <div className="grid min-w-0 flex-1 grid-cols-1 gap-x-8 gap-y-1.5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="flex min-w-0 flex-col items-start gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <p className={cn("text-14 break-words whitespace-pre-line", retired ? "text-tertiary" : "text-primary")}>
             {fact.text}
             {fact.fixed && !retired && (

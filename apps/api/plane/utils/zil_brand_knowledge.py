@@ -208,6 +208,11 @@ def add(zil_brand_id, data, user):
     pk = _new_id(data)
     row = _already(zil_brand_id, pk)
     if row is not None:
+        # saved but the answer got lost, and they went on writing before trying again: what they say now holds
+        wording = _wording(data)
+        mine = row.created_by_id == user.id and row.status == ZilBrandKnowledge.CURRENT and row.updated_by_id is None
+        if mine and any(getattr(row, key) != value for key, value in wording.items()):
+            row = correct(zil_brand_id, pk, wording, user)
         return row, False
     fields, _ = _fields(zil_brand_id, data, user)
     row = ZilBrandKnowledge(id=pk, zil_brand_id=zil_brand_id, created_by=user, **fields)
