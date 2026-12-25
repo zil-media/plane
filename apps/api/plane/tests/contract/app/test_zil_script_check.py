@@ -336,6 +336,10 @@ class TestTheApproval:
         script.content = {**script.content, "details": details, "objective": "Contar", "auto_details": filled}
         script.save()
         assert tab.check(cm) == "approved"
+        # taking it out is someone's change
+        script.content = {**script.content, "objective": ""}
+        script.save()
+        assert tab.check(cm) is None
 
     def test_only_who_approves_now_keeps_it_by_writing(self, tab, cm, boss, kfc):
         tab.answer(boss, "approved")
@@ -363,6 +367,16 @@ class TestTheApproval:
         tab.edit(cm, "Hook: otro")
         tab.answer(boss, "approved")
         assert said_to("cm@zil.test")[2:] == ["Valentina aprobó 1 guion"]
+
+    def test_a_text_the_agent_didnt_read_doesnt_say_it_did(self, tab, cm, agent, kfc):
+        tab.ask(cm)
+        # changed since it was handed over, and read like that
+        tab.edit(cm, "Hook: retocado")
+        assert "retocado" in agent.get(api(kfc.project, "reviews/")).data["scripts"][0]["text"]
+        tab.done(agent)
+        assert tab.script(cm)["check"]["read_by"] == "Bruno"
+        tab.edit(cm, "Hook: precio 2x1 que Bruno no leyó")
+        assert (tab.check(cm), tab.script(cm)["check"]["read_by"]) == ("approver", None)
 
     def test_one_that_changed_since_they_read_it_is_not_approved(self, tab, cm, boss):
         tab.ask(cm, straight=True)
@@ -459,6 +473,53 @@ class TestWhoHears:
         two.comment(boss, at=1)
         two.answer(boss, "returned", at=1)
         assert said_to("cm@zil.test") == ["Valentina te devolvió un guion", "Valentina aprobó 1 guion"]
+
+    @pytest.mark.parametrize("marks", [False, True])
+    def test_where_nobody_approves_the_writer_hears_it_is_done(self, marks, two, cm, agent, kfc):
+        body = {"script_review": {"approver": None, "rounds": 1}}
+        cm.patch(settings_url(kfc.project), body, format="json")
+        two.ask(cm)
+        for at in (0, 1):
+            if marks:
+                two.mark(agent, at=at)
+            two.done(agent, at=at)
+        assert said_to("cm@zil.test") == ["Bruno terminó de leer 2 guiones"]
+        found = Notification.objects.get(receiver__email="cm@zil.test", data__has_key="zil_scripts").message_stripped
+        assert found.endswith("dejó comentarios" if marks else "no vio nada para cambiar")
+
+    @pytest.mark.parametrize("first", ["returned", "sent"])
+    def test_one_sent_meanwhile_doesnt_silence_the_rest(self, first, two, cm, agent, kfc):
+        cm.patch(settings_url(kfc.project), {"script_review": {"approver": None}}, format="json")
+        two.ask(cm)
+
+        def send():
+            assert post(cm, two.url("send/"), {"scripts": two.ids[1:]}, code=200)["sent"] == 1
+
+        if first == "sent":
+            send()
+        two.mark(agent)
+        assert two.done(agent)["went"] == "back"
+        if first == "returned":
+            assert said_to("cm@zil.test") == []
+            send()
+        assert said_to("cm@zil.test") == ["Bruno te devolvió 1 guion"]
+
+    def test_those_approved_while_it_read_the_last_one_are_told_too(self, two, cm, boss, agent):
+        two.ask(cm)
+        two.done(agent)
+        two.answer(boss, "approved")
+        two.mark(agent, at=1)
+        two.done(agent, at=1)
+        assert said_to("cm@zil.test") == ["Bruno te devolvió 1 guion", "Valentina aprobó 1 guion"]
+
+    def test_one_handed_over_again_meanwhile_isnt_told_as_returned(self, two, cm, agent):
+        two.ask(cm)
+        pk = two.mark(agent)
+        two.done(agent)
+        two.settle(cm, pk)
+        two.ask(cm, 0)
+        two.done(agent, at=1)
+        assert said_to("cm@zil.test") == [] and said_to("estratega@zil.test") == ["1 guion espera tu aprobación"]
 
     def test_whoever_starts_approving_hears_of_what_waits_for_them(self, two, cm, agent, kfc):
         other = User.objects.create(email="otra@zil.test", username="otra", display_name="Otra")

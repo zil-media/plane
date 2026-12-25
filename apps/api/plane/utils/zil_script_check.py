@@ -13,6 +13,7 @@ import uuid
 from collections import Counter, namedtuple
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 from django.utils.html import escape
 
@@ -85,7 +86,8 @@ def _reviewed(content):
     sheet = {**(content.get("details") or {}), "objective": content.get("objective")}
     return (
         content.get("title") or "",
-        {field: value for field, value in sheet.items() if value and filled.get(field) != value},
+        # one Claude filled and someone emptied does change
+        {field: value for field, value in sheet.items() if (value or field in filled) and filled.get(field) != value},
         content.get("parts") or [],
         [question.get("text") for question in content.get("questions") or []],
         {
@@ -131,8 +133,8 @@ def check_json(script, row, who):
     return {
         "state": stage,
         "by": name_of(by),
-        # the agent that already read this text
-        "read_by": name_of(row.reader) if row.read_at else None,
+        # the agent that read it: this very text, or one it left marks on
+        "read_by": name_of(row.reader) if row.read_at and (row.marks or _same(row.content, script.content)) else None,
         "marks": row.marks,
         "at": (row.answered_at or row.read_at or row.created_at).isoformat(),
     }
@@ -292,18 +294,19 @@ def reviewers_changed(project, before, user):
                 batches.setdefault(script.batch, []).append(script)
     for asked in left:
         # who approves hears of all of it below
-        _tell_read(asked, who._replace(approver=None))
+        _tell_read(asked, who, approver_too=False)
     for batch, waiting in batches.items():
         _tell_approver(batch, waiting, user, who)
 
 
 def left_out(row, project_id):
-    """This script, handed over with others, was deleted: whoever waited for all of them hears of the rest."""
+    """This script, handed over with others, was deleted or sent as it was: whoever waited for all of them hears
+    of the rest."""
     who = reviewers_of(project_id)
     if row.stage == ZilScriptCheck.AGENT:
         _tell_read(row.asked, who)
-    elif row.stage == ZilScriptCheck.APPROVER and who.approver is not None:
-        _tell_approved(row.asked, who.approver)
+    if row.stage in (ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER):
+        _tell_approved(row.asked)
 
 
 def reading(script, agent):
@@ -313,9 +316,10 @@ def reading(script, agent):
     return row if _stage(script, row, who) == ZilScriptCheck.AGENT and row.reader_id == agent.id else None
 
 
-def to_read(project, agent):
+def to_read(project, agent, opening=False):
     """What this agent was asked to read of the brand and didn't yet: each script as it reads now and, when it
-    already read it, how it read then and what it marked."""
+    already read it, how it read then and what it marked. `opening`: it is reading them now, so this is the text
+    it answers for, whatever changed since it was handed over or changes before it finishes."""
     from plane.utils.zil_script_comments import comments_of
     from plane.utils.zil_scripts import script_title
 
@@ -333,6 +337,9 @@ def to_read(project, agent):
         row = rows[script.id]
         if row.reader_id != agent.id or _stage(script, row, who) != ZilScriptCheck.AGENT:
             continue
+        if opening and row.content != script.content:
+            row.content = script.content
+            ZilScriptCheck.objects.filter(pk=row.pk, read_at__isnull=True).update(content=script.content)
         before = (
             ZilScriptCheck.objects.filter(script=script, reader=agent, read_at__isnull=False)
             .order_by("-created_at")
@@ -404,6 +411,8 @@ def finish_reading(script, data, agent):
         )
     if finished and last:
         _tell_read(row.asked, who)
+        # the person may have answered the others while it read this one
+        _tell_approved(row.asked)
     went = "taken" if row.read_at is None else "back" if row.stage == ZilScriptCheck.RETURNED else "on"
     return {"went": went, "approver": name_of(who.approver) or None, "mail": _mail(row.asked, who) if last else None}
 
@@ -540,16 +549,22 @@ def _tell_approver(batch, scripts, actor, who):
 
 
 def _group(asked):
-    """What was handed over together and is still there."""
-    rows = ZilScriptCheck.objects.filter(asked=asked, script__issue__deleted_at__isnull=True).select_related(
-        "script__issue", "script__batch", "script__project__workspace", "asked_by", "reader"
+    """What was handed over together and is still about that: neither deleted, nor sent since, nor handed over again."""
+    rows = (
+        ZilScriptCheck.objects.filter(asked=asked, script__issue__deleted_at__isnull=True)
+        .exclude(script__sent_at__gte=F("created_at"))
+        .select_related(
+            "script__issue", "script__batch", "script__project__workspace", "asked_by", "reader", "answered_by"
+        )
+        .order_by("script__position", "script__created_at")
     )
-    return list(rows.order_by("script__position", "script__created_at"))
+    last = last_checks([row.script_id for row in rows])
+    return [row for row in rows if last[row.script_id].pk == row.pk]
 
 
-def _tell_read(asked, who):
-    """The agent has nothing left to read of what was handed over together: who writes hears what came back and
-    who approves what reached them, once each."""
+def _tell_read(asked, who, approver_too=True):
+    """The agent has nothing left to read of what was handed over together: who writes hears what came back (or,
+    where nobody approves, that it is done) and who approves what reached them, once each."""
     rows = _group(asked)
     if any(row.stage == ZilScriptCheck.AGENT for row in rows):
         return
@@ -560,8 +575,14 @@ def _tell_read(asked, who):
         first = back[0]
         title = f"{name_of(first.reader)} te devolvió {_count(len(back), 'guion', 'guiones')}"
         _notify(first.asked_by, first.reader, first.script, title, f"«{first.script.batch.title}»")
-    if on:
-        _tell_approver(on[0].batch, on, read[0].reader, who)
+    if on and who.approver is not None:
+        if approver_too:
+            _tell_approver(on[0].batch, on, read[0].reader, who)
+    elif on and not back:
+        first = read[0]
+        title = f"{name_of(first.reader)} terminó de leer {_count(len(on), 'guion', 'guiones')}"
+        found = "dejó comentarios" if any(row.marks for row in read) else "no vio nada para cambiar"
+        _notify(first.asked_by, first.reader, first.script, title, f"«{first.script.batch.title}»: {found}")
 
 
 def _mail(asked, who):
@@ -629,14 +650,17 @@ def _tell_answer(script, row, user):
     """Who asked hears at once of one that comes back; of the approved ones, when none is left to answer."""
     if row.stage == ZilScriptCheck.RETURNED:
         _notify(row.asked_by, user, script, f"{name_of(user)} te devolvió un guion", f"«{script.batch.title}»")
-    _tell_approved(row.asked, user)
+    _tell_approved(row.asked)
 
 
-def _tell_approved(asked, approver):
+def _tell_approved(asked):
+    """Who asked hears that they can be sent, when none of what they handed over is left to answer."""
     rows = _group(asked)
     approved = [row for row in rows if row.stage == ZilScriptCheck.APPROVED]
     if not approved or any(row.stage in (ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER) for row in rows):
         return
     first = approved[0]
-    title = f"{name_of(approver)} aprobó {_count(len(approved), 'guion', 'guiones')}"
-    _notify(first.asked_by, approver, first.script, title, f"«{first.script.batch.title}»: ya se pueden enviar")
+    title = f"{name_of(first.answered_by)} aprobó {_count(len(approved), 'guion', 'guiones')}"
+    _notify(
+        first.asked_by, first.answered_by, first.script, title, f"«{first.script.batch.title}»: ya se pueden enviar"
+    )

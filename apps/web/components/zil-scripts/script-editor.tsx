@@ -57,6 +57,8 @@ function StatusLine({ script, toReview }: { script: TZilScript; toReview: boolea
   // the review inside the team, while the client doesn't have this text
   const check = script.status === "draft" || script.unsent_changes ? script.check : null;
   const left = openMarks(script).length;
+  // it had something to say and it was taken care of: that isn't having seen nothing
+  const settled = left === 0 && !!check?.marks.length;
   const [Icon, tone, text] =
     check?.state === "agent" || check?.state === "approver"
       ? [
@@ -65,7 +67,7 @@ function StatusLine({ script, toReview }: { script: TZilScript; toReview: boolea
           t(
             check.state === "agent"
               ? "zil_scripts.check.reading"
-              : !check.read_by
+              : !check.read_by || settled
                 ? "zil_scripts.check.waiting"
                 : left > 0
                   ? "zil_scripts.check.left_waiting"
@@ -79,10 +81,14 @@ function StatusLine({ script, toReview }: { script: TZilScript; toReview: boolea
           ? [
               Check,
               "text-success-primary",
-              t(left > 0 ? "zil_scripts.check.left_ready" : "zil_scripts.check.clear_ready", {
-                name: check.by,
-                count: left,
-              }),
+              t(
+                settled
+                  ? "zil_scripts.ready"
+                  : left > 0
+                    ? "zil_scripts.check.left_ready"
+                    : "zil_scripts.check.clear_ready",
+                { name: check.by, count: left }
+              ),
             ]
           : script.outcome === "published" && !script.unsent_changes
             ? [
@@ -200,7 +206,7 @@ function CheckBar({
         <UserCheck className="size-4 flex-shrink-0 text-accent-primary" aria-hidden="true" />
         <p className="flex-1 text-13 font-medium text-primary">
           {t(
-            !check.read_by
+            !check.read_by || (open === 0 && round.length > 0)
               ? "zil_scripts.check.your_turn"
               : open > 0
                 ? "zil_scripts.check.your_turn_left"

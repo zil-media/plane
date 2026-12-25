@@ -147,7 +147,7 @@ class ApiBrandReviewsEndpoint(AgentBrandAPIView):
 
     @on_brand
     def get(self, request, mapping):
-        return Response({"scripts": to_read(mapping.project, request.user)})
+        return Response({"scripts": to_read(mapping.project, request.user, opening=True)})
 
 
 class ApiBrandScriptReviewEndpoint(AgentBrandAPIView):
