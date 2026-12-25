@@ -10,7 +10,7 @@ last one never comes back: it goes on to the person with whatever is left. Once 
 client does, it isn't the agent's any more. A script returned goes back to whoever returned it."""
 
 import uuid
-from collections import namedtuple
+from collections import Counter, namedtuple
 
 from django.db import transaction
 from django.utils import timezone
@@ -53,12 +53,14 @@ def can_approve(project_id, user_id):
 
 def reviewers_of(project_id):
     """Who reads the brand's scripts. Someone who is no longer on the brand holds nothing back."""
-    portal = ZilClientPortal.objects.filter(project_id=project_id).select_related("script_approver").first()
+    portal = (
+        ZilClientPortal.objects.filter(project_id=project_id).select_related("script_agent", "script_approver").first()
+    )
     if portal is None:
         return Reviewers(None, 0, None)
-    approver = portal.script_approver
+    agent, approver = portal.script_agent, portal.script_approver
     return Reviewers(
-        agent_of(project_id) if portal.script_agent else None,
+        agent if agent is not None and project_agents(project_id).filter(pk=agent.pk).exists() else None,
         portal.script_rounds,
         approver if approver is not None and can_approve(project_id, approver.id) else None,
     )
@@ -75,24 +77,41 @@ def last_checks(scripts):
     return {row.script_id: row for row in rows}
 
 
-def _same(before, after):
-    from plane.utils.zil_scripts import _read_out
+def _reviewed(content):
+    """What a review is about: everything the client gets of the script, less what Claude fills in by itself."""
+    content = content or {}
+    filled, boxes = content.get("auto_details") or {}, content.get("boxes") or {}
+    sheet = {**(content.get("details") or {}), "objective": content.get("objective")}
+    return (
+        content.get("title") or "",
+        {field: value for field, value in sheet.items() if value and filled.get(field) != value},
+        content.get("parts") or [],
+        [question.get("text") for question in content.get("questions") or []],
+        {
+            box: (value["text"], value.get("client_visible", True))
+            for box, value in boxes.items()
+            if str(value.get("text") or "").strip()
+        },
+    )
 
-    return _read_out(before) == _read_out(after)
+
+def _same(before, after):
+    return _reviewed(before) == _reviewed(after)
 
 
 def _stage(script, row, who):
     """Where the script is, with the people the brand has now; None when its review is still to be asked for."""
-    if row is None:
+    if row is None or (script.sent_at is not None and row.created_at <= script.sent_at):
+        # what the client already has went through its own review: the next text starts another
         return None
     stage = row.stage
-    if stage == ZilScriptCheck.AGENT and who.agent is None:
+    if stage == ZilScriptCheck.AGENT and (who.agent is None or row.reader_id != who.agent.id):
         stage = ZilScriptCheck.APPROVER
     if stage == ZilScriptCheck.APPROVED:
         # they approved a text: another one is still to be approved
         return stage if _same(row.content, script.content) else None
     if stage == ZilScriptCheck.APPROVER and who.approver is None:
-        return "read" if row.read_at else None
+        return "read" if row.read_at and _same(row.content, script.content) else None
     return stage
 
 
@@ -115,6 +134,18 @@ def check_json(script, row, who):
         "read_by": name_of(row.reader) if row.read_at else None,
         "marks": row.marks,
         "at": (row.answered_at or row.read_at or row.created_at).isoformat(),
+    }
+
+
+def checks_of(scripts, who=None):
+    """{script id: {now: what the panel shows of its review, next: who would get it if it were asked for}}."""
+    if not scripts:
+        return {}
+    who = who or reviewers_of(scripts[0].project_id)
+    rows, readers = last_checks(scripts), next_readers(scripts, who)
+    return {
+        script.id: {"now": check_json(script, rows.get(script.id), who), "next": readers[script.id]}
+        for script in scripts
     }
 
 
@@ -147,15 +178,28 @@ def _rounds_used(script):
     return ZilScriptCheck.objects.filter(script=script, reader__isnull=False).count()
 
 
-def _for_the_agent(script, who):
-    """Whether the agent still reads it: it only went back and forth between them, and has rounds left."""
-    if who.agent is None or script.status != ZilScript.DRAFT or _rounds_used(script) >= who.rounds:
-        return False
-    return (
-        not ZilScriptCheck.objects.filter(script=script)
-        .exclude(stage=ZilScriptCheck.RETURNED, answered_by__isnull=True)
-        .exists()
-    )
+def next_readers(scripts, who):
+    """{script id: who gets it if its review is asked for: "agent", "approver" or None}. The agent, while it only
+    went back and forth between them, or nobody else looks at it, and it has rounds left."""
+    rounds, others = Counter(), set()
+    if who.agent is not None:
+        for pk, reader, stage, answered in ZilScriptCheck.objects.filter(script__in=scripts).values_list(
+            "script_id", "reader_id", "stage", "answered_by_id"
+        ):
+            rounds[pk] += reader is not None
+            alone = stage == ZilScriptCheck.APPROVER and reader is not None and who.approver is None
+            if answered is not None or not (stage == ZilScriptCheck.RETURNED or alone):
+                others.add(pk)
+    after = ZilScriptCheck.APPROVER if who.approver is not None else None
+    return {
+        script.id: ZilScriptCheck.AGENT
+        if who.agent is not None
+        and script.status == ZilScript.DRAFT
+        and rounds[script.id] < who.rounds
+        and script.id not in others
+        else after
+        for script in scripts
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +221,7 @@ def ask_review(batch, script_ids, user, straight=False):
     read, wait, taken = [], [], set()
     with transaction.atomic():
         scripts = list(_locked(batch=batch, pk__in=[pk for pk in map(uuid_of, script_ids) if pk]))
-        rows = last_checks(scripts)
+        rows, readers = last_checks(scripts), next_readers(scripts, who)
         to_fix = set(waiting_for_fixes(scripts).values_list("script_id", flat=True))
         for script in scripts:
             if script.id in to_fix or not _is_ours(script) or missing(script.content or {}, True):
@@ -188,15 +232,13 @@ def ask_review(batch, script_ids, user, straight=False):
                 if stage in (ZilScriptCheck.APPROVER, ZilScriptCheck.APPROVED):
                     continue
                 if stage == ZilScriptCheck.AGENT:
-                    # taken from the agent before it finished
-                    row.stage = ZilScriptCheck.APPROVER
-                    row.save(update_fields=["stage", "updated_at"])
+                    _take(row)
                     taken.add(row.asked)
                     wait.append(script)
                     continue
             elif stage is not None and (stage != ZilScriptCheck.RETURNED or _open(row.marks)):
                 continue
-            to_agent = not straight and _for_the_agent(script, who)
+            to_agent = not straight and readers[script.id] == ZilScriptCheck.AGENT
             if not to_agent and who.approver is None:
                 continue
             ZilScriptCheck.objects.create(
@@ -219,6 +261,48 @@ def ask_review(batch, script_ids, user, straight=False):
     for group in taken:
         _tell_read(group, who)
     return len(read) + len(wait)
+
+
+def _take(row):
+    """The agent doesn't finish this one: it goes on to who approves, with what it had marked so far."""
+    fresh = ZilScriptComment.objects.filter(
+        script=row.script_id, author=row.reader_id, parent__isnull=True, created_at__gte=row.created_at
+    )
+    row.marks = _open([*row.marks, *fresh.values_list("pk", flat=True)])
+    row.stage = ZilScriptCheck.APPROVER
+    row.save(update_fields=["marks", "stage", "updated_at"])
+
+
+def reviewers_changed(project, before, user):
+    """Someone changed who reads the brand's scripts (`before`: who did). What an agent that doesn't read them any
+    more still had goes on, and whoever approves now hears of everything that waits for them."""
+    who = reviewers_of(project.id)
+    left, batches = set(), {}
+    with transaction.atomic():
+        scripts = list(_locked(project=project, checks__stage__in=(ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER)))
+        rows = last_checks(scripts)
+        for script in {script.id: script for script in scripts}.values():
+            row = rows[script.id]
+            taken = row.stage == ZilScriptCheck.AGENT and _stage(script, row, who) != ZilScriptCheck.AGENT
+            if taken:
+                _take(row)
+                left.add(row.asked)
+            if _stage(script, row, who) == ZilScriptCheck.APPROVER and (taken or who.approver != before.approver):
+                batches.setdefault(script.batch, []).append(script)
+    for asked in left:
+        # who approves hears of all of it below
+        _tell_read(asked, who._replace(approver=None))
+    for batch, waiting in batches.items():
+        _tell_approver(batch, waiting, user, who)
+
+
+def left_out(row, project_id):
+    """This script, handed over with others, was deleted: whoever waited for all of them hears of the rest."""
+    who = reviewers_of(project_id)
+    if row.stage == ZilScriptCheck.AGENT:
+        _tell_read(row.asked, who)
+    elif row.stage == ZilScriptCheck.APPROVER and who.approver is not None:
+        _tell_approved(row.asked, who.approver)
 
 
 def reading(script, agent):
@@ -290,9 +374,12 @@ def finish_reading(script, data, agent):
     finished = False
     with transaction.atomic():
         script = _locked(pk=script.pk).get()
-        row = last_checks([script]).get(script.id)
-        if row is None or row.reader_id != agent.id:
+        # its own last time: a person may have gone on with the script since
+        row = ZilScriptCheck.objects.filter(script=script, reader=agent).order_by("-created_at").first()
+        if row is None:
             raise ScriptError("Nobody asked you to read this script", code="not_in_review")
+        # two of them finished at once: the second waits, and is the one that leaves nothing to read
+        list(ZilScriptCheck.objects.select_for_update().filter(asked=row.asked).order_by("pk"))
         if row.read_at is None and _stage(script, row, who) == ZilScriptCheck.AGENT:
             mine = ZilScriptComment.objects.filter(script=script, author=agent, parent__isnull=True)
             back = list(mine.filter(pk__in=standing))
@@ -308,33 +395,29 @@ def finish_reading(script, data, agent):
             row.updated_by = agent
             row.save(update_fields=["marks", "stage", "read_at", "updated_by", "updated_at"])
             finished = True
-    if finished:
+        rest = [item for item in _group(row.asked) if item.pk != row.pk]
+        # asked again (the answer got lost), only the one that was read last says it again
+        last = not any(
+            item.stage == ZilScriptCheck.AGENT or (item.read_at and row.read_at and item.read_at > row.read_at)
+            for item in rest
+        )
+    if finished and last:
         _tell_read(row.asked, who)
     went = "taken" if row.read_at is None else "back" if row.stage == ZilScriptCheck.RETURNED else "on"
-    return {"went": went, "approver": name_of(who.approver) or None, "mail": _mail(row.asked, who)}
+    return {"went": went, "approver": name_of(who.approver) or None, "mail": _mail(row.asked, who) if last else None}
 
 
-def _to_answer(script, user, row):
-    """The time in review a person's answer goes on: the open one, else a new one of the same handing over."""
-    if row is not None and row.stage in (ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER):
+def _to_answer(script, user, row, stage):
+    """The time in review a person's answer goes on: the open one, else one of its own."""
+    if stage in (ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER):
         return row
     return ZilScriptCheck(
         script=script,
-        asked=row.asked if row is not None else uuid.uuid4(),
+        asked=uuid.uuid4(),
         asked_by=row.asked_by if row is not None else user,
         content=script.content or {},
         created_by=user,
     )
-
-
-def approve(script, user, row=None):
-    """This text is approved by this person, whoever had it."""
-    row = _to_answer(script, user, row)
-    row.stage = ZilScriptCheck.APPROVED
-    row.content = script.content or {}
-    row.answered_by, row.answered_at, row.updated_by = user, timezone.now(), user
-    row.save()
-    return row
 
 
 def answer_review(script, data, user):
@@ -355,9 +438,12 @@ def answer_review(script, data, user):
         if _seen_before(script, data.get("loaded_at"), user, str(data.get("window") or "")[:64]):
             raise ScriptConflict()
         row = last_checks([script]).get(script.id)
-        from_agent = row is not None and row.stage == ZilScriptCheck.AGENT
+        stage = _stage(script, row, who)
         if answer == "approved":
-            row = approve(script, user, row)
+            if stage == ZilScriptCheck.APPROVED:
+                return script
+            row = _to_answer(script, user, row, stage)
+            row.stage, row.content = ZilScriptCheck.APPROVED, script.content or {}
         else:
             mine = ZilScriptComment.objects.filter(
                 script=script, author=user, parent__isnull=True, resolved_at__isnull=True
@@ -365,18 +451,20 @@ def answer_review(script, data, user):
             marks = _open([*mine.values_list("pk", flat=True), *(row.marks if row is not None else [])])
             if not marks:
                 raise ScriptError("Comment on what has to change", code="say_why")
-            row = _to_answer(script, user, row)
+            if stage == ZilScriptCheck.RETURNED and row.answered_by_id == user.id and row.marks == marks:
+                return script
+            row = _to_answer(script, user, row, stage)
             row.stage, row.marks = ZilScriptCheck.RETURNED, marks
-            row.answered_by, row.answered_at, row.updated_by = user, timezone.now(), user
-            row.save()
+        row.answered_by, row.answered_at, row.updated_by = user, timezone.now(), user
+        row.save()
     _tell_answer(script, row, user)
-    if from_agent:
+    if stage == ZilScriptCheck.AGENT:
         _tell_read(row.asked, who)
     return script
 
 
 def keep_approval(script, before, user):
-    """Who approved a text and goes on writing on it approves what they write."""
+    """Who approved a text and goes on writing on it approves what they write, while they are who approves."""
     row = last_checks([script]).get(script.id)
     if (
         row is not None
@@ -384,6 +472,7 @@ def keep_approval(script, before, user):
         and row.answered_by_id == getattr(user, "id", None)
         and _same(row.content, before)
         and not _same(row.content, script.content)
+        and reviewers_of(script.project_id).approver == user
     ):
         row.content = script.content
         row.save(update_fields=["content", "updated_at"])
@@ -448,7 +537,8 @@ def _tell_approver(batch, scripts, actor, who):
 
 
 def _group(asked):
-    rows = ZilScriptCheck.objects.filter(asked=asked).select_related(
+    """What was handed over together and is still there."""
+    rows = ZilScriptCheck.objects.filter(asked=asked, script__issue__deleted_at__isnull=True).select_related(
         "script__issue", "script__batch", "script__project__workspace", "asked_by", "reader"
     )
     return list(rows.order_by("script__position", "script__created_at"))
@@ -536,10 +626,14 @@ def _tell_answer(script, row, user):
     """Who asked hears at once of one that comes back; of the approved ones, when none is left to answer."""
     if row.stage == ZilScriptCheck.RETURNED:
         _notify(row.asked_by, user, script, f"{name_of(user)} te devolvió un guion", f"«{script.batch.title}»")
+    _tell_approved(row.asked, user)
+
+
+def _tell_approved(asked, approver):
+    rows = _group(asked)
+    approved = [row for row in rows if row.stage == ZilScriptCheck.APPROVED]
+    if not approved or any(row.stage in (ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER) for row in rows):
         return
-    rows = _group(row.asked)
-    if any(item.stage in (ZilScriptCheck.AGENT, ZilScriptCheck.APPROVER) for item in rows):
-        return
-    approved = sum(1 for item in rows if item.stage == ZilScriptCheck.APPROVED)
-    title = f"{name_of(user)} aprobó {_count(approved, 'guion', 'guiones')}"
-    _notify(row.asked_by, user, script, title, f"«{script.batch.title}»: ya se pueden enviar")
+    first = approved[0]
+    title = f"{name_of(approver)} aprobó {_count(len(approved), 'guion', 'guiones')}"
+    _notify(first.asked_by, approver, first.script, title, f"«{first.script.batch.title}»: ya se pueden enviar")

@@ -529,10 +529,10 @@ NOT_READ = object()
 def team_script(script, clients=None, comments=None, loaded_at=None, check=NOT_READ):
     """A script for the panel. `comments` ({script id: [comment]}) when the caller already has them, and
     `loaded_at` when it read the script a while ago. The same with `check`, its review inside the team."""
-    from plane.utils.zil_script_check import check_json, last_checks, reviewers_of
+    from plane.utils.zil_script_check import checks_of
 
     if check is NOT_READ:
-        check = check_json(script, last_checks([script]).get(script.id), reviewers_of(script.project_id))
+        check = checks_of([script])[script.id]
     content = script.content or {}
     issue = script.issue
     sent = last_sent(script) if script.status == ZilScript.CHANGES else None
@@ -557,7 +557,9 @@ def team_script(script, clients=None, comments=None, loaded_at=None, check=NOT_R
         # edited after it reached the client: "Enviar" sends it as the next version
         "unsent_changes": unsent_changes(script),
         # where its review inside the team is, before the client gets it (None until someone asks for it)
-        "check": check,
+        "check": check["now"],
+        # who would get it if its review were asked for now: "agent", "approver" or None
+        "next_reader": check["next"],
         "open_comments": _open_comments(script, clients if clients is not None else _client_ids(script.project_id)),
         # what they asked for, to read it next to the text (the same is in the post's comments)
         "client_feedback": _client_feedback(script, sent),
@@ -571,7 +573,8 @@ def team_script(script, clients=None, comments=None, loaded_at=None, check=NOT_R
     }
 
 
-def team_batch(batch):
+def team_batch(batch, who=None):
+    """`who`: the brand's reviewers, when the caller already has them."""
     # before reading: an edit that lands while this is put together is newer than what the panel gets
     loaded_at = timezone.now()
     clients = _client_ids(batch.project_id)
@@ -581,20 +584,16 @@ def team_batch(batch):
         )
     )
     comments = comments_of(scripts)
-    from plane.utils.zil_script_check import check_json, last_checks, reviewers_of
+    from plane.utils.zil_script_check import checks_of
     from plane.utils.zil_shoots import batch_shoot
 
-    checks, who = last_checks(scripts), reviewers_of(batch.project_id)
-
+    checks = checks_of(scripts, who)
     shoot, pending = batch_shoot(batch)
     return {
         "id": str(batch.id),
         "title": batch.title,
         "created_at": batch.created_at.isoformat(),
-        "scripts": [
-            team_script(script, clients, comments, loaded_at, check_json(script, checks.get(script.id), who))
-            for script in scripts
-        ],
+        "scripts": [team_script(script, clients, comments, loaded_at, checks[script.id]) for script in scripts],
         # its tanda ("Armar tanda") and how many approved scripts are in no tanda yet
         "shoot": shoot,
         "approved_pending": pending,
@@ -695,6 +694,8 @@ def add_script(batch, user):
 def delete_script(script):
     """Remove a script that never reached the client, and its post (the batch created it and it
     holds nothing else). Once the client has seen it, it stays: raises ScriptError."""
+    from plane.utils.zil_script_check import last_checks, left_out
+
     if script.status != ZilScript.DRAFT or script.sent_at is not None:
         raise ScriptError("A script already sent to the client can't be deleted", code="already_sent")
     if held([script.issue_id], DELETE):
@@ -705,9 +706,12 @@ def delete_script(script):
         if now is not None and (now.status != ZilScript.DRAFT or now.sent_at is not None):
             # it was being sent
             raise ScriptError("A script already sent to the client can't be deleted", code="already_sent")
+        review = last_checks([script]).get(script.id)
         # the post goes to Ops' trash like any deleted work item; the script goes with it
         script.issue.delete()
         script.delete()
+    if review is not None:
+        left_out(review, script.project_id)
 
 
 def rename_batch(batch, title, user):

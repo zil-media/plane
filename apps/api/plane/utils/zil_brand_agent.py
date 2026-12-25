@@ -29,7 +29,7 @@ from plane.utils.zil_agents import agent_names, is_agent, names_agent
 from plane.utils.zil_brand_knowledge import KnowledgeError, backing, issue_path, pass_of
 from plane.utils.zil_client import ZilUnavailable, get_zil_brand, get_zil_brand_material, zil_enabled
 from plane.utils.zil_client_portal import CONTENT_LABELS, comment_text
-from plane.utils.zil_script_check import reading
+from plane.utils.zil_script_check import reading, to_read
 from plane.utils.zil_script_comments import MAX_QUOTE, add_comment, comments_of, name_of, uuid_of
 from plane.utils.zil_script_text import blocks_of, html_text, places_of, script_text
 from plane.utils.zil_scripts import (
@@ -463,6 +463,8 @@ def my_brands(slug, user, only_workspace=None):
                 "knowledge": known.get(mapping.zil_brand_id, 0),
                 "news": sum(rows.count() for kind, rows in found.items() if kind != "drafts"),
                 "drafts": found["drafts"].count(),
+                # scripts the team handed over and it didn't read yet, if the notice of that never got here
+                "to_read": len(to_read(mapping.project, user)),
             }
         )
     return out

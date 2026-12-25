@@ -477,7 +477,8 @@ def serialize_portal(mapping, portal):
     from plane.utils.zil_script_check import agent_of, reviewers_of
     from plane.utils.zil_script_comments import name_of
 
-    agent, approver = agent_of(mapping.project_id), reviewers_of(mapping.project_id).approver
+    who = reviewers_of(mapping.project_id)
+    agent, approver = who.agent or agent_of(mapping.project_id), who.approver
     clients = (
         ZilBrandClient.objects.filter(brand_project=mapping, kind=ZilBrandClient.CLIENT_KIND)
         .select_related("user")
@@ -493,7 +494,7 @@ def serialize_portal(mapping, portal):
         "change_rounds": portal.change_rounds if portal else 1,
         "change_days": portal.change_days if portal else 7,
         "script_review": {
-            "agent": {"name": name_of(agent), "on": bool(portal and portal.script_agent)} if agent else None,
+            "agent": {"name": name_of(agent), "on": who.agent is not None} if agent else None,
             "rounds": portal.script_rounds if portal else 2,
             "approver": {"id": str(approver.id), "name": name_of(approver)} if approver else None,
         },
@@ -524,7 +525,7 @@ class ZilProjectPortalEndpoint(BaseAPIView):
 
     def _reviewers(self, project_id, data):
         """The fields of the portal a `script_review` changes, or None when it says something that can't be."""
-        from plane.utils.zil_script_check import MAX_ROUNDS, can_approve
+        from plane.utils.zil_script_check import MAX_ROUNDS, agent_of, can_approve, reviewers_of
         from plane.utils.zil_script_comments import uuid_of
 
         if not isinstance(data, dict):
@@ -533,7 +534,10 @@ class ZilProjectPortalEndpoint(BaseAPIView):
         if "agent" in data:
             if not isinstance(data["agent"], bool):
                 return None
-            fields["script_agent"] = data["agent"]
+            agent = (reviewers_of(project_id).agent or agent_of(project_id)) if data["agent"] else None
+            if data["agent"] and agent is None:
+                return None
+            fields["script_agent_id"] = agent.id if agent else None
         if "rounds" in data:
             if type(data["rounds"]) is not int or not 1 <= data["rounds"] <= MAX_ROUNDS:
                 return None
@@ -558,10 +562,12 @@ class ZilProjectPortalEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def patch(self, request, slug, project_id):
         from plane.utils.zil_client_portal import invite_pending, seed_brand_content
+        from plane.utils.zil_script_check import reviewers_changed, reviewers_of
 
         mapping = brand_mapping(slug, project_id)
         if mapping is None:
             return Response({"error": "Not a brand project"}, status=status.HTTP_404_NOT_FOUND)
+        reviewers_before = reviewers_of(project_id)
         enabled = request.data.get("enabled")
         if enabled is not None and not isinstance(enabled, bool):
             return Response({"enabled": "Must be true or false"}, status=status.HTTP_400_BAD_REQUEST)
@@ -592,6 +598,8 @@ class ZilProjectPortalEndpoint(BaseAPIView):
                 changed.append("enabled")
             if changed:
                 portal.save(update_fields=[*changed, "updated_at"])
+        if {"script_agent_id", "script_approver_id"} & set(changed):
+            reviewers_changed(mapping.project, reviewers_before, request.user)
         if enabled:
             invite_pending(portal)
         return Response(serialize_portal(mapping, portal), status=status.HTTP_200_OK)

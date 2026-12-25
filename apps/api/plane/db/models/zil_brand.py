@@ -322,8 +322,10 @@ class ZilClientPortal(BaseModel):
     change_days = models.PositiveSmallIntegerField(default=7)
     # who reads the scripts before the client does: the brand's agent, up to `script_rounds` times each, and
     # then the person without whose approval none is sent (see ZilScriptCheck)
-    script_agent = models.BooleanField(default=False)
-    script_rounds = models.PositiveSmallIntegerField(default=2)
+    script_agent = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    script_rounds = models.PositiveSmallIntegerField(default=2, db_default=2)
     script_approver = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -660,7 +662,7 @@ class ZilScriptComment(BaseModel):
     # what the brand already said that backs it (an agent's comment always has some)
     knowledge = models.ManyToManyField(ZilBrandKnowledge, blank=True, related_name="script_comments")
     # what would read in place of the passage, ready to be accepted (an agent's)
-    suggestion = models.TextField(blank=True, default="")
+    suggestion = models.TextField(blank=True, default="", db_default="")
 
     class Meta:
         verbose_name = "Zil Script Comment"

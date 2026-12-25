@@ -29,7 +29,7 @@ from plane.utils.zil_scripts import (
     update_script,
 )
 
-from plane.utils.zil_script_check import answer_review, ask_review
+from plane.utils.zil_script_check import answer_review, ask_review, reviewers_of
 from plane.utils.zil_script_comments import add_comment, comments_of, settle_comment
 from plane.utils.zil_shoots import ShootError, shoot_from_batch
 
@@ -64,7 +64,8 @@ class ZilScriptBatchesEndpoint(BaseAPIView):
         if brand_mapping(slug, project_id) is None:
             return _not_brand()
         batches = ZilScriptBatch.objects.filter(project_id=project_id)[:50]
-        return Response({"batches": [team_batch(batch) for batch in batches]})
+        who = reviewers_of(project_id)
+        return Response({"batches": [team_batch(batch, who) for batch in batches]})
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id):

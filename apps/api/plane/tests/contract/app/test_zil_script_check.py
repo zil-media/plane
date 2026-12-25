@@ -5,9 +5,12 @@
 # ruff: noqa: F811 (the fixtures imported from the other tests are the arguments)
 """The review of a script inside the team: the agent reads it, a person approves it, and it always ends."""
 
+import threading
 import uuid
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from plane.db.models import (
     Notification,
@@ -15,7 +18,6 @@ from plane.db.models import (
     User,
     WorkspaceMember,
     ZilScript,
-    ZilScriptCheck,
     ZilScriptVersion,
 )
 from plane.tests.contract.app.test_zil_brand_knowledge import (  # noqa: F401 (fixtures)
@@ -216,6 +218,61 @@ class TestTheAgentsRounds:
         cm.patch(settings_url(kfc.project), {"script_review": {"agent": False}}, format="json")
         assert tab.check(cm) == "approver" and agent.get(api(kfc.project, "reviews/")).data["scripts"] == []
 
+    def test_turned_on_again_it_starts_over_with_what_it_is_handed(self, tab, cm, agent, kfc, events):
+        body = {"script_review": {"agent": False, "approver": None}}
+        tab.ask(cm)
+        cm.patch(settings_url(kfc.project), body, format="json")
+        assert tab.check(cm) is None
+        cm.patch(settings_url(kfc.project), {"script_review": {"agent": True}}, format="json")
+        # nobody told it of the first one any more: it can be asked for again, and it hears of it
+        assert tab.check(cm) is None and tab.script(cm)["next_reader"] == "agent"
+        assert tab.ask(cm) == 1 and events.call_count == 2 and tab.check(cm) == "agent"
+
+    def test_another_agent_on_the_brand_doesnt_take_its_place(self, tab, cm, workspace, kfc, bruno):
+        from plane.tests.contract.app.test_zil_brand_knowledge import make_agent
+
+        make_agent(workspace, kfc.project, name="Ana")
+        assert cm.get(settings_url(kfc.project)).data["script_review"]["agent"] == {"name": "Bruno", "on": True}
+        ProjectMember.objects.filter(member=bruno).update(is_active=False)
+        assert cm.get(settings_url(kfc.project)).data["script_review"]["agent"] == {"name": "Ana", "on": False}
+
+    def test_one_the_client_got_meanwhile_isnt_its_any_more(self, tab, cm, agent, kfc):
+        cm.patch(settings_url(kfc.project), {"script_review": {"approver": None}}, format="json")
+        tab.ask(cm)
+        assert post(cm, tab.url("send/"), {"scripts": tab.ids}, code=200)["sent"] == 1
+        assert agent.get(api(kfc.project, "reviews/")).data["scripts"] == [] and tab.check(cm) is None
+        tab.mark(agent, status=409)
+        assert tab.done(agent)["went"] == "taken" and said_to("cm@zil.test") == []
+
+    def test_what_it_marked_goes_with_the_one_taken_from_it(self, tab, cm, boss, agent):
+        tab.ask(cm)
+        pk = tab.mark(agent)
+        tab.ask(cm, straight=True)
+        assert tab.script(cm)["check"]["marks"] == [pk]
+        assert tab.answer(boss, "returned").status_code == 200
+        # it finishes late, on one that went on without it and is with them again
+        tab.settle(cm, pk)
+        tab.ask(cm)
+        assert tab.done(agent)["went"] == "taken" and tab.check(cm) == "approver"
+
+    def test_a_text_it_didnt_read_can_be_read(self, tab, cm, agent, kfc):
+        cm.patch(settings_url(kfc.project), {"script_review": {"approver": None}}, format="json")
+        tab.ask(cm)
+        tab.done(agent)
+        assert tab.check(cm) == "read"
+        tab.edit(cm, "Hook: todo de nuevo")
+        assert tab.check(cm) is None and tab.ask(cm) == 1
+        tab.done(agent)
+        tab.edit(cm, "Hook: y otra vez")
+        # no rounds left, and nobody else: there is nothing to ask
+        assert tab.script(cm)["next_reader"] is None and tab.ask(cm) == 0
+
+    def test_it_finds_what_it_was_never_told_about(self, tab, cm, agent, workspace):
+        brands = f"/api/v1/workspaces/{workspace.slug}/zil-brands/"
+        assert agent.get(brands).data[0]["to_read"] == 0
+        tab.ask(cm)
+        assert agent.get(brands).data[0]["to_read"] == 1
+
     def test_the_other_agent_of_the_brand_has_no_say(self, tab, cm, workspace, kfc):
         from plane.tests.contract.app.test_zil_brand_knowledge import make_agent
 
@@ -252,6 +309,54 @@ class TestTheApproval:
         # and it goes back to her, not to the agent
         tab.ask(cm)
         assert tab.check(cm) == "approver"
+
+    @pytest.mark.parametrize("change", ["title", "objective", "speaker", "hidden box"])
+    def test_it_is_for_everything_the_client_reads(self, change, tab, cm, boss):
+        boxes = {"production": {"text": "NOTA INTERNA", "client_visible": False}}
+        save(cm, tab.workspace, tab.project, tab.batch, {**tab.script(cm), "boxes": boxes})
+        tab.answer(boss, "approved")
+        script = tab.script(cm)
+        changed = {
+            "title": {"title": "Otro título"},
+            "objective": {"objective": "Vender más"},
+            "speaker": {"details": {**script["details"], "speaker": "El dueño"}},
+            "hidden box": {
+                "boxes": {**script["boxes"], "production": {"text": "NOTA INTERNA", "client_visible": True}}
+            },
+        }[change]
+        save(cm, tab.workspace, tab.project, tab.batch, {**script, **changed})
+        assert post(cm, tab.url("send/"), {"scripts": tab.ids}, code=200)["unapproved"] == 1
+
+    def test_what_claude_fills_in_doesnt_undo_it(self, tab, cm, boss):
+        tab.answer(boss, "approved")
+        script = ZilScript.objects.get()
+        details = {**script.content["details"], "speaker": "Cualquiera", "duration": "30 s"}
+        filled = {"speaker": "Cualquiera", "duration": "30 s", "objective": "Contar"}
+        script.content = {**script.content, "details": details, "objective": "Contar", "auto_details": filled}
+        script.save()
+        assert tab.check(cm) == "approved"
+
+    def test_only_who_approves_now_keeps_it_by_writing(self, tab, cm, boss, kfc):
+        tab.answer(boss, "approved")
+        other = str(User.objects.get(email="cm@zil.test").id)
+        cm.patch(settings_url(kfc.project), {"script_review": {"approver": other}}, format="json")
+        assert tab.check(cm) == "approved"
+        tab.edit(boss, "Hook: ya no le toca")
+        assert tab.check(cm) is None
+
+    def test_the_same_answer_twice_is_one(self, tab, cm, boss):
+        tab.ask(cm, straight=True)
+        tab.comment(boss, "Idea repetida")
+        tab.answer(boss, "returned")
+        tab.answer(boss, "returned")
+        assert said_to("cm@zil.test") == ["Valentina te devolvió un guion"]
+        tab.answer(boss, "approved")
+        tab.answer(boss, "approved")
+        assert said_to("cm@zil.test")[1:] == ["Valentina aprobó 1 guion"]
+        # and one approved again is one
+        tab.edit(cm, "Hook: otro")
+        tab.answer(boss, "approved")
+        assert said_to("cm@zil.test")[2:] == ["Valentina aprobó 1 guion"]
 
     def test_one_that_changed_since_they_read_it_is_not_approved(self, tab, cm, boss):
         tab.ask(cm, straight=True)
@@ -341,6 +446,66 @@ class TestWhoHears:
         assert said_to("estratega@zil.test") == ["1 guion espera tu aprobación"]
         two.answer(boss, "approved", at=1)
         assert said_to("cm@zil.test")[1:] == ["Valentina aprobó 1 guion"]
+
+    def test_the_approved_are_told_also_when_the_last_one_comes_back(self, two, cm, boss):
+        two.ask(cm, straight=True)
+        two.answer(boss, "approved")
+        two.comment(boss, at=1)
+        two.answer(boss, "returned", at=1)
+        assert said_to("cm@zil.test") == ["Valentina te devolvió un guion", "Valentina aprobó 1 guion"]
+
+    def test_whoever_starts_approving_hears_of_what_waits_for_them(self, two, cm, agent, kfc):
+        other = User.objects.create(email="otra@zil.test", username="otra", display_name="Otra")
+        ProjectMember.objects.create(project=kfc.project, member=other, role=15)
+        two.ask(cm)
+        two.mark(agent)
+        two.done(agent)
+        body = {"script_review": {"agent": False, "approver": str(other.id)}}
+        assert cm.patch(settings_url(kfc.project), body, format="json").status_code == 200
+        # and who writes, of the one it had returned: nothing else is coming
+        assert said_to("cm@zil.test") == ["Bruno te devolvió 1 guion"]
+        assert said_to("otra@zil.test") == ["1 guion espera tu aprobación"] and said_to("estratega@zil.test") == []
+
+    def test_deleting_the_last_one_lets_the_others_be_told(self, two, cm, boss, agent):
+        two.ask(cm)
+        two.done(agent)
+        assert cm.delete(two.url(f"scripts/{two.ids[1]}/")).status_code == 204
+        assert said_to("estratega@zil.test") == ["1 guion espera tu aprobación"]
+
+    def test_deleting_the_last_one_to_approve_too(self, two, cm, boss):
+        two.ask(cm, straight=True)
+        two.answer(boss, "approved")
+        assert cm.delete(two.url(f"scripts/{two.ids[1]}/")).status_code == 204
+        assert said_to("cm@zil.test") == ["Valentina aprobó 1 guion"]
+
+    @pytest.mark.django_db(transaction=True)
+    def test_two_it_finishes_at_once_are_told_once(self, two, cm, agent, kfc):
+        two.ask(cm)
+        start = threading.Barrier(2)
+
+        def finish(at):
+            start.wait()
+            try:
+                two.done(agent, at=at)
+            finally:
+                connection.close()
+
+        both = [threading.Thread(target=finish, args=(at,)) for at in (0, 1)]
+        for thread in both:
+            thread.start()
+        for thread in both:
+            thread.join()
+        assert said_to("estratega@zil.test") == ["2 guiones esperan tu aprobación"]
+
+    def test_the_list_doesnt_ask_who_reviews_once_per_batch(self, two, cm, workspace, kfc):
+        url = team_url(workspace, kfc.project)
+        with CaptureQueriesContext(connection) as one:
+            cm.get(url)
+        Tab(workspace, kfc.project).fill(cm)
+        with CaptureQueriesContext(connection) as more:
+            cm.get(url)
+        asked = [q for q in more.captured_queries if "zil_client_portals" in q["sql"]]
+        assert len(asked) == len([q for q in one.captured_queries if "zil_client_portals" in q["sql"]])
 
     def test_the_email_is_for_what_is_left_and_the_client_does_not_negotiate(self, two, cm, agent, kfc):
         cm.patch(settings_url(kfc.project), {"script_review": {"rounds": 1}}, format="json")

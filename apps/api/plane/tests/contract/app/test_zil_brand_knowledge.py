@@ -144,9 +144,9 @@ def refused(response, status, code):
 
 def handed_over(script):
     """The team asked Bruno to read it: only then does he comment on it."""
-    ZilClientPortal.objects.filter(project__zil_scripts=script["id"]).update(script_agent=True)
+    reader = User.objects.get(email="bruno.agent@zil.global")
+    ZilClientPortal.objects.filter(project__zil_scripts=script["id"]).update(script_agent=reader)
     if not ZilScriptCheck.objects.filter(script_id=script["id"]).exists():
-        reader = User.objects.get(email="bruno.agent@zil.global")
         ZilScriptCheck.objects.create(script_id=script["id"], stage=ZilScriptCheck.AGENT, reader=reader)
 
 
@@ -197,6 +197,7 @@ class TestWhoReadsIt:
                 "knowledge": 1,
                 "news": 0,
                 "drafts": 0,
+                "to_read": 0,
             }
         ]
         wendys = ZilBrandProject.objects.get(zil_brand_id=WENDYS).project
