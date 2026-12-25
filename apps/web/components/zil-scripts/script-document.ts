@@ -66,6 +66,12 @@ export const passageOf = (comment: TZilScriptComment): TPassage => ({
 export const openClientComments = (script: TZilScript) =>
   commentsOf(script).filter((comment) => comment.from === "client" && !comment.resolved);
 
+/** What the review inside the team marked and nobody took care of yet. */
+export const openReturns = (script: TZilScript) =>
+  script.check?.state === "returned"
+    ? commentsOf(script).filter((comment) => comment.from === "team" && comment.agent && !comment.resolved)
+    : [];
+
 /** What a script still needs before it can go to the client (the API checks the same). */
 export function missingOf(script: TZilScript): ("title" | "publish_date" | "hook" | "voice")[] {
   const missing: ("title" | "publish_date" | "hook" | "voice")[] = [];

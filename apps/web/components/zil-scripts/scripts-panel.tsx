@@ -18,6 +18,7 @@ import {
   Plus,
   Send,
   Trash2,
+  UserCheck,
   X,
 } from "lucide-react";
 import { orderBy } from "lodash-es";
@@ -48,7 +49,7 @@ import { readImportDraft } from "./import-draft";
 import { ZilImportScriptsModal } from "./import-modal";
 import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
-import { commentsOf, missingOf, onlyComments, openClientComments, textKey } from "./script-document";
+import { commentsOf, missingOf, onlyComments, openClientComments, openReturns, textKey } from "./script-document";
 import { ZilScriptEditor } from "./script-editor";
 import type { TCommentChange, TCommentDraft } from "./script-editor";
 import { ZilScriptHistory } from "./script-history";
@@ -92,6 +93,17 @@ type TSaveResult = "saved" | "replaced" | "failed" | "refused";
 type TSaveState = "saved" | "saving" | "failed";
 
 const RETRY_AFTER = 5000;
+/** While the agent reads, what it finds comes in on its own. */
+const AGENT_READING = 4000;
+
+/** Not with the client as it reads now: what the review inside the team is about. */
+const isOurs = (script: TZilScript) => script.status === "draft" || script.unsent_changes;
+/** Written, and nobody has it: its review can be asked for (again, once what was marked is taken care of). */
+const isAskable = (script: TZilScript) =>
+  isOurs(script) &&
+  openClientComments(script).length === 0 &&
+  missingOf(script).every((item) => item === "publish_date") &&
+  (!script.check || (script.check.state === "returned" && openReturns(script).length === 0));
 
 /** Complete, and with what the client asked for taken care of. */
 const isReady = (script: TZilScript) => missingOf(script).length === 0 && openClientComments(script).length === 0;
@@ -264,11 +276,21 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   const key = `ZIL_SCRIPTS_${projectId}`;
   // what the server sends goes in under what is being written here (see `adopt` below)
   const adoptBatch = useRef((item: TZilScriptBatch) => item);
-  const { data, error, mutate } = useSWR(key, async () => {
-    const answer = await service.batches(workspaceSlug, projectId);
-    return { batches: answer.batches.map((item) => adoptBatch.current(item)) };
-  });
+  const { data, error, mutate } = useSWR(
+    key,
+    async () => {
+      const answer = await service.batches(workspaceSlug, projectId);
+      return { batches: answer.batches.map((item) => adoptBatch.current(item)) };
+    },
+    {
+      refreshInterval: (now) =>
+        now?.batches.some((item) => item.scripts.some((s) => s.check?.state === "agent")) ? AGENT_READING : 0,
+    }
+  );
   const { portal } = useZilProjectPortal(workspaceSlug, projectId);
+  const reviewers = portal?.script_review;
+  const agent = reviewers?.agent?.on ? reviewers.agent : null;
+  const approver = reviewers?.approver;
   // the script being written lives in the URL (?script=): reloading, going back or coming from a
   // notification lands on it
   const router = useAppRouter();
@@ -305,8 +327,19 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   );
   const script: TZilScript | undefined = scripts[index];
   // what "Enviar" sends: complete scripts not sent yet, and those the team fixed after the client's changes
-  const ready = scripts.filter((item) => (item.status === "draft" || item.unsent_changes) && isReady(item));
-  const readyTotal = scripts.filter(isReady).length;
+  // complete and, where someone approves, approved
+  const isCleared = (item: TZilScript) =>
+    isReady(item) && (!approver || !isOurs(item) || item.check?.state === "approved");
+  const ready = scripts.filter((item) => isOurs(item) && isCleared(item));
+  const askable = agent || approver ? scripts.filter(isAskable) : [];
+  const approves = !!approver && approver.id === user?.id;
+  // the open script has its own next step in the bar over its sheet: that is the main action then
+  const barLeads =
+    !!script &&
+    isOurs(script) &&
+    ((approves && script.check?.state === "approver") || (!!script.check && isAskable(script)));
+  const withAgent = scripts.filter((item) => item.check?.state === "agent").length;
+  const readyTotal = scripts.filter(isCleared).length;
   const picked = scripts.filter((item) => selected.has(item.id));
   const pickedReady = ready.filter((item) => selected.has(item.id));
   // a new tab starts with nothing picked
@@ -562,6 +595,29 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     );
     setScriptId(added.id);
   };
+  const [asking, setAsking] = useState(false);
+  const askReview = async (ids: string[]) => {
+    if (!batch) return;
+    setAsking(true);
+    try {
+      await saver.flush();
+      await setBatch(await service.askReview(workspaceSlug, projectId, batch.id, ids));
+    } catch {
+      setToast({ type: "error", title: t("zil_scripts.check.ask_error") });
+    } finally {
+      setAsking(false);
+    }
+  };
+  const answerReview = async (id: string, answer: "approved" | "returned") => {
+    if (!batch) return;
+    try {
+      await saver.flush();
+      await setBatch(await service.answerReview(workspaceSlug, projectId, batch.id, id, answer));
+    } catch {
+      setToast({ type: "error", title: t("zil_scripts.check.answer_error") });
+      void mutate();
+    }
+  };
   const [shooting, setShooting] = useState(false);
   // "Armar tanda": the approved scripts' posts become the pieces of the batch's tanda
   const buildShoot = async () => {
@@ -788,7 +844,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       {/* one tab per batch, oldest first, like the months of a doc's tabs */}
       <nav className="flex flex-shrink-0 items-end gap-1 overflow-x-auto border-b border-subtle px-4 pt-2">
         {orderBy(batches, (item) => item.created_at).map((item) => {
-          const done = item.scripts.filter(isReady).length;
+          const done = item.scripts.filter(isCleared).length;
           return (
             <button
               key={item.id}
@@ -833,6 +889,8 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             {scripts.map((item, at) => {
               const isPicked = selected.has(item.id);
               const toFix = openClientComments(item).length;
+              const returned = openReturns(item).length;
+              const check = isOurs(item) ? item.check : null;
               return (
                 <div
                   key={item.id}
@@ -886,6 +944,27 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                         <MessageSquare className="size-3" aria-hidden="true" />
                         {toFix}
                       </span>
+                    ) : returned > 0 ? (
+                      <span
+                        title={t("zil_scripts.check.returned", { name: item.check?.by ?? "", count: returned })}
+                        className="flex items-center gap-1 rounded-sm bg-warning-subtle px-1.5 py-0.5 text-11 font-medium whitespace-nowrap text-warning-primary"
+                      >
+                        {t("zil_scripts.check.state.returned")}
+                        <span className="font-normal">{returned}</span>
+                      </span>
+                    ) : check?.state === "agent" || check?.state === "approver" ? (
+                      <span
+                        className={cn(
+                          "rounded-sm px-1 py-0.5 text-10 font-medium whitespace-nowrap",
+                          check.state === "approver"
+                            ? "bg-accent-subtle text-accent-primary"
+                            : "animate-pulse bg-layer-1 text-secondary"
+                        )}
+                      >
+                        {t(`zil_scripts.check.state.${check.state === "approver" ? "approver" : "agent"}`, {
+                          name: check.by,
+                        })}
+                      </span>
                     ) : item.unsent_changes && item.status !== "draft" ? (
                       <span className="rounded-sm bg-accent-subtle px-1 py-0.5 text-10 font-medium text-accent-primary">
                         {t("zil_scripts.unsent")}
@@ -905,8 +984,11 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                       </span>
                     ) : isReady(item) ? (
                       <Check
-                        className="size-3.5 flex-shrink-0 text-success-primary"
-                        aria-label={t("zil_scripts.ready")}
+                        className={cn(
+                          "size-3.5 flex-shrink-0",
+                          isCleared(item) ? "text-success-primary" : "text-placeholder"
+                        )}
+                        aria-label={t(isCleared(item) ? "zil_scripts.ready" : "zil_scripts.check.not_asked")}
                       />
                     ) : (
                       <span className="size-1.5 flex-shrink-0 rounded-full bg-layer-3" aria-hidden="true" />
@@ -997,7 +1079,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   />
                 </div>
                 <span className="text-12 whitespace-nowrap text-tertiary">
-                  {t("zil_scripts.ready_count", { ready: readyTotal, total: scripts.length })}
+                  {withAgent > 0 && agent
+                    ? t("zil_scripts.check.agent_progress", { name: agent.name, count: withAgent })
+                    : t("zil_scripts.ready_count", { ready: readyTotal, total: scripts.length })}
                 </span>
               </div>
             </div>
@@ -1064,18 +1148,36 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                 {t("zil_scripts.client_preview")}
               </a>
             )}
-            <Button
-              variant="primary"
-              size="lg"
-              stretch="auto"
-              icon={<Send className="size-3.5" />}
-              label={ready.length > 0 ? t("zil_scripts.send_count", { count: ready.length }) : t("zil_scripts.send")}
-              disabled={ready.length === 0}
-              onClick={() => {
-                setSendIds(null);
-                setConfirmingSend(true);
-              }}
-            />
+            <div className="ml-auto flex items-center gap-2">
+              {askable.length > 0 && (
+                <Button
+                  // one main action at a time: what can already go to the client comes first
+                  variant={barLeads || (approver && ready.length > 0) ? "secondary" : "primary"}
+                  size="lg"
+                  stretch="auto"
+                  icon={<UserCheck className="size-3.5" />}
+                  label={t("zil_scripts.check.ask", { count: askable.length })}
+                  disabled={asking}
+                  onClick={() => void askReview(askable.map((item) => item.id))}
+                />
+              )}
+              {(ready.length > 0 || askable.length === 0) && (
+                <Button
+                  variant={barLeads || (!approver && askable.length > 0) ? "secondary" : "primary"}
+                  size="lg"
+                  stretch="auto"
+                  icon={<Send className="size-3.5" />}
+                  label={
+                    ready.length > 0 ? t("zil_scripts.send_count", { count: ready.length }) : t("zil_scripts.send")
+                  }
+                  disabled={ready.length === 0}
+                  onClick={() => {
+                    setSendIds(null);
+                    setConfirmingSend(true);
+                  }}
+                />
+              )}
+            </div>
           </div>
 
           {script && historyOpen && batch && (
@@ -1119,6 +1221,10 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                     setSendIds([script.id]);
                     setConfirmingSend(true);
                   }}
+                  toReview={!isCleared(script)}
+                  approves={approves}
+                  onAsk={() => void askReview([script.id])}
+                  onAnswer={(answer) => void answerReview(script.id, answer)}
                   onChange={(next) => {
                     void patch(next.id, (now) => ({ ...now, ...written(next) }));
                     saver.queue(batch.id, next, script);

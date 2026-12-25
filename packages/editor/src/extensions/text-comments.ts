@@ -260,6 +260,9 @@ export type TTextComments = {
   tie: (id: string, passage: TPassage) => boolean;
   /** Lets go of a comment's text. */
   remove: (id: string) => void;
+  /** Writes `text` in place of a comment's passage, which goes on being its passage; false when there is none
+   * or it goes over more than one block. */
+  replace: (id: string, text: string) => boolean;
   /** The text a comment sits on, as it reads now (null once it was deleted). */
   textOf: (id: string) => string | null;
   /** The first element of a comment's passage on screen. */
@@ -556,6 +559,16 @@ export function createTextComments({
       for (const { from, to } of rangesOf(doc).get(id) ?? [])
         tr.removeMark(from, to, schema.marks[MARK].create({ commentId: id }));
       now.view.dispatch(tr.setMeta("addToHistory", false));
+    },
+    replace: (id, text) => {
+      const now = live();
+      const ranges = now ? rangesOf(now.state.doc).get(id) : undefined;
+      if (!now || !ranges?.length || !text) return false;
+      const { tr, doc, schema } = now.state;
+      const [from, to] = [ranges[0].from, ranges[ranges.length - 1].to];
+      if (!doc.resolve(from).sameParent(doc.resolve(to))) return false;
+      now.view.dispatch(tr.replaceWith(from, to, schema.text(text, doc.nodeAt(from)?.marks)));
+      return true;
     },
     textOf: (id) => {
       const now = live();

@@ -368,7 +368,9 @@ export class ZilBrandService extends APIService {
   async setPortalLimits(
     workspaceSlug: string,
     projectId: string,
-    limits: Partial<Pick<TZilPortalSettings, "change_rounds" | "change_days">>
+    limits: Partial<Pick<TZilPortalSettings, "change_rounds" | "change_days">> & {
+      script_review?: { agent?: boolean; approver?: string | null };
+    }
   ): Promise<TZilPortalSettings> {
     return this.patch(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/`, limits)
       .then((response) => response?.data)

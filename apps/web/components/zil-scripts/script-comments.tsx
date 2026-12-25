@@ -131,18 +131,21 @@ type CardProps = {
   /** the notes being written, by comment: one half-written is still there on coming back */
   notes: Map<string, string>;
   onReply: (text: string) => Promise<boolean>;
+  onAccept: () => void;
   onResolve: () => void;
   onReopen: () => void;
 };
 
 /** One comment beside the text. The client's stands out and asks to be taken care of; the team's is quiet. */
-function CommentCard({ comment, active, now, notes, onReply, onResolve, onReopen }: CardProps) {
+function CommentCard({ comment, active, now, notes, onReply, onAccept, onResolve, onReopen }: CardProps) {
   const { t, currentLocale } = useTranslation();
   const [replying, setReplying] = useState(() => notes.has(comment.id));
   const client = comment.from === "client";
   const author = comment.author || t("zil_scripts.comments.client");
   const passage = comment.resolved ? comment.resolved.quote : now;
   const edited = !!comment.quote && (passage === null || !samePassage(passage, comment.quote));
+  // written over by hand meanwhile: there is nothing left to put in its place
+  const suggestion = !comment.resolved && !edited ? comment.suggestion : null;
   return (
     <div
       className={cn(
@@ -175,7 +178,7 @@ function CommentCard({ comment, active, now, notes, onReply, onResolve, onReopen
           className={cn(
             "text-12 break-words text-tertiary",
             active ? "max-h-40 overflow-y-auto" : "line-clamp-2",
-            edited && "line-through"
+            (edited || suggestion) && "line-through"
           )}
         >
           {client && !comment.resolved && !edited ? (
@@ -187,7 +190,15 @@ function CommentCard({ comment, active, now, notes, onReply, onResolve, onReopen
           )}
         </p>
       )}
-      <p className="text-14 break-words whitespace-pre-wrap text-primary">{comment.text}</p>
+      {suggestion && (
+        <div className="rounded-sm bg-success-subtle px-2 py-1.5">
+          <p className="text-11 font-medium text-success-primary">{t("zil_scripts.check.would_read")}</p>
+          <p className="text-13 break-words whitespace-pre-wrap text-primary">{suggestion}</p>
+        </div>
+      )}
+      <p className={cn("break-words whitespace-pre-wrap text-primary", suggestion ? "text-13" : "text-14")}>
+        {comment.text}
+      </p>
       {comment.knowledge?.map((fact) => (
         <Backing key={fact.id} fact={fact} active={active} />
       ))}
@@ -250,13 +261,26 @@ function CommentCard({ comment, active, now, notes, onReply, onResolve, onReopen
           }}
         />
       ) : (
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {suggestion && (
+            <Button
+              variant="secondary"
+              size="sm"
+              stretch="auto"
+              icon={<Check className="size-3.5" />}
+              label={t("zil_scripts.check.accept")}
+              onClick={(event) => {
+                event.stopPropagation();
+                onAccept();
+              }}
+            />
+          )}
           <Button
-            variant={client && edited ? "primary" : "secondary"}
+            variant={suggestion ? "ghost" : client && edited ? "primary" : "secondary"}
             size="sm"
             stretch="auto"
-            icon={<Check className="size-3.5" />}
-            label={t("zil_scripts.comments.resolve")}
+            icon={suggestion ? undefined : <Check className="size-3.5" />}
+            label={t(suggestion ? "zil_scripts.check.dismiss" : "zil_scripts.comments.resolve")}
             onClick={(event) => {
               // resolving goes on to the next comment: the click doesn't pick this one again
               event.stopPropagation();
@@ -292,6 +316,8 @@ type Props = {
   onAdd: (text: string) => Promise<boolean>;
   onCancelDraft: () => void;
   onReply: (id: string, text: string) => Promise<boolean>;
+  /** puts the suggestion of a comment in place of its passage */
+  onAccept: (id: string) => void;
   onResolve: (id: string) => void;
   onReopen: (id: string) => void;
 };
@@ -400,6 +426,7 @@ export function ZilScriptComments(props: Props) {
             now={textComments.textOf(comment.id)}
             notes={props.notes}
             onReply={(text) => props.onReply(comment.id, text)}
+            onAccept={() => props.onAccept(comment.id)}
             onResolve={() => props.onResolve(comment.id)}
             onReopen={() => props.onReopen(comment.id)}
           />

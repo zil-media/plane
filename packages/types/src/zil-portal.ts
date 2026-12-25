@@ -149,6 +149,13 @@ export type TZilPortalClientAccess = {
   last_visit: string | null;
 };
 
+/** Who reads a brand's scripts before the client does: the agent leaves suggestions and holds nothing back;
+ * without the approval of the person, a script isn't sent. */
+export type TZilScriptReviewers = {
+  agent: { name: string; on: boolean } | null;
+  approver: { id: string; name: string } | null;
+};
+
 export type TZilPortalSettings = {
   enabled: boolean;
   paused: boolean;
@@ -157,6 +164,7 @@ export type TZilPortalSettings = {
   /** rounds of changes per post and business days to ask for them from its first review (0: no limit) */
   change_rounds: number;
   change_days: number;
+  script_review: TZilScriptReviewers;
   clients: TZilPortalClientAccess[];
 };
 

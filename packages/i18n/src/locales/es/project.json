@@ -1056,6 +1056,14 @@
       "error_closed": "Alguien ya lo cambió o lo retiró: en la lista está como quedó.",
       "error_person": "Lo escribió alguien del equipo: no se puede cambiar así.",
       "error_quote": "Las palabras del cliente no coinciden con lo que dijo. Revisalas."
+    },
+    "script_review": {
+      "title": "Revisión antes de enviar los guiones",
+      "agent": "{name} revisa primero",
+      "agent_hint": "Marca lo que el cliente ya nos dijo y sugiere el cambio. No frena el envío.",
+      "approver": "Aprueba",
+      "approver_hint": "Sin su aprobación, el guion no se le manda al cliente.",
+      "nobody": "Nadie"
     }
   },
   "zil_video": {
@@ -1605,6 +1613,32 @@
       "come_first": "Todavía hay cambios que pidió el cliente sin resolver. Resolvelos y volvé a enviar.",
       "nothing_new": "Resolviste todo sin cambiar el guion. Para volver a enviarlo, cambiá el texto",
       "no_longer": "Ya no corre"
+    },
+    "check": {
+      "ask": "Pedir revisión ({count})",
+      "ask_again": "Pedir revisión de nuevo",
+      "ask_error": "No pudimos pedir la revisión. Probá de nuevo.",
+      "answer_error": "No pudimos guardar tu respuesta. Probá de nuevo.",
+      "reading": "{name} lo está leyendo",
+      "waiting": "Falta que lo apruebe {name}",
+      "clear_waiting": "{agent} no vio nada para cambiar. Falta que lo apruebe {name}",
+      "approved_by": "Lo aprobó {name}. Listo para enviar",
+      "your_turn": "Este guion espera tu aprobación",
+      "your_turn_clear": "{agent} no vio nada para cambiar. Falta tu aprobación",
+      "return": "Devolver",
+      "approve": "Aprobar",
+      "returned": "{count, plural, one{{name} lo devolvió: queda # cambio} other{{name} lo devolvió: quedan # cambios}}",
+      "all_done": "Resolviste lo que marcó {name}",
+      "would_read": "Quedaría así",
+      "accept": "Aceptar",
+      "dismiss": "Descartar",
+      "agent_progress": "{count, plural, one{{name} está leyendo # guion} other{{name} está leyendo # guiones}}",
+      "state": {
+        "agent": "Con {name}",
+        "returned": "Devuelto",
+        "approver": "Por aprobar"
+      },
+      "not_asked": "Completo. Falta pedir la revisión"
     }
   }
 }

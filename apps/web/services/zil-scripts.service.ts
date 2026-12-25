@@ -60,10 +60,23 @@ export type TZilScriptComment = {
   /** what is known of the brand that backs it (the agent's) */
   knowledge?: TZilCommentKnowledge[];
   agent?: boolean;
+  /** what would read in place of the passage, ready to be accepted */
+  suggestion?: string | null;
   /** the team's notes under it: the client never sees them */
   replies: { id: string; author: string; created_at: string; text: string; agent?: boolean }[];
   /** who took care of it, when, and how the passage reads since */
   resolved: { by: string; at: string; quote: string | null } | null;
+};
+
+/** Where the script is in the review inside the team, before the client gets it: with the agent, returned to
+ * who writes it, waiting for the person who approves, or approved by them. */
+export type TZilScriptCheck = {
+  state: "agent" | "returned" | "approver" | "approved";
+  /** who has it or, once it is returned or approved, who did it */
+  by: string;
+  /** the agent that read this text and had nothing to say */
+  clear_by?: string;
+  at: string;
 };
 
 /** A script as the team writes it: the post it lives on and its boxes. */
@@ -93,6 +106,8 @@ export type TZilScript = {
   version: number;
   /** edited since the client's copy: "Enviar" sends it as the next version */
   unsent_changes: boolean;
+  /** null until someone asks for its review */
+  check?: TZilScriptCheck | null;
   /** client comments not answered yet */
   open_comments: number;
   /** the post in Ops ("/slug/browse/ATE-12/"), where the client's comments are */
@@ -321,6 +336,35 @@ export class ZilScriptsService extends APIService {
       version: versionId,
       window: WINDOW,
     })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Asks for the review inside the team of some scripts. */
+  async askReview(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    scripts: string[]
+  ): Promise<TZilScriptBatch> {
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/review/`, { scripts })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** The person who approves says yes, or gives it back to who writes it. */
+  async answerReview(
+    workspaceSlug: string,
+    projectId: string,
+    batchId: string,
+    scriptId: string,
+    answer: "approved" | "returned"
+  ): Promise<TZilScriptBatch> {
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/review/`, { answer })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

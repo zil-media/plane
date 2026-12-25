@@ -1056,6 +1056,14 @@
       "error_closed": "Someone already changed or retired it: the list shows how it stands now.",
       "error_person": "Someone on the team wrote it: it can't be changed this way.",
       "error_quote": "The client's words don't match what they said. Check them."
+    },
+    "script_review": {
+      "title": "Review before sending the scripts",
+      "agent": "{name} reviews first",
+      "agent_hint": "Marks what the client already told us and suggests the change. It doesn't hold back the sending.",
+      "approver": "Approves",
+      "approver_hint": "Without their approval, the script isn't sent to the client.",
+      "nobody": "Nobody"
     }
   },
   "zil_video": {
@@ -1605,6 +1613,32 @@
       "come_first": "The client still has changes waiting. Resolve them and send again.",
       "nothing_new": "You resolved everything without changing the script. To send it again, change the text",
       "no_longer": "No longer applies"
+    },
+    "check": {
+      "ask": "Ask for review ({count})",
+      "ask_again": "Ask for review again",
+      "ask_error": "We couldn't ask for the review. Try again.",
+      "answer_error": "We couldn't save your answer. Try again.",
+      "reading": "{name} is reading it",
+      "waiting": "Waiting for {name} to approve it",
+      "clear_waiting": "{agent} saw nothing to change. Waiting for {name} to approve it",
+      "approved_by": "{name} approved it. Ready to send",
+      "your_turn": "This script is waiting for your approval",
+      "your_turn_clear": "{agent} saw nothing to change. Your approval is missing",
+      "return": "Return",
+      "approve": "Approve",
+      "returned": "{count, plural, one{{name} returned it: # change left} other{{name} returned it: # changes left}}",
+      "all_done": "You took care of what {name} marked",
+      "would_read": "It would read",
+      "accept": "Accept",
+      "dismiss": "Dismiss",
+      "agent_progress": "{count, plural, one{{name} is reading # script} other{{name} is reading # scripts}}",
+      "state": {
+        "agent": "With {name}",
+        "returned": "Returned",
+        "approver": "To approve"
+      },
+      "not_asked": "Complete. Its review is still to be asked for"
     }
   }
 }

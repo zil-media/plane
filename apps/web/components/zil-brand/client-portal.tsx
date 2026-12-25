@@ -25,6 +25,7 @@ import { ZilBrandService } from "@/services/zil-brand.service";
 // local imports
 import { ZilClientInviteModal } from "./client-invite-modal";
 import { ZilPublishModal } from "./publish-modal";
+import { ZilScriptReviewers } from "./script-reviewers";
 
 const zilBrandService = new ZilBrandService();
 
@@ -177,175 +178,190 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-subtle p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Switch
-            size="sm"
-            checked={portal.enabled}
-            disabled={!isEditable || busy === "toggle"}
-            onCheckedChange={() => void run("toggle", () => setEnabled(!portal.enabled))}
-            aria-label={portal.enabled ? t("zil_brand.portal_enabled") : t("zil_brand.portal_disabled")}
-          />
-          <span className="text-13 text-primary">
-            {portal.enabled ? t("zil_brand.portal_enabled") : t("zil_brand.portal_disabled")}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canInvite && access?.can_manage && (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 rounded-md border border-subtle p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Switch
+              size="sm"
+              checked={portal.enabled}
+              disabled={!isEditable || busy === "toggle"}
+              onCheckedChange={() => void run("toggle", () => setEnabled(!portal.enabled))}
+              aria-label={portal.enabled ? t("zil_brand.portal_enabled") : t("zil_brand.portal_disabled")}
+            />
+            <span className="text-13 text-primary">
+              {portal.enabled ? t("zil_brand.portal_enabled") : t("zil_brand.portal_disabled")}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canInvite && access?.can_manage && (
+              <Button
+                stretch="auto"
+                variant="secondary"
+                size="xs"
+                icon={<Icon icon={UserPlus} />}
+                onClick={() => setInviting(true)}
+                label={t("zil_brand.client_invite_open")}
+              />
+            )}
+            {isEditable && portal.enabled && !portal.paused && (
+              <Button
+                stretch="auto"
+                variant="primary"
+                size="xs"
+                icon={<Icon icon={Send} />}
+                onClick={() => setPublishing(true)}
+                label={t("zil_brand.publish_open")}
+              />
+            )}
             <Button
               stretch="auto"
               variant="secondary"
               size="xs"
-              icon={<Icon icon={UserPlus} />}
-              onClick={() => setInviting(true)}
-              label={t("zil_brand.client_invite_open")}
+              icon={<Icon icon={Copy} />}
+              onClick={() =>
+                void copyTextToClipboard(portal.url).then(() =>
+                  setToast({ type: "success", title: t("zil_brand.portal_link_copied") })
+                )
+              }
+              label={t("zil_brand.portal_copy_link")}
             />
-          )}
-          {isEditable && portal.enabled && !portal.paused && (
-            <Button
-              stretch="auto"
-              variant="primary"
-              size="xs"
-              icon={<Icon icon={Send} />}
-              onClick={() => setPublishing(true)}
-              label={t("zil_brand.publish_open")}
-            />
-          )}
-          <Button
-            stretch="auto"
-            variant="secondary"
-            size="xs"
-            icon={<Icon icon={Copy} />}
-            onClick={() =>
-              void copyTextToClipboard(portal.url).then(() =>
-                setToast({ type: "success", title: t("zil_brand.portal_link_copied") })
-              )
-            }
-            label={t("zil_brand.portal_copy_link")}
-          />
-          {portal.enabled && (
-            <a
-              href={portal.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-13 text-accent-primary hover:underline"
-            >
-              <ExternalLink className="size-3.5" />
-              {t("zil_brand.portal_preview")}
-            </a>
-          )}
+            {portal.enabled && (
+              <a
+                href={portal.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-13 text-accent-primary hover:underline"
+              >
+                <ExternalLink className="size-3.5" />
+                {t("zil_brand.portal_preview")}
+              </a>
+            )}
+          </div>
         </div>
-      </div>
-      <p className="text-13 text-tertiary">
-        {portal.paused ? t("zil_brand.portal_paused") : t("zil_brand.portal_hint")}
-      </p>
-      {/* rounds of changes per post and the time to ask for them, from its first review */}
-      <div className="flex flex-wrap gap-4">
-        <ChangeLimit
-          key={`rounds-${portal.change_rounds}`}
-          id="portal-change-rounds"
-          label={t("zil_brand.portal_change_rounds")}
-          value={portal.change_rounds}
-          max={20}
-          disabled={!isEditable || busy === "limits"}
-          onSave={(value) =>
-            run("limits", () => setLimits({ change_rounds: value }), t("zil_brand.portal_limits_saved"))
-          }
+        <p className="text-13 text-tertiary">
+          {portal.paused ? t("zil_brand.portal_paused") : t("zil_brand.portal_hint")}
+        </p>
+        {/* rounds of changes per post and the time to ask for them, from its first review */}
+        <div className="flex flex-wrap gap-4">
+          <ChangeLimit
+            key={`rounds-${portal.change_rounds}`}
+            id="portal-change-rounds"
+            label={t("zil_brand.portal_change_rounds")}
+            value={portal.change_rounds}
+            max={20}
+            disabled={!isEditable || busy === "limits"}
+            onSave={(value) =>
+              run("limits", () => setLimits({ change_rounds: value }), t("zil_brand.portal_limits_saved"))
+            }
+          />
+          <ChangeLimit
+            key={`days-${portal.change_days}`}
+            id="portal-change-days"
+            label={t("zil_brand.portal_change_days")}
+            value={portal.change_days}
+            max={60}
+            disabled={!isEditable || busy === "limits"}
+            onSave={(value) =>
+              run("limits", () => setLimits({ change_days: value }), t("zil_brand.portal_limits_saved"))
+            }
+          />
+        </div>
+        <p className="text-11 text-placeholder">{t("zil_brand.portal_limits_hint")}</p>
+        <ZilPublishModal
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          isOpen={publishing}
+          changeRounds={portal.change_rounds}
+          changeDays={portal.change_days}
+          onClose={() => setPublishing(false)}
         />
-        <ChangeLimit
-          key={`days-${portal.change_days}`}
-          id="portal-change-days"
-          label={t("zil_brand.portal_change_days")}
-          value={portal.change_days}
-          max={60}
-          disabled={!isEditable || busy === "limits"}
-          onSave={(value) => run("limits", () => setLimits({ change_days: value }), t("zil_brand.portal_limits_saved"))}
+        <ZilClientInviteModal
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          isOpen={inviting}
+          contacts={invitable}
+          onInvited={(emails) => {
+            setPending((now) => [...now, ...emails]);
+            void refreshAccess();
+            followUp();
+          }}
+          onClose={() => setInviting(false)}
         />
-      </div>
-      <p className="text-11 text-placeholder">{t("zil_brand.portal_limits_hint")}</p>
-      <ZilPublishModal
-        workspaceSlug={workspaceSlug}
-        projectId={projectId}
-        isOpen={publishing}
-        changeRounds={portal.change_rounds}
-        changeDays={portal.change_days}
-        onClose={() => setPublishing(false)}
-      />
-      <ZilClientInviteModal
-        workspaceSlug={workspaceSlug}
-        projectId={projectId}
-        isOpen={inviting}
-        contacts={invitable}
-        onInvited={(emails) => {
-          setPending((now) => [...now, ...emails]);
-          void refreshAccess();
-          followUp();
-        }}
-        onClose={() => setInviting(false)}
-      />
-      <ConfirmDialog
-        isOpen={removeEmail !== null}
-        handleClose={() => setRemoveEmail(null)}
-        handleSubmit={removeAccess}
-        isSubmitting={busy !== null && busy === `remove-${removeEmail}`}
-        title={t("zil_brand.client_revoke_title")}
-        content={t("zil_brand.client_revoke_content", { email: removeEmail ?? "" })}
-        primaryButtonText={{ loading: t("zil_brand.client_revoking"), default: t("zil_brand.client_revoke_confirm") }}
-        secondaryButtonText={t("cancel")}
-      />
-      {portal.clients.length === 0 && waiting.length === 0 ? (
-        <p className="text-13 text-placeholder">{t("zil_brand.portal_no_clients")}</p>
-      ) : (
-        <ul className="flex flex-col divide-y divide-subtle-1">
-          {waiting.map((email) => (
-            <li key={`pending-${email}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div className="flex min-w-0 flex-col">
-                <span className="truncate text-13 text-primary">{email}</span>
-                <span className="text-11 text-tertiary">{t("zil_brand.client_inviting")}</span>
-              </div>
-            </li>
-          ))}
-          {portal.clients.map((client) => (
-            <li key={client.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div className="flex min-w-0 flex-col">
-                <span className="truncate text-13 text-primary">{client.email}</span>
-                <span className="text-11 text-tertiary">
-                  {revoking.includes(client.email) ? t("zil_brand.client_revoking") : t(STATUS_KEY[client.status])}
-                  {/* the last time they were in the portal; before it recorded visits, their last login */}
-                  {seenOf(client) && ` · ${t("zil_brand.portal_last_login")} ${seenOf(client)}`}
-                </span>
-              </div>
-              {isEditable &&
-                portal.enabled &&
-                !portal.paused &&
-                client.has_account &&
-                client.status !== "active" &&
-                !revoking.includes(client.email) && (
+        <ConfirmDialog
+          isOpen={removeEmail !== null}
+          handleClose={() => setRemoveEmail(null)}
+          handleSubmit={removeAccess}
+          isSubmitting={busy !== null && busy === `remove-${removeEmail}`}
+          title={t("zil_brand.client_revoke_title")}
+          content={t("zil_brand.client_revoke_content", { email: removeEmail ?? "" })}
+          primaryButtonText={{ loading: t("zil_brand.client_revoking"), default: t("zil_brand.client_revoke_confirm") }}
+          secondaryButtonText={t("cancel")}
+        />
+        {portal.clients.length === 0 && waiting.length === 0 ? (
+          <p className="text-13 text-placeholder">{t("zil_brand.portal_no_clients")}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-subtle-1">
+            {waiting.map((email) => (
+              <li key={`pending-${email}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div className="flex min-w-0 flex-col">
+                  <span className="truncate text-13 text-primary">{email}</span>
+                  <span className="text-11 text-tertiary">{t("zil_brand.client_inviting")}</span>
+                </div>
+              </li>
+            ))}
+            {portal.clients.map((client) => (
+              <li key={client.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div className="flex min-w-0 flex-col">
+                  <span className="truncate text-13 text-primary">{client.email}</span>
+                  <span className="text-11 text-tertiary">
+                    {revoking.includes(client.email) ? t("zil_brand.client_revoking") : t(STATUS_KEY[client.status])}
+                    {/* the last time they were in the portal; before it recorded visits, their last login */}
+                    {seenOf(client) && ` · ${t("zil_brand.portal_last_login")} ${seenOf(client)}`}
+                  </span>
+                </div>
+                {isEditable &&
+                  portal.enabled &&
+                  !portal.paused &&
+                  client.has_account &&
+                  client.status !== "active" &&
+                  !revoking.includes(client.email) && (
+                    <Button
+                      stretch="auto"
+                      variant="ghost"
+                      size="xs"
+                      icon={<Icon icon={Mail} />}
+                      disabled={busy === client.id}
+                      onClick={() => void run(client.id, () => resendInvite(client.id), t("zil_brand.portal_resent"))}
+                      label={t("zil_brand.portal_resend")}
+                    />
+                  )}
+                {canInvite && access?.can_manage && inviteOf(client.email) && !revoking.includes(client.email) && (
                   <Button
                     stretch="auto"
                     variant="ghost"
                     size="xs"
-                    icon={<Icon icon={Mail} />}
-                    disabled={busy === client.id}
-                    onClick={() => void run(client.id, () => resendInvite(client.id), t("zil_brand.portal_resent"))}
-                    label={t("zil_brand.portal_resend")}
+                    icon={<Icon icon={UserMinus} />}
+                    disabled={busy !== null}
+                    onClick={() => setRemoveEmail(client.email)}
+                    label={t("zil_brand.client_revoke")}
                   />
                 )}
-              {canInvite && access?.can_manage && inviteOf(client.email) && !revoking.includes(client.email) && (
-                <Button
-                  stretch="auto"
-                  variant="ghost"
-                  size="xs"
-                  icon={<Icon icon={UserMinus} />}
-                  disabled={busy !== null}
-                  onClick={() => setRemoveEmail(client.email)}
-                  label={t("zil_brand.client_revoke")}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {portal.script_review && (
+        <ZilScriptReviewers
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          reviewers={portal.script_review}
+          disabled={!isEditable || busy === "limits"}
+          onChange={(change) =>
+            void run("limits", () => setLimits({ script_review: change }), t("zil_brand.portal_limits_saved"))
+          }
+        />
       )}
     </div>
   );
