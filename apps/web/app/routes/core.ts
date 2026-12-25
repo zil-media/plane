@@ -425,7 +425,7 @@ export const coreRoutes: RouteConfigEntry[] = [
   route(":workspaceSlug/analytics", "routes/redirects/core/analytics.tsx"),
 
   // Zil brand redirect: /:workspaceSlug/projects/:projectId/brand
-  // → /:workspaceSlug/projects/:projectId/brand/knowledge
+  // → /:workspaceSlug/projects/:projectId/brand/team
   route(":workspaceSlug/projects/:projectId/brand", "routes/redirects/core/brand.tsx"),
 
   // API tokens redirect: /:workspaceSlug/settings/api-tokens

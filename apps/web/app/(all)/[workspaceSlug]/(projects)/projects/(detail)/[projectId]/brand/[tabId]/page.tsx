@@ -24,8 +24,8 @@ import type { Route } from "./+types/page";
 
 /** The sub-pages of the "Marca" tab, each with its own address. The project's guests get two of them. */
 const BRAND_TABS = [
-  { key: "knowledge", label: "zil_brand.knowledge.title", teamOnly: true, content: ZilBrandKnowledge },
   { key: "team", label: "zil_brand.team", teamOnly: false, content: ZilBrandTeam },
+  { key: "knowledge", label: "zil_brand.knowledge.title", teamOnly: true, content: ZilBrandKnowledge },
   { key: "portal", label: "zil_brand.portal", teamOnly: true, content: ZilClientPortalSection },
   { key: "assets", label: "zil_brand.assets", teamOnly: false, content: ZilBrandAssets },
 ];

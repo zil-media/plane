@@ -10,5 +10,5 @@ import type { Route } from "./+types/brand";
 /** In place of `/brand` in the history: a redirect of the loader leaves it there, and going back returns to it. */
 export default function Brand({ params }: Route.ComponentProps) {
   const { workspaceSlug, projectId } = params;
-  return <Navigate to={`/${workspaceSlug}/projects/${projectId}/brand/knowledge/`} replace />;
+  return <Navigate to={`/${workspaceSlug}/projects/${projectId}/brand/team/`} replace />;
 }
