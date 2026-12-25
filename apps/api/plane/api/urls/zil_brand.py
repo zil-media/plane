@@ -15,8 +15,10 @@ from plane.api.views.zil_brand import (
     ApiBrandKnowledgeRetireEndpoint,
     ApiBrandNewsEndpoint,
     ApiBrandPassEndpoint,
+    ApiBrandReviewsEndpoint,
     ApiBrandScriptCommentsEndpoint,
     ApiBrandScriptEndpoint,
+    ApiBrandScriptReviewEndpoint,
     ApiBrandScriptsEndpoint,
     ApiZilBrandsEndpoint,
 )
@@ -48,6 +50,12 @@ urlpatterns = [
         ApiBrandScriptCommentsEndpoint.as_view(),
         name="api-brand-script-comments",
     ),
+    path(
+        f"{BRAND}/scripts/<uuid:script_id>/review/",
+        ApiBrandScriptReviewEndpoint.as_view(),
+        name="api-brand-script-review",
+    ),
+    path(f"{BRAND}/reviews/", ApiBrandReviewsEndpoint.as_view(), name="api-brand-reviews"),
     path(f"{BRAND}/calendar/", ApiBrandCalendarEndpoint.as_view(), name="api-brand-calendar"),
     path(f"{BRAND}/calls/", ApiBrandCallsEndpoint.as_view(), name="api-brand-calls"),
     path(f"{BRAND}/files/", ApiBrandFilesEndpoint.as_view(), name="api-brand-files"),

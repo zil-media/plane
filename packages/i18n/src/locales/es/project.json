@@ -1063,7 +1063,9 @@
       "agent_hint": "Marca lo que el cliente ya nos dijo y sugiere el cambio. No frena el envío.",
       "approver": "Aprueba",
       "approver_hint": "Sin su aprobación, el guion no se le manda al cliente.",
-      "nobody": "Nadie"
+      "nobody": "Nadie",
+      "rounds": "Vueltas internas",
+      "rounds_hint": "Cuántas veces puede leer {name} cada guion. Después pasa a quien aprueba, con lo que haya quedado abierto."
     }
   },
   "zil_video": {
@@ -1556,7 +1558,8 @@
       "changed": "{count, plural, one{Un guion cambió en otra pantalla: releelo y volvé a enviarlo.} other{# guiones cambiaron en otra pantalla: releelos y volvé a enviarlos.}}",
       "to_fix": "{count, plural, one{Un guion quedó: tiene cambios que pidió el cliente sin resolver.} other{# guiones quedaron: tienen cambios que pidió el cliente sin resolver.}}",
       "missing": "{count, plural, one{A un guion le falta algo para estar listo.} other{A # guiones les falta algo para estar listos.}}",
-      "already": "{count, plural, one{Un guion ya lo tiene el cliente tal como está.} other{# guiones ya los tiene el cliente tal como están.}}"
+      "already": "{count, plural, one{Un guion ya lo tiene el cliente tal como está.} other{# guiones ya los tiene el cliente tal como están.}}",
+      "unapproved": "{count, plural, one{A un guion le falta la aprobación.} other{A # guiones les falta la aprobación.}}"
     },
     "document_placeholder": "Escribí el guion. Con «Insertar» sumás tramos, preguntas para el cliente o referencias",
     "client_sees": "El cliente ve",
@@ -1638,7 +1641,14 @@
         "returned": "Devuelto",
         "approver": "Por aprobar"
       },
-      "not_asked": "Completo. Falta pedir la revisión"
+      "not_asked": "Completo. Falta pedir la revisión",
+      "left_waiting": "{count, plural, one{{agent} dejó # comentario abierto} other{{agent} dejó # comentarios abiertos}}. Falta que lo apruebe {name}",
+      "clear_ready": "{name} no vio nada para cambiar. Listo para enviar",
+      "left_ready": "{count, plural, one{{name} dejó # comentario abierto} other{{name} dejó # comentarios abiertos}}. Podés enviarlo",
+      "your_turn_left": "{count, plural, one{{agent} dejó # comentario abierto} other{{agent} dejó # comentarios abiertos}}. Falta tu aprobación",
+      "pass_on": "Pasárselo a {name}",
+      "say_why": "Comentá en el texto qué hay que cambiar y después devolvelo.",
+      "changed": "Alguien cambió este guion mientras lo leías. Releelo y volvé a responder."
     }
   }
 }

@@ -121,6 +121,7 @@ from .zil_brand import (
     ZilClientStatesTemplate,
     ZilScript,
     ZilScriptBatch,
+    ZilScriptCheck,
     ZilScriptComment,
     ZilScriptVerdict,
     ZilScriptVersion,

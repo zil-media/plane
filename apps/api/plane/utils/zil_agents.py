@@ -18,13 +18,24 @@ import re
 from django.db.models import Q
 
 # Module imports
-from plane.db.models import BotTypeEnum, Project, ProjectMember, WorkspaceMember, ZilBrandProject
+from plane.db.models import BotTypeEnum, Project, ProjectMember, User, WorkspaceMember, ZilBrandProject
 
 AGENT_MAX_PROJECT_ROLE = 15  # Member — an agent is never a project admin
 
 
 def is_agent(user):
     return bool(user and user.is_bot and user.bot_type == BotTypeEnum.ZIL_AGENT)
+
+
+def project_agents(project_id):
+    """The agents who are active members of a project."""
+    return User.objects.filter(
+        is_bot=True,
+        bot_type=BotTypeEnum.ZIL_AGENT,
+        is_active=True,
+        member_project__project_id=project_id,
+        member_project__is_active=True,
+    ).distinct()
 
 
 def names_agent(agent, text):

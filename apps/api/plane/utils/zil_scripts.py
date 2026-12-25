@@ -523,9 +523,16 @@ def outcome(issue):
     return "unpublished" if issue.external_source == HISTORY_SOURCE else None
 
 
-def team_script(script, clients=None, comments=None, loaded_at=None):
+NOT_READ = object()
+
+
+def team_script(script, clients=None, comments=None, loaded_at=None, check=NOT_READ):
     """A script for the panel. `comments` ({script id: [comment]}) when the caller already has them, and
-    `loaded_at` when it read the script a while ago."""
+    `loaded_at` when it read the script a while ago. The same with `check`, its review inside the team."""
+    from plane.utils.zil_script_check import check_json, last_checks, reviewers_of
+
+    if check is NOT_READ:
+        check = check_json(script, last_checks([script]).get(script.id), reviewers_of(script.project_id))
     content = script.content or {}
     issue = script.issue
     sent = last_sent(script) if script.status == ZilScript.CHANGES else None
@@ -549,6 +556,8 @@ def team_script(script, clients=None, comments=None, loaded_at=None):
         "version": script.version,
         # edited after it reached the client: "Enviar" sends it as the next version
         "unsent_changes": unsent_changes(script),
+        # where its review inside the team is, before the client gets it (None until someone asks for it)
+        "check": check,
         "open_comments": _open_comments(script, clients if clients is not None else _client_ids(script.project_id)),
         # what they asked for, to read it next to the text (the same is in the post's comments)
         "client_feedback": _client_feedback(script, sent),
@@ -572,14 +581,20 @@ def team_batch(batch):
         )
     )
     comments = comments_of(scripts)
+    from plane.utils.zil_script_check import check_json, last_checks, reviewers_of
     from plane.utils.zil_shoots import batch_shoot
+
+    checks, who = last_checks(scripts), reviewers_of(batch.project_id)
 
     shoot, pending = batch_shoot(batch)
     return {
         "id": str(batch.id),
         "title": batch.title,
         "created_at": batch.created_at.isoformat(),
-        "scripts": [team_script(script, clients, comments, loaded_at) for script in scripts],
+        "scripts": [
+            team_script(script, clients, comments, loaded_at, check_json(script, checks.get(script.id), who))
+            for script in scripts
+        ],
         # its tanda ("Armar tanda") and how many approved scripts are in no tanda yet
         "shoot": shoot,
         "approved_pending": pending,
@@ -812,6 +827,8 @@ def update_script(script, data, user, record=True):
 
 
 def _write(script, content, code, script_date, seen, user, record, window):
+    from plane.utils.zil_script_check import keep_approval
+
     issue = script.issue
     with transaction.atomic():
         # Claude can take seconds: whoever saved meanwhile is there now, and the next save waits for this one
@@ -833,6 +850,7 @@ def _write(script, content, code, script_date, seen, user, record, window):
         _sync_labels(issue, content, before)
         if record and (moved or not _same_text(before, content)):
             _record_edit(script, content, user, window)
+        keep_approval(script, before, user)
 
 
 def notify_clients_scripts(project, batch, count):
@@ -899,11 +917,15 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
     copy: the client sees that, not the text the team keeps editing. A script with something the client
     asked for still to take care of stays (they may have asked after the panel loaded), and so does one whose
     text changed after the sender last saw it (`seen`: {script id: when their panel loaded it}). Returns how
-    many went, and how many stayed for each reason: {to_fix, changed, missing, already}. Raises ScriptError
+    many went, and how many stayed for each reason: {to_fix, changed, missing, already, unapproved}: where someone
+    approves the scripts, only they send one without having approved it. Raises ScriptError
     when the brand's portal is off, or when what the client asked for is why none went."""
+    from plane.utils.zil_script_check import approve, is_approved, last_checks, reviewers_of
+
     project = batch.project
     if _portal_mapping(project.id) is None:
         raise ScriptError("The client portal is off for this brand", code="portal_off")
+    who = reviewers_of(project.id)
     ids = {str(value) for value in script_ids or []}
     _name_untitled(batch, ids, user)
     now = timezone.now()
@@ -921,7 +943,8 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
         guion = _state(project, SCRIPT_STATE)
         # a post already in Metricool keeps its state, whatever happens to its script
         scheduled = held([script.issue_id for script in scripts], STATE)
-        stayed = {"to_fix": len(to_fix), "changed": 0, "missing": 0, "already": 0}
+        stayed = {"to_fix": len(to_fix), "changed": 0, "missing": 0, "already": 0, "unapproved": 0}
+        checks = last_checks(chosen)
         for script in chosen:
             if script.id in to_fix:
                 continue
@@ -935,6 +958,12 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
             if script.status != ZilScript.DRAFT and not unsent_changes(script, sent_copy):
                 stayed["already"] += 1
                 continue
+            check = checks.get(script.id)
+            if who.approver is not None and not is_approved(script, check, who):
+                if who.approver.id != user.id:
+                    stayed["unapproved"] += 1
+                    continue
+                approve(script, user, check)
             number = (sent_copy.number or 0) + 1 if sent_copy else 1
             ZilScriptVersion.objects.create(
                 script=script,

@@ -69,13 +69,16 @@ export type TZilScriptComment = {
 };
 
 /** Where the script is in the review inside the team, before the client gets it: with the agent, returned to
- * who writes it, waiting for the person who approves, or approved by them. */
+ * who writes it, waiting for the person who approves, approved by them, or read by the agent of a brand where
+ * nobody approves. */
 export type TZilScriptCheck = {
-  state: "agent" | "returned" | "approver" | "approved";
-  /** who has it or, once it is returned or approved, who did it */
+  state: "agent" | "returned" | "approver" | "approved" | "read";
+  /** who has it or, once it is returned, approved or read, who did it */
   by: string;
-  /** the agent that read this text and had nothing to say */
-  clear_by?: string;
+  /** the agent that already read it */
+  read_by: string | null;
+  /** the comments it was returned for, or that the agent leaves open to who approves */
+  marks: string[];
   at: string;
 };
 
@@ -161,6 +164,7 @@ export type TZilScriptBatch = {
   changed?: number;
   missing?: number;
   already?: number;
+  unapproved?: number;
 };
 
 /** A new batch; `already_saved` when it's the one an import had been saved as before. */
@@ -342,14 +346,15 @@ export class ZilScriptsService extends APIService {
       });
   }
 
-  /** Asks for the review inside the team of some scripts. */
+  /** Asks for the review inside the team of some scripts; `straight`: from who approves, without the agent. */
   async askReview(
     workspaceSlug: string,
     projectId: string,
     batchId: string,
-    scripts: string[]
+    scripts: string[],
+    straight = false
   ): Promise<TZilScriptBatch> {
-    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/review/`, { scripts })
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/review/`, { scripts, straight })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -361,10 +366,15 @@ export class ZilScriptsService extends APIService {
     workspaceSlug: string,
     projectId: string,
     batchId: string,
-    scriptId: string,
+    script: TZilScript,
     answer: "approved" | "returned"
   ): Promise<TZilScriptBatch> {
-    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${scriptId}/review/`, { answer })
+    return this.post(`${this.base(workspaceSlug, projectId)}/${batchId}/scripts/${script.id}/review/`, {
+      answer,
+      // they answer about the text they read
+      loaded_at: script.loaded_at,
+      window: WINDOW,
+    })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

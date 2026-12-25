@@ -353,13 +353,11 @@ def restore(zil_brand_id, pk, user):
     return row
 
 
-def backing(zil_brand_id, ids, user):
-    """The facts a comment says it rests on: current ones of this brand. An agent always names some."""
+def backing(zil_brand_id, ids):
+    """The facts a comment says it rests on: current ones of this brand."""
     if not isinstance(ids, (list, type(None))):
         raise KnowledgeError("knowledge must be a list of ids", "invalid")
     wanted = {str(value) for value in ids or []}
-    if not wanted and is_agent(user):
-        raise KnowledgeError("Say which knowledge backs the comment", "knowledge_missing", 422)
     rows = list(
         ZilBrandKnowledge.objects.filter(
             zil_brand_id=zil_brand_id,

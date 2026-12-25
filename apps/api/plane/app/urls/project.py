@@ -72,9 +72,11 @@ from plane.app.views.project.zil_scripts import (
     ZilScriptImportEndpoint,
     ZilScriptImportTemplateEndpoint,
     ZilScriptBatchScriptsEndpoint,
+    ZilScriptBatchReviewEndpoint,
     ZilScriptBatchSendEndpoint,
     ZilScriptBatchShootEndpoint,
     ZilScriptDetailEndpoint,
+    ZilScriptReviewEndpoint,
     ZilScriptVersionsEndpoint,
     VideoCoverEndpoint,
 )
@@ -149,6 +151,16 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/send/",
         ZilScriptBatchSendEndpoint.as_view(),
         name="zil-script-batch-send",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/review/",
+        ZilScriptBatchReviewEndpoint.as_view(),
+        name="zil-script-batch-review",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/scripts/<uuid:script_id>/review/",
+        ZilScriptReviewEndpoint.as_view(),
+        name="zil-script-review",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-scripts/<uuid:batch_id>/shoot/",

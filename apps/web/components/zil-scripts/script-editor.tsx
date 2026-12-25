@@ -39,7 +39,7 @@ import type { TZilScript, TZilScriptComment } from "@/services/zil-scripts.servi
 // local imports
 import { ZilScriptComments } from "./script-comments";
 import { ZilScriptDetails } from "./script-details";
-import { commentsOf, documentOf, missingOf, openReturns, passageOf, textKey } from "./script-document";
+import { commentsOf, documentOf, missingOf, marksOf, openMarks, passageOf, textKey } from "./script-document";
 import { ZilScriptToolbar } from "./script-toolbar";
 
 /** How a commented passage looks in the text: the client's, the team's, and the picked one stronger. */
@@ -56,6 +56,7 @@ function StatusLine({ script, toReview }: { script: TZilScript; toReview: boolea
   const missing = missingOf(script);
   // the review inside the team, while the client doesn't have this text
   const check = script.status === "draft" || script.unsent_changes ? script.check : null;
+  const left = openMarks(script).length;
   const [Icon, tone, text] =
     check?.state === "agent" || check?.state === "approver"
       ? [
@@ -64,47 +65,58 @@ function StatusLine({ script, toReview }: { script: TZilScript; toReview: boolea
           t(
             check.state === "agent"
               ? "zil_scripts.check.reading"
-              : check.clear_by
-                ? "zil_scripts.check.clear_waiting"
-                : "zil_scripts.check.waiting",
-            { name: check.by, agent: check.clear_by ?? "" }
+              : !check.read_by
+                ? "zil_scripts.check.waiting"
+                : left > 0
+                  ? "zil_scripts.check.left_waiting"
+                  : "zil_scripts.check.clear_waiting",
+            { name: check.by, agent: check.read_by ?? "", count: left }
           ),
         ]
       : check?.state === "approved" && missing.length === 0
         ? [Check, "text-success-primary", t("zil_scripts.check.approved_by", { name: check.by })]
-        : script.outcome === "published" && !script.unsent_changes
+        : check?.state === "read" && missing.length === 0
           ? [
               Check,
               "text-success-primary",
-              script.publish_date
-                ? t("zil_scripts.published_hint", { date: renderFormattedDate(script.publish_date) ?? "" })
-                : t("zil_scripts.status.published"),
+              t(left > 0 ? "zil_scripts.check.left_ready" : "zil_scripts.check.clear_ready", {
+                name: check.by,
+                count: left,
+              }),
             ]
-          : script.outcome === "unpublished"
-            ? [Clock, "text-tertiary", t("zil_scripts.unpublished_hint")]
-            : script.status === "discarded"
-              ? [X, "text-tertiary", t("zil_scripts.discarded_hint")]
-              : script.unsent_changes && script.status !== "draft"
-                ? [
-                    Send,
-                    "text-accent-primary",
-                    t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 }),
-                  ]
-                : missing.length > 0
+          : script.outcome === "published" && !script.unsent_changes
+            ? [
+                Check,
+                "text-success-primary",
+                script.publish_date
+                  ? t("zil_scripts.published_hint", { date: renderFormattedDate(script.publish_date) ?? "" })
+                  : t("zil_scripts.status.published"),
+              ]
+            : script.outcome === "unpublished"
+              ? [Clock, "text-tertiary", t("zil_scripts.unpublished_hint")]
+              : script.status === "discarded"
+                ? [X, "text-tertiary", t("zil_scripts.discarded_hint")]
+                : script.unsent_changes && script.status !== "draft"
                   ? [
-                      CircleAlert,
-                      "text-warning-primary",
-                      missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · "),
+                      Send,
+                      "text-accent-primary",
+                      t("zil_scripts.unsent_hint", { version: script.version, next: script.version + 1 }),
                     ]
-                  : script.status === "review"
-                    ? [Clock, "text-accent-primary", t("zil_scripts.waiting_client", { version: script.version })]
-                    : toReview
-                      ? [Check, "text-tertiary", t("zil_scripts.check.not_asked")]
-                      : [
-                          Check,
-                          "text-success-primary",
-                          t(script.status === "approved" ? "zil_scripts.approved_hint" : "zil_scripts.ready"),
-                        ];
+                  : missing.length > 0
+                    ? [
+                        CircleAlert,
+                        "text-warning-primary",
+                        missing.map((item) => t(`zil_scripts.missing.${item}`)).join(" · "),
+                      ]
+                    : script.status === "review"
+                      ? [Clock, "text-accent-primary", t("zil_scripts.waiting_client", { version: script.version })]
+                      : toReview
+                        ? [Check, "text-tertiary", t("zil_scripts.check.not_asked")]
+                        : [
+                            Check,
+                            "text-success-primary",
+                            t(script.status === "approved" ? "zil_scripts.approved_hint" : "zil_scripts.ready"),
+                          ];
   return (
     <span className={cn("flex min-w-0 items-center gap-1.5 text-12", tone)}>
       <Icon className="size-3.5 flex-shrink-0" aria-hidden="true" />
@@ -157,6 +169,7 @@ function CheckBar({
   script,
   comments,
   approves,
+  approver,
   onNext,
   onAsk,
   onAnswer,
@@ -165,22 +178,41 @@ function CheckBar({
   comments: TZilScriptComment[];
   /** the person looking is who approves */
   approves: boolean;
+  /** who approves the brand's scripts, if someone does */
+  approver?: string;
   onNext: () => void;
-  onAsk: () => void;
+  onAsk: (straight?: boolean) => void;
   onAnswer: (answer: "approved" | "returned") => void;
 }) {
   const { t } = useTranslation();
   const { check } = script;
   if (!check || !(script.status === "draft" || script.unsent_changes)) return null;
+  const round = marksOf({ ...script, comments });
+  const open = round.filter((comment) => !comment.resolved).length;
   if (check.state === "approver" && approves)
     return (
       <div className="flex items-center gap-2 border-b border-subtle bg-surface-1 px-6 py-2.5">
         <UserCheck className="size-4 flex-shrink-0 text-accent-primary" aria-hidden="true" />
         <p className="flex-1 text-13 font-medium text-primary">
-          {t(check.clear_by ? "zil_scripts.check.your_turn_clear" : "zil_scripts.check.your_turn", {
-            agent: check.clear_by ?? "",
-          })}
+          {t(
+            !check.read_by
+              ? "zil_scripts.check.your_turn"
+              : open > 0
+                ? "zil_scripts.check.your_turn_left"
+                : "zil_scripts.check.your_turn_clear",
+            { agent: check.read_by ?? "", count: open }
+          )}
         </p>
+        {open > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            stretch="auto"
+            icon={<ArrowDown className="size-3.5" />}
+            label={t("zil_scripts.comments.next")}
+            onClick={onNext}
+          />
+        )}
         <Button
           variant="secondary"
           size="sm"
@@ -199,15 +231,7 @@ function CheckBar({
         />
       </div>
     );
-  if (check.state !== "returned") return null;
-  const round = comments.filter(
-    (comment) =>
-      comment.from === "team" &&
-      comment.agent &&
-      (!comment.resolved || Date.parse(comment.resolved.at) > Date.parse(check.at))
-  );
-  const open = round.filter((comment) => !comment.resolved).length;
-  if (round.length === 0) return null;
+  if (check.state !== "returned" || round.length === 0) return null;
   return (
     <ProgressBar
       title={
@@ -218,6 +242,15 @@ function CheckBar({
       done={round.length - open}
       total={round.length}
     >
+      {open > 0 && approver && check.by !== approver && (
+        <Button
+          variant="ghost"
+          size="sm"
+          stretch="auto"
+          label={t("zil_scripts.check.pass_on", { name: approver })}
+          onClick={() => onAsk(true)}
+        />
+      )}
       {open > 0 ? (
         <Button
           variant="secondary"
@@ -234,7 +267,7 @@ function CheckBar({
           stretch="auto"
           icon={<UserCheck className="size-3.5" />}
           label={t("zil_scripts.check.ask_again")}
-          onClick={onAsk}
+          onClick={() => onAsk()}
         />
       )}
     </ProgressBar>
@@ -377,9 +410,10 @@ type Props = {
   onSend: () => void;
   /** the review inside the team: whether the person approves, asking for it again and answering it */
   approves: boolean;
+  approver?: string;
   /** complete, and still to be approved before it can go to the client */
   toReview: boolean;
-  onAsk: () => void;
+  onAsk: (straight?: boolean) => void;
   onAnswer: (answer: "approved" | "returned") => void;
 };
 
@@ -482,11 +516,10 @@ export function ZilScriptEditor(props: Props) {
     target?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
   const next = (after?: string) => {
-    const returned = new Set(openReturns(latest.current).map((comment) => comment.id));
+    const marked = new Set(openMarks(latest.current).map((comment) => comment.id));
     const waiting = orderBy(
       commentsOf(latest.current).filter(
-        (comment) =>
-          (comment.from === "client" || returned.has(comment.id)) && !comment.resolved && comment.id !== after
+        (comment) => (comment.from === "client" || marked.has(comment.id)) && !comment.resolved && comment.id !== after
       ),
       (comment) => textComments.elementOf(comment.id)?.getBoundingClientRect().top ?? 0
     );
@@ -585,6 +618,7 @@ export function ZilScriptEditor(props: Props) {
           script={script}
           comments={comments}
           approves={props.approves}
+          approver={props.approver}
           onNext={() => next()}
           onAsk={props.onAsk}
           onAnswer={props.onAnswer}
@@ -608,6 +642,15 @@ export function ZilScriptEditor(props: Props) {
                 !(script.check?.state === "returned" || (props.approves && script.check?.state === "approver")) && (
                   <StatusLine script={script} toReview={props.toReview} />
                 )}
+              {script.check?.state === "agent" && props.approver && (
+                <button
+                  type="button"
+                  onClick={() => props.onAsk(true)}
+                  className="text-12 whitespace-nowrap text-tertiary underline-offset-2 hover:underline"
+                >
+                  {t("zil_scripts.check.pass_on", { name: props.approver })}
+                </button>
+              )}
             </div>
             <div className="flex w-full">
               <TextArea

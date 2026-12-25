@@ -10,6 +10,9 @@ POST /api/zil/sync/brand-projects/. The brand → project mapping lives here, ne
 `Project.external_id` (that one belongs to the ERP entity links).
 """
 
+# Python imports
+import uuid
+
 # Django imports
 from django.conf import settings
 from django.db import models
@@ -317,6 +320,13 @@ class ZilClientPortal(BaseModel):
     # Friday) from its first review to ask for them (0: no limit), set in the "Marca" tab
     change_rounds = models.PositiveSmallIntegerField(default=1)
     change_days = models.PositiveSmallIntegerField(default=7)
+    # who reads the scripts before the client does: the brand's agent, up to `script_rounds` times each, and
+    # then the person without whose approval none is sent (see ZilScriptCheck)
+    script_agent = models.BooleanField(default=False)
+    script_rounds = models.PositiveSmallIntegerField(default=2)
+    script_approver = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     class Meta:
         verbose_name = "Zil Client Portal"
@@ -649,6 +659,8 @@ class ZilScriptComment(BaseModel):
     resolved_quote = models.TextField(null=True, blank=True)
     # what the brand already said that backs it (an agent's comment always has some)
     knowledge = models.ManyToManyField(ZilBrandKnowledge, blank=True, related_name="script_comments")
+    # what would read in place of the passage, ready to be accepted (an agent's)
+    suggestion = models.TextField(blank=True, default="")
 
     class Meta:
         verbose_name = "Zil Script Comment"
@@ -658,6 +670,50 @@ class ZilScriptComment(BaseModel):
 
     def __str__(self):
         return f"{self.script_id} {'client' if self.from_client else 'team'}: {self.text[:40]}"
+
+
+class ZilScriptCheck(BaseModel):
+    """One time a script was handed over for its review inside the team, before the client gets it. The last
+    one says where the script is (`stage`): "agent" is reading it, it was "returned" to who writes it, it
+    waits for the "approver", or it is "approved".
+
+    `content` is the text as it was handed over: what the agent reads the next one against. Once it is
+    approved it is the text they approved. `marks` are the comments it was returned for or, when the agent
+    had no more rounds, those it leaves to the approver."""
+
+    AGENT = "agent"
+    RETURNED = "returned"
+    APPROVER = "approver"
+    APPROVED = "approved"
+
+    script = models.ForeignKey(ZilScript, on_delete=models.CASCADE, related_name="checks")
+    # the scripts handed over together: what comes out of them is told once
+    asked = models.UUIDField(default=uuid.uuid4, db_index=True)
+    asked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    stage = models.CharField(max_length=16)
+    content = models.JSONField(default=dict)
+    # the agent it was handed to (none when it went straight to the approver) and when it finished
+    reader = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    read_at = models.DateTimeField(null=True, blank=True)
+    # the person who returned or approved it
+    answered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    answered_at = models.DateTimeField(null=True, blank=True)
+    marks = models.JSONField(default=list)
+
+    class Meta:
+        verbose_name = "Zil Script Check"
+        verbose_name_plural = "Zil Script Checks"
+        db_table = "zil_script_checks"
+        ordering = ("created_at",)
+
+    def __str__(self):
+        return f"{self.script_id} {self.stage}"
 
 
 class ZilPortalVisit(BaseModel):

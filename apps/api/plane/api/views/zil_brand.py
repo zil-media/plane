@@ -36,6 +36,7 @@ from plane.utils.zil_brand_knowledge import (
     replace,
     retire,
 )
+from plane.utils.zil_script_check import finish_reading, to_read
 from plane.utils.zil_script_comments import comments_of
 from plane.utils.zil_scripts import ScriptError
 
@@ -126,7 +127,7 @@ class ApiBrandScriptEndpoint(AgentBrandAPIView):
 
 
 class ApiBrandScriptCommentsEndpoint(AgentBrandAPIView):
-    """POST {id, quote, nth?, text, knowledge} → a comment beside that passage, for the team; or
+    """POST {id, quote, nth?, text, knowledge?, suggestion?} → a comment beside that passage, for the team; or
     {id, parent, text} → a reply. Answers {comments}: all of the script's."""
 
     @on_brand
@@ -139,6 +140,28 @@ class ApiBrandScriptCommentsEndpoint(AgentBrandAPIView):
         except ScriptError as exc:
             return Response({"error": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"comments": comments_of([script]).get(script.id, [])}, status=status.HTTP_201_CREATED)
+
+
+class ApiBrandReviewsEndpoint(AgentBrandAPIView):
+    """GET → {scripts}: those the team handed to the caller to read before the client gets them."""
+
+    @on_brand
+    def get(self, request, mapping):
+        return Response({"scripts": to_read(mapping.project, request.user)})
+
+
+class ApiBrandScriptReviewEndpoint(AgentBrandAPIView):
+    """POST {standing?: [comment ids]} → the caller is done reading it → {went, approver, mail}."""
+
+    @on_brand
+    def post(self, request, mapping, script_id):
+        script = find_script(mapping.project, script_id)
+        if script is None:
+            return _no_script()
+        try:
+            return Response(finish_reading(script, request.data, request.user))
+        except ScriptError as exc:
+            return Response({"error": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class ApiBrandCalendarEndpoint(AgentBrandAPIView):

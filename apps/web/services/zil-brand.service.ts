@@ -369,7 +369,7 @@ export class ZilBrandService extends APIService {
     workspaceSlug: string,
     projectId: string,
     limits: Partial<Pick<TZilPortalSettings, "change_rounds" | "change_days">> & {
-      script_review?: { agent?: boolean; approver?: string | null };
+      script_review?: { agent?: boolean; rounds?: number; approver?: string | null };
     }
   ): Promise<TZilPortalSettings> {
     return this.patch(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/`, limits)

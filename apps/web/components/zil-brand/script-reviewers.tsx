@@ -13,20 +13,22 @@ import type { TZilScriptReviewers } from "@plane/types";
 import { getFileURL } from "@plane/utils";
 // hooks
 import { useZilProjectBrand } from "@/hooks/use-zil-brands";
+// local imports
+import { ChangeLimit } from "./change-limit";
 
 type Props = {
   workspaceSlug: string;
   projectId: string;
   reviewers: TZilScriptReviewers;
   disabled: boolean;
-  onChange: (change: { agent?: boolean; approver?: string | null }) => void;
+  onChange: (change: { agent?: boolean; rounds?: number; approver?: string | null }) => void;
 };
 
 /** Who reads the scripts before they go to the client: first the agent, then the person who approves. */
 export function ZilScriptReviewers({ workspaceSlug, projectId, reviewers, disabled, onChange }: Props) {
   const { t } = useTranslation();
   const { data } = useZilProjectBrand(workspaceSlug, projectId);
-  const { agent, approver } = reviewers;
+  const { agent, rounds, approver } = reviewers;
   const options: MemberOption[] = (data?.ops.team ?? []).map((person) => ({
     id: person.id,
     display_name: person.display_name,
@@ -49,6 +51,23 @@ export function ZilScriptReviewers({ workspaceSlug, projectId, reviewers, disabl
             <span className="text-13 text-secondary">{t("zil_brand.script_review.agent", { name: agent.name })}</span>
             <span className="text-11 text-placeholder">{t("zil_brand.script_review.agent_hint")}</span>
           </div>
+        </div>
+      )}
+      {agent?.on && (
+        <div className="flex flex-col gap-1">
+          <ChangeLimit
+            key={rounds}
+            id="script-review-rounds"
+            label={t("zil_brand.script_review.rounds")}
+            value={rounds}
+            min={1}
+            max={5}
+            disabled={disabled}
+            onSave={(value) => onChange({ rounds: value })}
+          />
+          <span className="text-11 text-placeholder">
+            {t("zil_brand.script_review.rounds_hint", { name: agent.name })}
+          </span>
         </div>
       )}
       <div className="flex flex-col gap-1">

@@ -149,10 +149,11 @@ export type TZilPortalClientAccess = {
   last_visit: string | null;
 };
 
-/** Who reads a brand's scripts before the client does: the agent leaves suggestions and holds nothing back;
- * without the approval of the person, a script isn't sent. */
+/** Who reads a brand's scripts before the client does: the agent leaves suggestions, reads each one `rounds`
+ * times at most and holds nothing back; without the approval of the person, a script isn't sent. */
 export type TZilScriptReviewers = {
   agent: { name: string; on: boolean } | null;
+  rounds: number;
   approver: { id: string; name: string } | null;
 };
 

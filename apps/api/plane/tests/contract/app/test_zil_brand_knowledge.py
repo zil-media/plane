@@ -30,7 +30,9 @@ from plane.db.models import (
     ZilBrandKnowledge,
     ZilBrandPass,
     ZilBrandProject,
+    ZilClientPortal,
     ZilScript,
+    ZilScriptCheck,
     ZilScriptComment,
     ZilScriptVersion,
 )
@@ -140,6 +142,14 @@ def refused(response, status, code):
     assert (response.status_code, response.data["code"]) == (status, code), response.data
 
 
+def handed_over(script):
+    """The team asked Bruno to read it: only then does he comment on it."""
+    ZilClientPortal.objects.filter(project__zil_scripts=script["id"]).update(script_agent=True)
+    if not ZilScriptCheck.objects.filter(script_id=script["id"]).exists():
+        reader = User.objects.get(email="bruno.agent@zil.global")
+        ZilScriptCheck.objects.create(script_id=script["id"], stage=ZilScriptCheck.AGENT, reader=reader)
+
+
 def script_with(cm, workspace, project, body_html="", **extra):
     batch = new_batch(cm, workspace, project, count=1)
     return batch, save(cm, workspace, project, batch, write(batch["scripts"][0], body_html=body_html, **extra))
@@ -216,6 +226,7 @@ class TestWhoReadsIt:
             "text": "OJO interno",
             "knowledge": [item["id"]],
         }
+        handed_over(script)
         post(agent, api(kfc.project, f"scripts/{script['id']}/comments/"), body)
 
         for url in (portal_url(kfc.project), portal_url(kfc.project, f"{batch['id']}/")):
@@ -418,6 +429,7 @@ class TestScripts:
     )
 
     def comment(self, agent, project, script, status=201, **extra):
+        handed_over(script)
         body = {"id": str(uuid.uuid4()), "text": "Va en blanco", **extra}
         response = agent.post(api(project, f"scripts/{script['id']}/comments/"), body, format="json")
         assert response.status_code == status, response.data
@@ -442,6 +454,7 @@ class TestScripts:
                 "said_by": "Marta",
                 "said_on": "2026-12-01",
                 "source_label": "Llamada del 01/12",
+                "fixed": True,
                 "status": "current",
             }
         ]
@@ -471,14 +484,13 @@ class TestScripts:
         row = self.comment(agent, kfc.project, script, quote="Dos tres", nth=1, knowledge=known)["comments"][0]
         assert (row["block"], row["part_id"], row["nth"]) == ("", parts[1]["id"], 0)
 
-    def test_an_agent_says_what_backs_it_with_current_facts_of_the_brand(self, workspace, kfc, cm, agent, known):
+    def test_what_backs_a_comment_are_current_facts_of_the_brand(self, workspace, kfc, cm, agent, known):
         _, script = script_with(cm, workspace, kfc.project, self.BODY)
         other = ZilBrandKnowledge.objects.create(zil_brand_id=WENDYS, topic="voice", text="x")
         gone = post(agent, api(kfc.project, "knowledge/"), heard())["id"]
         post(agent, api(kfc.project, f"knowledge/{gone}/retire/"), code=200)
 
         said = {"quote": "Cierra con el"}
-        assert self.comment(agent, kfc.project, script, 422, **said)["code"] == "knowledge_missing"
         for pk in (str(other.id), gone, "x"):
             answer = self.comment(agent, kfc.project, script, 422, **said, knowledge=[*known, pk])
             assert answer["code"] == "knowledge_not_current"
@@ -568,6 +580,7 @@ class TestNews:
         asked, old = batch["scripts"]
         known = post(agent, api(kfc.project, "knowledge/"), heard())["id"]
         mine = {"id": str(uuid.uuid4()), "quote": "Cierre: lo que se dice", "text": "Ojo", "knowledge": [known]}
+        handed_over(asked)
         post(agent, api(kfc.project, f"scripts/{asked['id']}/comments/"), mine)
         url = comments_url(workspace, kfc.project, batch, asked)
         post(cm, url, {"id": str(uuid.uuid4()), "parent": mine["id"], "text": "Tenés razón"}, code=200)
@@ -646,6 +659,7 @@ class TestNews:
         known = [post(agent, api(kfc.project, "knowledge/"), heard())["id"]]
         mine, opens, reply = (str(uuid.uuid4()) for _ in range(3))
         beside = {"id": mine, "quote": "Hook: lo que", "text": "Ojo @Bruno", "knowledge": known}
+        handed_over(script)
         post(agent, api(kfc.project, f"scripts/{script['id']}/comments/"), beside)
         post(cm, url, {"id": opens, "quote": "Cierre", "text": "@bruno, ¿va?"}, code=200)
         post(cm, url, {"id": reply, "parent": mine, "text": "Sí @Bruno"}, code=200)
@@ -850,6 +864,7 @@ class TestWaking:
         known = [post(agent, api(kfc.project, "knowledge/"), heard())["id"]]
         mine, theirs = str(uuid.uuid4()), str(uuid.uuid4())
         beside = api(kfc.project, f"scripts/{script['id']}/comments/")
+        handed_over(script)
         post(agent, beside, {"id": mine, "quote": "Hook: lo que", "text": "Ojo @Bruno", "knowledge": known})
         post(agent, beside, {"id": str(uuid.uuid4()), "parent": mine, "text": "Y otra cosa @Bruno"})
         post(cm, url, {"id": theirs, "quote": "x", "text": "Para el equipo, bruno@zil.test y @Brunoteca"}, code=200)

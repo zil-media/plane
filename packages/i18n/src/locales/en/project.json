@@ -1063,7 +1063,9 @@
       "agent_hint": "Marks what the client already told us and suggests the change. It doesn't hold back the sending.",
       "approver": "Approves",
       "approver_hint": "Without their approval, the script isn't sent to the client.",
-      "nobody": "Nobody"
+      "nobody": "Nobody",
+      "rounds": "Internal rounds",
+      "rounds_hint": "How many times {name} can read each script. Then it goes on to who approves, with whatever is still open."
     }
   },
   "zil_video": {
@@ -1556,7 +1558,8 @@
       "changed": "{count, plural, one{One script changed on another screen: read it again and send it.} other{# scripts changed on another screen: read them again and send them.}}",
       "to_fix": "{count, plural, one{One script stayed: the client still has changes waiting on it.} other{# scripts stayed: the client still has changes waiting on them.}}",
       "missing": "{count, plural, one{One script is missing something to be ready.} other{# scripts are missing something to be ready.}}",
-      "already": "{count, plural, one{The client already has one script just as it is.} other{The client already has # scripts just as they are.}}"
+      "already": "{count, plural, one{The client already has one script just as it is.} other{The client already has # scripts just as they are.}}",
+      "unapproved": "{count, plural, one{A script is still to be approved.} other{# scripts are still to be approved.}}"
     },
     "document_placeholder": "Write the script. \"Insert\" adds parts, questions for the client or references",
     "client_sees": "The client sees",
@@ -1638,7 +1641,14 @@
         "returned": "Returned",
         "approver": "To approve"
       },
-      "not_asked": "Complete. Its review is still to be asked for"
+      "not_asked": "Complete. Its review is still to be asked for",
+      "left_waiting": "{count, plural, one{{agent} left # comment open} other{{agent} left # comments open}}. Waiting for {name} to approve it",
+      "clear_ready": "{name} saw nothing to change. Ready to send",
+      "left_ready": "{count, plural, one{{name} left # comment open} other{{name} left # comments open}}. You can send it",
+      "your_turn_left": "{count, plural, one{{agent} left # comment open} other{{agent} left # comments open}}. Your approval is missing",
+      "pass_on": "Hand it to {name}",
+      "say_why": "Comment in the text what has to change, then return it.",
+      "changed": "Someone changed this script while you were reading it. Read it again and answer."
     }
   }
 }

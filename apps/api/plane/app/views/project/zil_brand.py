@@ -474,7 +474,10 @@ def serialize_portal(mapping, portal):
     """The "Portal del cliente" section of the Marca tab: on/off, its link and the client accounts."""
     from plane.utils.zil_client_portal import access_status, is_paused, portal_url
     from plane.utils.zil_portal_activity import last_visits
+    from plane.utils.zil_script_check import agent_of, reviewers_of
+    from plane.utils.zil_script_comments import name_of
 
+    agent, approver = agent_of(mapping.project_id), reviewers_of(mapping.project_id).approver
     clients = (
         ZilBrandClient.objects.filter(brand_project=mapping, kind=ZilBrandClient.CLIENT_KIND)
         .select_related("user")
@@ -489,6 +492,11 @@ def serialize_portal(mapping, portal):
         # rounds of changes per post and the business days to ask for them from its first review (0: no limit)
         "change_rounds": portal.change_rounds if portal else 1,
         "change_days": portal.change_days if portal else 7,
+        "script_review": {
+            "agent": {"name": name_of(agent), "on": bool(portal and portal.script_agent)} if agent else None,
+            "rounds": portal.script_rounds if portal else 2,
+            "approver": {"id": str(approver.id), "name": name_of(approver)} if approver else None,
+        },
         "clients": [
             {
                 "id": str(client.id),
@@ -509,9 +517,33 @@ class ZilProjectPortalEndpoint(BaseAPIView):
     """The brand's client portal, from the Marca tab.
 
     GET → on/off, link, the "Cliente" folder and the client accounts (they come from Zil Workspace).
-    PATCH {enabled?, change_rounds?, change_days?} → turn it on (every client never invited gets the
-    invitation) or off; the rounds of changes per post and the business days to ask for them (0: no limit).
+    PATCH {enabled?, change_rounds?, change_days?, script_review?} → turn it on (every client never invited gets the
+    invitation) or off; the rounds of changes per post and the business days to ask for them (0: no limit);
+    `script_review` {agent?: bool, rounds?, approver?: member id | null}: who reads the scripts before they are sent.
     """
+
+    def _reviewers(self, project_id, data):
+        """The fields of the portal a `script_review` changes, or None when it says something that can't be."""
+        from plane.utils.zil_script_check import MAX_ROUNDS, can_approve
+        from plane.utils.zil_script_comments import uuid_of
+
+        if not isinstance(data, dict):
+            return None
+        fields = {}
+        if "agent" in data:
+            if not isinstance(data["agent"], bool):
+                return None
+            fields["script_agent"] = data["agent"]
+        if "rounds" in data:
+            if type(data["rounds"]) is not int or not 1 <= data["rounds"] <= MAX_ROUNDS:
+                return None
+            fields["script_rounds"] = data["rounds"]
+        if "approver" in data:
+            member = uuid_of(data["approver"]) if data["approver"] is not None else None
+            if data["approver"] is not None and (member is None or not can_approve(project_id, member)):
+                return None
+            fields["script_approver_id"] = member
+        return fields
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
@@ -540,6 +572,14 @@ class ZilProjectPortalEndpoint(BaseAPIView):
                 if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top:
                     return Response({field: f"A whole number from 0 to {top}"}, status=status.HTTP_400_BAD_REQUEST)
                 limits[field] = value
+        if "script_review" in request.data:
+            reviewers = self._reviewers(project_id, request.data["script_review"])
+            if reviewers is None:
+                return Response(
+                    {"script_review": "agent on or off, 1 to 5 rounds and someone on the brand's team"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            limits.update(reviewers)
         if enabled is None and not limits:
             return Response({"enabled": "Nothing to change"}, status=status.HTTP_400_BAD_REQUEST)
         with transaction.atomic():

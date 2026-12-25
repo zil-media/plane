@@ -9,8 +9,9 @@ the activity rows are saved. It detects *new* agent mentions (issue description
 or comment) and *newly added* agent assignees, and queues one
 `deliver_zil_agent_event` per (event, agent), which POSTs to the Zil Workspace
 at {ZIL_BASE_URL}/api/agent/ai-agents/ops-events with X-Zil-Service-Key.
-`dispatch_script_review` (a client reviewed scripts) and `dispatch_script_reply` (a person answered an
-agent, or named it, beside a script) do the same from the scripts, for the agents on that brand.
+`dispatch_script_review` (a client reviewed scripts), `dispatch_script_reply` (a person answered an
+agent, or named it, beside a script) and `dispatch_script_check` (the team wants scripts read before the client
+gets them) do the same from the scripts, for the agents on that brand.
 Actions performed by an agent bot are ignored so agents never wake each other.
 """
 
@@ -28,10 +29,10 @@ from django.conf import settings
 
 # Module imports
 from plane.bgtasks.notification_task import extract_comment_mentions, extract_mentions
-from plane.db.models import BotTypeEnum, Issue, User, ZilScriptComment
+from plane.db.models import Issue, User, ZilScriptComment
 from plane.utils.exception_logger import log_exception
 from plane.utils.uuid import is_valid_uuid
-from plane.utils.zil_agents import is_agent, names_agent
+from plane.utils.zil_agents import is_agent, names_agent, project_agents
 
 logger = logging.getLogger("plane.worker")
 
@@ -64,17 +65,6 @@ def _html_to_text(html, names):
 def _new_comment_mentions(new_html, old_html):
     old = set(extract_comment_mentions(old_html)) if old_html else set()
     return [m for m in extract_comment_mentions(new_html) if m not in old]
-
-
-def _project_agents(project_id):
-    """The agents who are active members of a project."""
-    return User.objects.filter(
-        is_bot=True,
-        bot_type=BotTypeEnum.ZIL_AGENT,
-        is_active=True,
-        member_project__project_id=project_id,
-        member_project__is_active=True,
-    ).distinct()
 
 
 def _event(kind, source_id, agent, actor, issue, text, url, comment_id=None, **extra):
@@ -137,7 +127,7 @@ def dispatch_zil_agent_events(
     agent_ids = {c[1] for c in candidates if is_valid_uuid(c[1])}
     if not agent_ids:
         return
-    agents = {str(u.id): u for u in _project_agents(project_id).filter(pk__in=agent_ids)}
+    agents = {str(u.id): u for u in project_agents(project_id).filter(pk__in=agent_ids)}
     if not agents:
         return
 
@@ -190,7 +180,7 @@ def dispatch_script_review(author, script, version_id, text):
     `script` is the first that needs work and `version_id` its copy they reviewed, which is reviewed once."""
     if not text or not all(_zil_config()) or is_agent(author):
         return
-    agents = list(_project_agents(script.project_id))
+    agents = list(project_agents(script.project_id))
     if not agents:
         return
     issue = _script_issue(script)
@@ -206,7 +196,7 @@ def dispatch_script_reply(comment):
     if author is None or comment.from_client or is_agent(author) or not all(_zil_config()):
         return
     script = comment.script
-    agents = list(_project_agents(script.project_id))
+    agents = list(project_agents(script.project_id))
     if not agents:
         return
     thread = set()
@@ -230,6 +220,18 @@ def dispatch_script_reply(comment):
                     comment_id=comment.id,
                 )
             )
+
+
+def dispatch_script_check(author, batch, scripts, agent, asked):
+    """The team handed these scripts to the agent to read before the client does: one event for all of them."""
+    from plane.utils.zil_scripts import script_title
+
+    if not scripts or not all(_zil_config()):
+        return
+    text = "\n".join([f"«{batch.title}»", *(f"{script.code} · {script_title(script)}" for script in scripts)])
+    deliver_zil_agent_event.delay(
+        _script_event("script_check", f"check:{asked}", agent, author, scripts[0], _script_issue(scripts[0]), text)
+    )
 
 
 @shared_task(bind=True, max_retries=4)

@@ -49,7 +49,7 @@ import { readImportDraft } from "./import-draft";
 import { ZilImportScriptsModal } from "./import-modal";
 import { ZilNewBatchModal } from "./new-batch-modal";
 import { ZilRenameBatchModal } from "./rename-batch-modal";
-import { commentsOf, missingOf, onlyComments, openClientComments, openReturns, textKey } from "./script-document";
+import { commentsOf, missingOf, onlyComments, openClientComments, openMarks, textKey } from "./script-document";
 import { ZilScriptEditor } from "./script-editor";
 import type { TCommentChange, TCommentDraft } from "./script-editor";
 import { ZilScriptHistory } from "./script-history";
@@ -103,7 +103,7 @@ const isAskable = (script: TZilScript) =>
   isOurs(script) &&
   openClientComments(script).length === 0 &&
   missingOf(script).every((item) => item === "publish_date") &&
-  (!script.check || (script.check.state === "returned" && openReturns(script).length === 0));
+  (!script.check || (script.check.state === "returned" && openMarks(script).length === 0));
 
 /** Complete, and with what the client asked for taken care of. */
 const isReady = (script: TZilScript) => missingOf(script).length === 0 && openClientComments(script).length === 0;
@@ -327,12 +327,12 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   );
   const script: TZilScript | undefined = scripts[index];
   // what "Enviar" sends: complete scripts not sent yet, and those the team fixed after the client's changes
-  // complete and, where someone approves, approved
+  // complete and, where someone approves, approved (who approves sends without asking anyone)
+  const approves = !!approver && approver.id === user?.id;
   const isCleared = (item: TZilScript) =>
-    isReady(item) && (!approver || !isOurs(item) || item.check?.state === "approved");
+    isReady(item) && (!approver || approves || !isOurs(item) || item.check?.state === "approved");
   const ready = scripts.filter((item) => isOurs(item) && isCleared(item));
   const askable = agent || approver ? scripts.filter(isAskable) : [];
-  const approves = !!approver && approver.id === user?.id;
   // the open script has its own next step in the bar over its sheet: that is the main action then
   const barLeads =
     !!script &&
@@ -596,25 +596,35 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
     setScriptId(added.id);
   };
   const [asking, setAsking] = useState(false);
-  const askReview = async (ids: string[]) => {
+  const askReview = async (ids: string[], straight = false) => {
     if (!batch) return;
     setAsking(true);
     try {
       await saver.flush();
-      await setBatch(await service.askReview(workspaceSlug, projectId, batch.id, ids));
+      await setBatch(await service.askReview(workspaceSlug, projectId, batch.id, ids, straight));
     } catch {
       setToast({ type: "error", title: t("zil_scripts.check.ask_error") });
     } finally {
       setAsking(false);
     }
   };
-  const answerReview = async (id: string, answer: "approved" | "returned") => {
+  const answerReview = async (answered: TZilScript, answer: "approved" | "returned") => {
     if (!batch) return;
     try {
       await saver.flush();
-      await setBatch(await service.answerReview(workspaceSlug, projectId, batch.id, id, answer));
-    } catch {
-      setToast({ type: "error", title: t("zil_scripts.check.answer_error") });
+      await setBatch(await service.answerReview(workspaceSlug, projectId, batch.id, answered, answer));
+    } catch (answerError) {
+      const code = (answerError as { code?: string } | undefined)?.code;
+      setToast({
+        type: "error",
+        title: t(
+          code === "say_why"
+            ? "zil_scripts.check.say_why"
+            : code === "conflict"
+              ? "zil_scripts.check.changed"
+              : "zil_scripts.check.answer_error"
+        ),
+      });
       void mutate();
     }
   };
@@ -716,7 +726,7 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
       setSendIds(null);
       setSelected(new Set());
       // why each of those that stayed did
-      const stayed = (["changed", "to_fix", "missing", "already"] as const)
+      const stayed = (["changed", "to_fix", "missing", "already", "unapproved"] as const)
         .filter((reason) => (answer[reason] ?? 0) > 0)
         .map((reason) => t(`zil_scripts.stayed.${reason}`, { count: answer[reason] }));
       setToast(
@@ -889,8 +899,8 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
             {scripts.map((item, at) => {
               const isPicked = selected.has(item.id);
               const toFix = openClientComments(item).length;
-              const returned = openReturns(item).length;
               const check = isOurs(item) ? item.check : null;
+              const returned = check?.state === "returned" ? openMarks(item).length : 0;
               return (
                 <div
                   key={item.id}
@@ -1223,8 +1233,9 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
                   }}
                   toReview={!isCleared(script)}
                   approves={approves}
-                  onAsk={() => void askReview([script.id])}
-                  onAnswer={(answer) => void answerReview(script.id, answer)}
+                  approver={approver?.name}
+                  onAsk={(straight) => void askReview([script.id], straight)}
+                  onAnswer={(answer) => void answerReview(script, answer)}
                   onChange={(next) => {
                     void patch(next.id, (now) => ({ ...now, ...written(next) }));
                     saver.queue(batch.id, next, script);

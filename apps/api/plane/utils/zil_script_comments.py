@@ -32,6 +32,7 @@ def _backed_by(row):
             "said_by": fact.said_by,
             "said_on": fact.said_on.isoformat() if fact.said_on else None,
             "source_label": fact.source_label,
+            "fixed": fact.fixed,
             "status": fact.status,
         }
         for fact in row.knowledge.all()
@@ -76,6 +77,7 @@ def comments_of(scripts):
                 "nth": row.nth,
                 "version": row.version,
                 "knowledge": _backed_by(row),
+                "suggestion": row.suggestion or None,
                 "replies": replies.get(row.id, []),
                 "resolved": {
                     "by": name_of(row.resolved_by),
@@ -118,10 +120,11 @@ def nth_of(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10_000 else 0
 
 
-def add_comment(script, data, user, knowledge=()):
+def add_comment(script, data, user, knowledge=(), suggestion=""):
     """A comment of the team on a passage, or a reply (`parent`) to one. Its id comes from the panel, which
     already tied the passage to it; the same one sent twice (a retry) is kept once. `knowledge`: the facts
-    that back it. The agents it is for hear of it, once."""
+    that back it, and `suggestion` what would read in place of the passage. The agents it is for hear of it,
+    once."""
     from plane.bgtasks.zil_agent_events_task import dispatch_script_reply
     from plane.utils.zil_scripts import ScriptError, _text
 
@@ -148,6 +151,7 @@ def add_comment(script, data, user, knowledge=()):
                 "block": "" if parent else _text(data.get("block"), 64),
                 "part_id": "" if parent else _text(data.get("part_id"), 64),
                 "nth": nth_of(data.get("nth")),
+                "suggestion": suggestion,
                 "created_by": user,
                 "updated_by": user,
             },

@@ -11,7 +11,6 @@ import { Copy, ExternalLink, Mail, Send, UserMinus, UserPlus } from "lucide-reac
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { Icon } from "@makeplane/propel/components/icon";
-import { Input, InputGroup } from "@makeplane/propel/components/input";
 import { Switch } from "@makeplane/propel/components/switch";
 import { ConfirmDialog } from "@plane/blocks/dialog";
 import { Loader } from "@plane/blocks/skeleton";
@@ -23,6 +22,7 @@ import { useZilClientAccess, useZilProjectPortal } from "@/hooks/use-zil-brands"
 // services
 import { ZilBrandService } from "@/services/zil-brand.service";
 // local imports
+import { ChangeLimit } from "./change-limit";
 import { ZilClientInviteModal } from "./client-invite-modal";
 import { ZilPublishModal } from "./publish-modal";
 import { ZilScriptReviewers } from "./script-reviewers";
@@ -52,47 +52,6 @@ const seenOf = (client: TZilPortalClientAccess) => {
   const when = client.last_visit ?? client.last_login;
   return when ? formatLocalizedDate(when, "d MMM, HH:mm") : null;
 };
-
-/** One of the client's limits on changes: a whole number, saved when it changes and the field is left. */
-function ChangeLimit(props: {
-  id: string;
-  label: string;
-  value: number;
-  max: number;
-  disabled: boolean;
-  onSave: (value: number) => Promise<void> | void;
-}) {
-  const { id, label, value, max, disabled, onSave } = props;
-  const [draft, setDraft] = useState(String(value));
-  const commit = () => {
-    const next = Number(draft);
-    if (!Number.isInteger(next) || next < 0 || next > max) {
-      setDraft(String(value));
-      return;
-    }
-    if (next !== value) void onSave(next);
-  };
-  return (
-    <label htmlFor={id} className="flex flex-col gap-1 text-13 text-secondary">
-      {label}
-      <div className="w-28">
-        <InputGroup size="xl">
-          <Input
-            id={id}
-            type="number"
-            size="xl"
-            min={0}
-            max={max}
-            value={draft}
-            disabled={disabled}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={commit}
-          />
-        </InputGroup>
-      </div>
-    </label>
-  );
-}
 
 /**
  * The brand's client portal: on/off, its link and the client accounts. The accounts come from Zil

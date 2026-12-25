@@ -29,6 +29,7 @@ from plane.utils.zil_scripts import (
     update_script,
 )
 
+from plane.utils.zil_script_check import answer_review, ask_review
 from plane.utils.zil_script_comments import add_comment, comments_of, settle_comment
 from plane.utils.zil_shoots import ShootError, shoot_from_batch
 
@@ -201,7 +202,8 @@ class ZilScriptBatchSendEndpoint(BaseAPIView):
     """POST {scripts: [ids], seen: {id: loaded_at}, window} → send those that are ready to the brand's clients
     (one email). Answers the batch with how many went (`sent`) and how many stayed, by reason: `to_fix` (the
     client still has something waiting on them), `changed` (their text changed after `seen`), `missing`
-    (incomplete) and `already` (the client has that same text)."""
+    (incomplete), `already` (the client has that same text) and `unapproved` (who approves the brand's scripts
+    didn't approve it)."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id, batch_id):
@@ -225,6 +227,50 @@ class ZilScriptBatchSendEndpoint(BaseAPIView):
         except ScriptError as exc:
             return _bad(exc)
         return Response({**team_batch(batch), "sent": sent, **stayed})
+
+
+class ZilScriptBatchReviewEndpoint(BaseAPIView):
+    """POST {scripts: [ids], straight?} → hand them over for the review inside the team (`straight`: to who
+    approves, without the agent). Answers the batch with how many went (`asked`)."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, batch_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        batch = _batch(project_id, batch_id)
+        if batch is None:
+            return Response({"error": "Batch not found"}, status=status.HTTP_404_NOT_FOUND)
+        ids = request.data.get("scripts")
+        if not isinstance(ids, list):
+            return Response({"scripts": "A list of script ids"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            asked = ask_review(batch, ids, request.user, request.data.get("straight") is True)
+        except ScriptError as exc:
+            return _bad(exc)
+        return Response({**team_batch(batch), "asked": asked})
+
+
+class ZilScriptReviewEndpoint(BaseAPIView):
+    """POST {answer: "approved" | "returned", loaded_at, window} → the answer of the person who approves the
+    brand's scripts. Answers the batch."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, batch_id, script_id):
+        if brand_mapping(slug, project_id) is None:
+            return _not_brand()
+        batch = _batch(project_id, batch_id)
+        script = ZilScript.objects.filter(batch=batch, pk=script_id, issue__deleted_at__isnull=True).first()
+        if batch is None or script is None:
+            return Response({"error": "Script not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            answer_review(script, request.data, request.user)
+        except ScriptConflict:
+            return Response(
+                {"error": "Someone else changed this script", "code": "conflict"}, status=status.HTTP_409_CONFLICT
+            )
+        except ScriptError as exc:
+            return _bad(exc)
+        return Response(team_batch(batch))
 
 
 class ZilScriptBatchShootEndpoint(BaseAPIView):

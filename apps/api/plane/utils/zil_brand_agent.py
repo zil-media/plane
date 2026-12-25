@@ -29,8 +29,9 @@ from plane.utils.zil_agents import agent_names, is_agent, names_agent
 from plane.utils.zil_brand_knowledge import KnowledgeError, backing, issue_path, pass_of
 from plane.utils.zil_client import ZilUnavailable, get_zil_brand, get_zil_brand_material, zil_enabled
 from plane.utils.zil_client_portal import CONTENT_LABELS, comment_text
-from plane.utils.zil_script_comments import add_comment, comments_of, name_of, uuid_of
-from plane.utils.zil_script_text import html_text, places_of, script_text
+from plane.utils.zil_script_check import reading
+from plane.utils.zil_script_comments import MAX_QUOTE, add_comment, comments_of, name_of, uuid_of
+from plane.utils.zil_script_text import blocks_of, html_text, places_of, script_text
 from plane.utils.zil_scripts import (
     FORMAT_NAMES,
     HISTORY_SOURCE,
@@ -152,13 +153,18 @@ def _ambiguous(count, way_out):
 
 
 def comment_script(script, zil_brand_id, data, user):
-    """A comment on a passage, with the knowledge that backs it, or a reply. The words say which passage it
-    is: it has to be only one, or the caller says which (`nth`, from 0)."""
+    """A comment on a passage, with the knowledge that backs it and what would read there instead (if any), or a
+    reply. The words say which passage it is: it has to be only one, or the caller says which (`nth`, from 0).
+    An agent comments only on what it was asked to read, while it reads it."""
     # a retry of one already kept, whatever happened to the text since
     kept = ZilScriptComment.objects.filter(pk=uuid_of(data.get("id")), script=script).exists()
     if data.get("parent") or kept:
         return add_comment(script, data, user)
-    facts = backing(zil_brand_id, data.get("knowledge"), user)
+    if is_agent(user) and reading(script, user) is None:
+        raise KnowledgeError(
+            "Nobody asked you to read this script: you only comment on those handed to you", "not_in_review", 409
+        )
+    facts = backing(zil_brand_id, data.get("knowledge"))
     quote, nth = data.get("quote"), data.get("nth")
     if not isinstance(quote, str) or not quote.strip():
         raise KnowledgeError("Quote the passage the comment is about", "quote_missing", 422)
@@ -172,9 +178,13 @@ def comment_script(script, zil_brand_id, data, user):
     place = places[nth or 0]
     if place is None:
         raise _ambiguous(len(places), "quote more of the passage")
-    return add_comment(
-        script, {"id": data.get("id"), "text": data.get("text"), "quote": words, **place._asdict()}, user, facts
-    )
+    suggestion = data.get("suggestion") or ""
+    if not isinstance(suggestion, str) or len(suggestion) > MAX_QUOTE:
+        raise KnowledgeError("suggestion is what would read in place of the passage", "invalid")
+    if suggestion.strip() and not any(words in block.text for block in blocks_of(script.content)):
+        raise KnowledgeError("A suggestion takes the place of words of one paragraph", "suggestion_spans", 422)
+    fields = {"id": data.get("id"), "text": data.get("text"), "quote": words, **place._asdict()}
+    return add_comment(script, fields, user, facts, suggestion.strip())
 
 
 # ---------------------------------------------------------------------------
