@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { orderBy } from "lodash-es";
 import { observer } from "mobx-react";
 import Link from "next/link";
@@ -13,25 +13,29 @@ import useSWR from "swr";
 import { EUserPermissionsLevel, EUserPermissions, PROJECT_VIEWS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import {
+  ChevronRightOutline,
   CyclesOutline,
   IntakeOutline,
   ModuleOutline,
+  MoreHorizontalOutline,
   PagesOutline,
   ViewsOutline,
   WorkItemsOutline,
 } from "@makeplane/propel/icons";
 import type { EUserProjectRoles } from "@plane/types";
+import { cn } from "@plane/utils";
 import { CalendarCheck, CalendarDays, FileText, Store } from "lucide-react";
 // plane ui
 // components
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
-import { ListItemLink } from "@makeplane/propel/elements/list";
+import { ListItemButton, ListItemLink } from "@makeplane/propel/elements/list";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectView } from "@/hooks/store/use-project-view";
 import { useUserPermissions } from "@/hooks/store/user";
+import useLocalStorage from "@/hooks/use-local-storage";
 import { useZilContentCalendar, useZilProjectBrandProject } from "@/hooks/use-zil-brands";
 
 export type TNavigationItem = {
@@ -44,6 +48,9 @@ export type TNavigationItem = {
   i18n_key: string;
   key: string;
 };
+
+// what a brand is worked from, in order; the rest of its menu is in "Más"
+const BRAND_MENU = ["calendar", "scripts", "publications", "pages", "brand"];
 
 type TProjectItemsProps = {
   workspaceSlug: string;
@@ -244,30 +251,63 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
     [pathname, workItem, workItemId, projectId, calendarViewId]
   );
 
+  // each person's choice, for every brand
+  const { storedValue: keepsMoreOpen, setValue: setKeepsMoreOpen } = useLocalStorage<boolean>(
+    "is_brand_menu_more_open",
+    false
+  );
+  // the page of "Más" it was closed on: being on one of them opens it otherwise
+  const [closedOn, setClosedOn] = useState<string | null>(null);
+
   if (!project) return null;
+
+  const items = navigationItemsMemo.filter(
+    (item) =>
+      item.shouldRender && allowPermissions(item.access, EUserPermissionsLevel.PROJECT, workspaceSlug, project.id)
+  );
+  const mainItems = isBrandProject ? BRAND_MENU.flatMap((key) => items.filter((item) => item.key === key)) : items;
+  const moreItems = isBrandProject ? items.filter((item) => !BRAND_MENU.includes(item.key)) : [];
+  const activeInMore = moreItems.find((item) => isActive(item))?.key;
+  const isMoreOpen = !!keepsMoreOpen || (!!activeInMore && closedOn !== activeInMore);
+
+  const handleMoreToggle = () => {
+    setKeepsMoreOpen(!isMoreOpen);
+    setClosedOn(isMoreOpen ? (activeInMore ?? null) : null);
+  };
+
+  const renderItem = (item: TNavigationItem) => (
+    <ListItem key={item.key} density="compact">
+      <ListItemLink
+        href={item.href}
+        render={<Link href={item.href} />}
+        onClick={handleProjectClick}
+        aria-current={isActive(item) ? "page" : undefined}
+      >
+        <item.icon className={`size-4 flex-shrink-0 ${item.name === "Intake" ? "stroke-1" : "stroke-[1.5]"}`} />
+        <ListItemLabel>{t(item.i18n_key)}</ListItemLabel>
+      </ListItemLink>
+    </ListItem>
+  );
 
   return (
     <>
-      {navigationItemsMemo.map((item) => {
-        if (!item.shouldRender) return;
-
-        const hasAccess = allowPermissions(item.access, EUserPermissionsLevel.PROJECT, workspaceSlug, project.id);
-        if (!hasAccess) return null;
-
-        return (
-          <ListItem key={item.key} density="compact">
-            <ListItemLink
-              href={item.href}
-              render={<Link href={item.href} />}
-              onClick={handleProjectClick}
-              aria-current={isActive(item) ? "page" : undefined}
-            >
-              <item.icon className={`size-4 flex-shrink-0 ${item.name === "Intake" ? "stroke-1" : "stroke-[1.5]"}`} />
-              <ListItemLabel>{t(item.i18n_key)}</ListItemLabel>
-            </ListItemLink>
+      {mainItems.map(renderItem)}
+      {moreItems.length > 0 && (
+        <>
+          <ListItem density="compact">
+            <ListItemButton type="button" onClick={handleMoreToggle} aria-expanded={isMoreOpen}>
+              <MoreHorizontalOutline className="size-4 flex-shrink-0" />
+              <ListItemLabel>{t("sidebar.more")}</ListItemLabel>
+              <ChevronRightOutline
+                className={cn("size-3.5 flex-shrink-0 text-placeholder transition-transform", {
+                  "rotate-90": isMoreOpen,
+                })}
+              />
+            </ListItemButton>
           </ListItem>
-        );
-      })}
+          {isMoreOpen && <div className="flex flex-col gap-px pl-4">{moreItems.map(renderItem)}</div>}
+        </>
+      )}
     </>
   );
 });
