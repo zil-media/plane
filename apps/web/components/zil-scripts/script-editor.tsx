@@ -540,7 +540,9 @@ export function ZilScriptEditor(props: Props) {
   );
 
   const comments = commentsOf(script);
-  const open = comments.filter((comment) => !comment.resolved);
+  // accepted, and its text on its way to being kept: its card is gone from the start, and back if it wasn't
+  const [accepting, setAccepting] = useState<ReadonlySet<string>>(new Set());
+  const open = comments.filter((comment) => !comment.resolved && !accepting.has(comment.id));
   const resolved = comments.filter((comment) => comment.resolved);
   const shown = showResolved ? comments : open;
   const author = user?.display_name ?? "";
@@ -555,7 +557,11 @@ export function ZilScriptEditor(props: Props) {
     const marked = new Set(openMarks(latest.current).map((comment) => comment.id));
     const waiting = orderBy(
       commentsOf(latest.current).filter(
-        (comment) => (comment.from === "client" || marked.has(comment.id)) && !comment.resolved && comment.id !== after
+        (comment) =>
+          (comment.from === "client" || marked.has(comment.id)) &&
+          !comment.resolved &&
+          !accepting.has(comment.id) &&
+          comment.id !== after
       ),
       (comment) => textComments.elementOf(comment.id)?.getBoundingClientRect().top ?? 0
     );
@@ -789,8 +795,12 @@ export function ZilScriptEditor(props: Props) {
                 if (!suggestion || !textComments.replace(id, suggestion)) return;
                 // on to the next one now: by the time it is kept, the person is already writing somewhere
                 next(id);
+                setAccepting((now) => new Set([...now, id]));
                 // done once the text is kept: if another person's came in instead, it is still to do
-                void props.onKeep().then((kept) => kept && resolve(id, suggestion));
+                void props.onKeep().then((kept) => {
+                  if (kept) resolve(id, suggestion);
+                  setAccepting((now) => new Set([...now].filter((item) => item !== id)));
+                });
               }}
               onResolve={settle}
               onReopen={(id) =>
