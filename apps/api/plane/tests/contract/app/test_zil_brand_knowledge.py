@@ -737,6 +737,12 @@ class TestNews:
         kept = {key: value for key, value in item.items() if key != "client"}
         assert news["material"] == [{**kept, "said_by": {"side": "cliente", "name": "Marta"}}]
         assert news["material_unavailable"] is False
+        # the pass closes up to where Workspace handed over: the rest is for the next time, not lost
+        assert news["until"] == "2026-12-20T10:00:00+00:00"
+        with mock.patch.dict("os.environ", ZIL_ENV), mock.patch(get, return_value=answer(200, body)):
+            assert (
+                agent.get(api(kfc.project, "news/?since=2026-12-21T00:00:00Z")).data["until"].startswith("2026-12-21")
+            )
 
     def test_workspace_down_is_said_not_shown_as_nothing(self, kfc, agent):
         get = "plane.utils.zil_client.requests.get"

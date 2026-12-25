@@ -10,6 +10,7 @@ from datetime import date, timedelta
 
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from plane.app.permissions import ROLE
 from plane.db.models import (
@@ -360,6 +361,11 @@ def news_of(slug, zil_brand_id, user, since=None, only_workspace=None):
         material = get_zil_brand_material(slug, zil_brand_id, user.email, since) if zil_enabled() else None
     except ZilUnavailable:
         material = None
+    # Workspace hands it over up to a moment of its own (what it is still keeping, or what didn't fit): the next
+    # time goes on from there
+    handed_over = parse_datetime((material or {}).get("until") or "")
+    if handed_over is not None:
+        until = max(since, min(until, handed_over))
     return {
         "since": since.isoformat(),
         "until": until.isoformat(),
