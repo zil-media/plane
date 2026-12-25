@@ -418,7 +418,9 @@ class TestAgentWrites:
         day = timezone.localdate(timezone=ZoneInfo("America/Argentina/Buenos_Aires"))
         replace = api(kfc.project, f"knowledge/{item['id']}/replace/")
         before = heard(text="Siempre en blanco", said_on=(day - timedelta(days=1)).isoformat())
-        refused(agent.post(replace, before, format="json"), 403, "written_by_person")
+        response = agent.post(replace, before, format="json")
+        refused(response, 403, "written_by_person")
+        assert day.isoformat() in response.data["error"]
         assert agent.get(api(kfc.project, "knowledge/")).data["items"][0]["by_person"] is True
         post(agent, replace, heard(text="Ahora en negro", said_on=day.isoformat()))
 
@@ -845,9 +847,12 @@ class TestFiles:
         refused(agent.get(url), 503, "file_unavailable")
         assert agent.get(api(kfc.project, "files/")).data == {"files": [], "unavailable": True}
 
-    def test_a_fact_from_a_file_needs_no_date_and_opens_the_brands_assets(self, kfc, agent, sheet):
+    def test_a_fact_from_a_file_needs_no_date_and_opens_the_brands_assets(self, kfc, cm, agent, sheet):
         url = api(kfc.project, "knowledge/")
         said = heard(source="file", source_ref="asset:a1", source_label="Manual de marca, p. 4", said_on=None)
+        # with no date there is no saying it came after what a person wrote
+        written = post(cm, app(kfc.project), fact())
+        refused(agent.post(f"{url}{written['id']}/replace/", said, format="json"), 403, "written_by_person")
         item = post(agent, url, said)
         assert (item["said_on"], item["source"]) == (None, "file")
         assert item["source_path"] == f"/{kfc.project.workspace.slug}/projects/{kfc.project_id}/brand/assets"

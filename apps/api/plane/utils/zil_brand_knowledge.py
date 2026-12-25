@@ -322,9 +322,11 @@ def replace(zil_brand_id, pk, data, user):
             if old.updated_by is not None and not is_agent(old.updated_by):
                 # they corrected it, or brought it back, knowing what had been said until then
                 since = max(since, timezone.localdate(old.updated_at, timezone=TZ))
-            if not by_client or fields["said_on"] < since:
+            if not by_client or fields["said_on"] is None or fields["said_on"] < since:
                 raise KnowledgeError(
-                    "A person wrote it: only something the client said later replaces it", "written_by_person", 403
+                    f"A person wrote or corrected it: only something the client said on {since} or later replaces it",
+                    "written_by_person",
+                    403,
                 )
         row = ZilBrandKnowledge(id=new_id, zil_brand_id=zil_brand_id, created_by=user, **fields)
         try:
