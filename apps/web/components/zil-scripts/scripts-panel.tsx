@@ -327,10 +327,10 @@ export function ZilScriptsPanel({ workspaceSlug, projectId }: Props) {
   );
   const script: TZilScript | undefined = scripts[index];
   // what "Enviar" sends: complete scripts not sent yet, and those the team fixed after the client's changes
-  // complete and, where someone approves, approved (who approves sends without asking anyone)
+  // complete and, where someone approves, approved
   const approves = !!approver && approver.id === user?.id;
   const isCleared = (item: TZilScript) =>
-    isReady(item) && (!approver || approves || !isOurs(item) || item.check?.state === "approved");
+    isReady(item) && (!approver || !isOurs(item) || item.check?.state === "approved");
   const ready = scripts.filter((item) => isOurs(item) && isCleared(item));
   const askable = agent || approver ? scripts.filter(isAskable) : [];
   // the open script has its own next step in the bar over its sheet: that is the main action then

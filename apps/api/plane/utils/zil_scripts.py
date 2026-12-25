@@ -918,9 +918,9 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
     asked for still to take care of stays (they may have asked after the panel loaded), and so does one whose
     text changed after the sender last saw it (`seen`: {script id: when their panel loaded it}). Returns how
     many went, and how many stayed for each reason: {to_fix, changed, missing, already, unapproved}: where someone
-    approves the scripts, only they send one without having approved it. Raises ScriptError
+    approves the scripts, none goes without it. Raises ScriptError
     when the brand's portal is off, or when what the client asked for is why none went."""
-    from plane.utils.zil_script_check import approve, is_approved, last_checks, reviewers_of
+    from plane.utils.zil_script_check import is_approved, last_checks, reviewers_of
 
     project = batch.project
     if _portal_mapping(project.id) is None:
@@ -958,12 +958,9 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
             if script.status != ZilScript.DRAFT and not unsent_changes(script, sent_copy):
                 stayed["already"] += 1
                 continue
-            check = checks.get(script.id)
-            if who.approver is not None and not is_approved(script, check, who):
-                if who.approver.id != user.id:
-                    stayed["unapproved"] += 1
-                    continue
-                approve(script, user, check)
+            if who.approver is not None and not is_approved(script, checks.get(script.id), who):
+                stayed["unapproved"] += 1
+                continue
             number = (sent_copy.number or 0) + 1 if sent_copy else 1
             ZilScriptVersion.objects.create(
                 script=script,

@@ -235,9 +235,10 @@ class TestTheApproval:
         assert tab.check(cm) == "approved"
         assert post(cm, tab.url("send/"), send, code=200)["sent"] == 1
 
-    def test_the_approver_sends_without_asking_anyone(self, tab, boss):
+    def test_the_approver_needs_nobody_to_ask_but_does_approve(self, tab, boss):
+        assert post(boss, tab.url("send/"), {"scripts": tab.ids}, code=200)["unapproved"] == 1
+        assert tab.answer(boss, "approved").status_code == 200
         assert post(boss, tab.url("send/"), {"scripts": tab.ids}, code=200)["sent"] == 1
-        assert ZilScriptCheck.objects.get(script_id=tab.ids[0]).stage == "approved"
 
     def test_it_is_for_a_text(self, tab, cm, boss):
         tab.ask(cm, straight=True)
@@ -270,7 +271,8 @@ class TestTheApproval:
         assert tab.check(cm) == "approver" and agent.get(api(kfc.project, "reviews/")).data["scripts"] == []
 
     def test_what_the_client_asks_for_goes_to_them_and_not_to_the_agent(self, tab, cm, boss, agent, kfc):
-        post(boss, tab.url("send/"), {"scripts": tab.ids}, code=200)
+        tab.answer(boss, "approved")
+        post(cm, tab.url("send/"), {"scripts": tab.ids}, code=200)
         assert tab.ask(cm) == 0
         ZilScript.objects.update(status="changes")
         tab.edit(cm, "Hook: como pidió")
@@ -369,7 +371,8 @@ class TestWhoHears:
         tab.ask(cm)
         tab.mark(agent, text="SECRETO", suggestion="PROPUESTA")
         tab.done(agent)
-        post(boss, tab.url("send/"), {"scripts": tab.ids}, code=200)
+        tab.answer(boss, "approved")
+        assert post(cm, tab.url("send/"), {"scripts": tab.ids}, code=200)["sent"] == 1
         for path in ("", f"{tab.batch['id']}/"):
             said = str(cliente.get(portal_url(kfc.project, path)).data)
             assert not any(word in said for word in ("SECRETO", "PROPUESTA", "Bruno", "'check'"))

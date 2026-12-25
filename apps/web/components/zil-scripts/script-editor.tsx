@@ -247,8 +247,8 @@ function CheckBar({
           variant="ghost"
           size="sm"
           stretch="auto"
-          label={t("zil_scripts.check.pass_on", { name: approver })}
-          onClick={() => onAsk(true)}
+          label={approves ? t("zil_scripts.check.approve") : t("zil_scripts.check.pass_on", { name: approver })}
+          onClick={() => (approves ? onAnswer("approved") : onAsk(true))}
         />
       )}
       {open > 0 ? (
@@ -642,15 +642,18 @@ export function ZilScriptEditor(props: Props) {
                 !(script.check?.state === "returned" || (props.approves && script.check?.state === "approver")) && (
                   <StatusLine script={script} toReview={props.toReview} />
                 )}
-              {script.check?.state === "agent" && props.approver && (
-                <button
-                  type="button"
-                  onClick={() => props.onAsk(true)}
-                  className="text-12 whitespace-nowrap text-tertiary underline-offset-2 hover:underline"
-                >
-                  {t("zil_scripts.check.pass_on", { name: props.approver })}
-                </button>
-              )}
+              {props.approver &&
+                (script.check?.state === "agent" || (props.approves && props.toReview && !script.check)) && (
+                  <button
+                    type="button"
+                    onClick={() => (props.approves ? props.onAnswer("approved") : props.onAsk(true))}
+                    className="text-12 whitespace-nowrap text-tertiary underline-offset-2 hover:underline"
+                  >
+                    {props.approves
+                      ? t("zil_scripts.check.approve")
+                      : t("zil_scripts.check.pass_on", { name: props.approver })}
+                  </button>
+                )}
             </div>
             <div className="flex w-full">
               <TextArea
