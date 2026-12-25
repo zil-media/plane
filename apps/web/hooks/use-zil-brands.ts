@@ -42,16 +42,19 @@ export function useZilProjectBrandProject(workspaceSlug: string | undefined, pro
 }
 
 /** A brand project's content calendar, the saved view the client portal seeds for it: whether the project
- * can have one, and its id once the project's views are loaded (asking for them is up to the caller). */
+ * can have one, and its id once the project's views are loaded (asking for them is up to the caller).
+ * `showsViews` is for the menu's Views: a brand has it when someone saved a view besides its calendar,
+ * which has an entry of its own. */
 export function useZilContentCalendar(workspaceSlug: string | undefined, projectId: string) {
   const isBrandProject = !!useZilProjectBrandProject(workspaceSlug, projectId);
   const { getPartialProjectById } = useProject();
   const { getProjectViews } = useProjectView();
-  const canHaveOne = isBrandProject && !!getPartialProjectById(projectId)?.issue_views_view;
-  const viewId = canHaveOne
-    ? getProjectViews(projectId)?.find((view) => view.name === CONTENT_CALENDAR_VIEW)?.id
-    : undefined;
-  return { canHaveOne, viewId };
+  const hasViews = !!getPartialProjectById(projectId)?.issue_views_view;
+  const canHaveOne = isBrandProject && hasViews;
+  const views = canHaveOne ? getProjectViews(projectId) : undefined;
+  const viewId = views?.find((view) => view.name === CONTENT_CALENDAR_VIEW)?.id;
+  const showsViews = isBrandProject ? !!views?.some((view) => view.id !== viewId) : hasViews;
+  return { canHaveOne, viewId, showsViews };
 }
 
 export function useZilProjectBrand(workspaceSlug: string | undefined, projectId: string | undefined) {

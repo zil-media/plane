@@ -61,7 +61,11 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
   const isBrandProject = !!useZilProjectBrandProject(workspaceSlug, projectId);
   const { allowPermissions, getProjectRoleByWorkspaceSlugAndProjectId } = useUserPermissions();
   const { fetchViews } = useProjectView();
-  const { canHaveOne: showsCalendar, viewId: calendarViewId } = useZilContentCalendar(workspaceSlug, projectId);
+  const {
+    canHaveOne: showsCalendar,
+    viewId: calendarViewId,
+    showsViews,
+  } = useZilContentCalendar(workspaceSlug, projectId);
   const {
     issue: { getIssueIdByIdentifier, getIssueById },
   } = useIssueDetail();
@@ -141,7 +145,7 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         href: `/${slug}/projects/${id}/views`,
         icon: ViewsOutline,
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
-        shouldRender: project?.issue_views_view ?? false,
+        shouldRender: showsViews,
         sortOrder: 4,
       },
       {
@@ -198,7 +202,7 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         sortOrder: 9,
       },
     ],
-    [project, isBrandProject, calendarViewId]
+    [project, isBrandProject, calendarViewId, showsViews]
   );
 
   // memoized navigation items and adding additional navigation items

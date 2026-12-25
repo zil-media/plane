@@ -40,7 +40,7 @@ export const useNavigationItems = ({
   allowPermissions,
 }: UseNavigationItemsProps): TNavigationItem[] => {
   const isBrandProject = !!useZilProjectBrandProject(workspaceSlug, projectId);
-  const { viewId: calendarViewId } = useZilContentCalendar(workspaceSlug, projectId);
+  const { viewId: calendarViewId, showsViews } = useZilContentCalendar(workspaceSlug, projectId);
   // Base navigation items
   const baseNavigation = useCallback(
     (slug: string, id: string): TNavigationItem[] => [
@@ -91,7 +91,7 @@ export const useNavigationItems = ({
         href: `/${slug}/projects/${id}/views`,
         icon: ViewsOutline,
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
-        shouldRender: !!project?.issue_views_view,
+        shouldRender: showsViews,
         sortOrder: 4,
       },
       {
@@ -148,7 +148,7 @@ export const useNavigationItems = ({
         sortOrder: 9,
       },
     ],
-    [project, isBrandProject, calendarViewId]
+    [project, isBrandProject, calendarViewId, showsViews]
   );
 
   // Combine, filter, and sort navigation items
