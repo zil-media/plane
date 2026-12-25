@@ -27,6 +27,7 @@ from plane.db.models import (
     ZilScriptVersion,
 )
 from plane.utils.zil_agents import is_agent
+from plane.utils.zil_brand_files import files_of
 from plane.utils.zil_client_portal import comment_text
 from plane.utils.zil_publications import TZ
 from plane.utils.zil_script_comments import name_of, uuid_of
@@ -135,12 +136,26 @@ def _said_in(zil_brand_id, kind, pk):
     return found
 
 
-def _agent_source(zil_brand_id, data, quote):
+def _check_file(zil_brand_id, ref, user):
+    """That the file is one of the brand's. Its words are for whoever reads it to quote well: Ops doesn't."""
+    slugs = ProjectMember.objects.filter(_of_brand(zil_brand_id, "project"), member=user, is_active=True)
+    for slug in slugs.values_list("workspace__slug", flat=True).distinct():
+        found = files_of(slug, zil_brand_id, user)
+        if found["unavailable"]:
+            raise KnowledgeError("The brand's files can't be checked now", "files_unavailable", 503)
+        if any(file["ref"] == ref for file in found["files"]):
+            return
+    raise KnowledgeError("source_ref must be a file of this brand (file:<id>, asset:<id>)", "source_not_found", 422)
+
+
+def _agent_source(zil_brand_id, data, quote, user):
     """(where an agent read it, whether the client said it). What is in Ops is looked up: it is this
     brand's and says those words."""
     source, ref = data.get("source"), _text(data, "source_ref")
     if source not in ZilBrandKnowledge.SOURCES or source == ZilBrandKnowledge.TEAM:
-        raise KnowledgeError("Say where it was said: script, publication, whatsapp or call", "source_missing", 422)
+        raise KnowledgeError(
+            "Say where it was said: script, publication, whatsapp, call or file", "source_missing", 422
+        )
     kind, _, key = ref.partition(":")
     by_client = data.get("side") == ZilBrandKnowledge.CLIENT
     if source in IN_OPS or kind in ("comment", "script"):
@@ -155,6 +170,8 @@ def _agent_source(zil_brand_id, data, quote):
         if not reads:
             raise KnowledgeError("Those words don't read there: quote them as they are", "quote_not_found", 422)
         by_client = by_client and any(reads)
+    elif source == ZilBrandKnowledge.FILE:
+        _check_file(zil_brand_id, ref, user)
     return {"source": source, "source_ref": ref, "source_label": _text(data, "source_label")}, by_client
 
 
@@ -176,9 +193,9 @@ def _fields(zil_brand_id, data, user):
         return {**fields, "source": ZilBrandKnowledge.TEAM}, side == ZilBrandKnowledge.CLIENT
     if not fields["quote"]:
         raise KnowledgeError("Quote the literal words", "quote_missing", 422)
-    if fields["said_on"] is None:
+    if fields["said_on"] is None and data.get("source") != ZilBrandKnowledge.FILE:
         raise KnowledgeError("Say when it was said (said_on)", "said_on_missing", 422)
-    source, by_client = _agent_source(zil_brand_id, data, fields["quote"])
+    source, by_client = _agent_source(zil_brand_id, data, fields["quote"], user)
     return {**fields, **source}, by_client
 
 
@@ -367,12 +384,14 @@ def _iso(value):
 def _paths(rows, user):
     """{source_ref: where it opens in Ops} for what `user` can open: the brand is in several workspaces,
     and nobody gets a link into one they aren't in."""
-    refs = {}
+    refs, files = {}, []
     for row in rows:
         kind, _, key = row.source_ref.partition(":")
+        if row.source == ZilBrandKnowledge.FILE:
+            files.append(row)
         if kind in ("comment", "script") and uuid_of(key):
             refs.setdefault(kind, {})[uuid_of(key)] = row.source_ref
-    if not refs:
+    if not refs and not files:
         return {}
     mine = ProjectMember.objects.filter(member=user, is_active=True, role__gte=ROLE.MEMBER.value).values("project_id")
     comments, out = refs.get("comment", {}), {}
@@ -388,6 +407,14 @@ def _paths(rows, user):
         pk__in=comments, project__in=mine, issue__deleted_at__isnull=True
     ).select_related("issue", "project__workspace"):
         out[comments[comment.id]] = issue_path(comment.project, comment.issue)
+    if files:
+        brand = ZilBrandProject.objects.filter(
+            zil_brand_id=files[0].zil_brand_id, kind=ZilBrandProject.BRAND_KIND, project__in=mine
+        )
+        found = brand.select_related("project__workspace").first()
+        if found is not None:
+            path = f"/{found.project.workspace.slug}/projects/{found.project_id}/brand/assets"
+            out |= {row.source_ref: path for row in files}
     return out
 
 

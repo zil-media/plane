@@ -124,7 +124,7 @@ type TZilKnowledgeOrigin = {
   said_on: string | null;
   /** their literal words; "" when a person wrote the fact without them */
   quote: string;
-  source: "script" | "publication" | "whatsapp" | "call" | "team";
+  source: "script" | "publication" | "whatsapp" | "call" | "file" | "team";
   /** where it came from, for people ("Llamada del 23/12"); "" for the team's own */
   source_label: string;
 };

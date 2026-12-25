@@ -7,6 +7,8 @@ from django.urls import path
 from plane.api.views.zil_brand import (
     ApiBrandCalendarEndpoint,
     ApiBrandCallsEndpoint,
+    ApiBrandFileEndpoint,
+    ApiBrandFilesEndpoint,
     ApiBrandKnowledgeDetailEndpoint,
     ApiBrandKnowledgeEndpoint,
     ApiBrandKnowledgeReplaceEndpoint,
@@ -48,6 +50,8 @@ urlpatterns = [
     ),
     path(f"{BRAND}/calendar/", ApiBrandCalendarEndpoint.as_view(), name="api-brand-calendar"),
     path(f"{BRAND}/calls/", ApiBrandCallsEndpoint.as_view(), name="api-brand-calls"),
+    path(f"{BRAND}/files/", ApiBrandFilesEndpoint.as_view(), name="api-brand-files"),
+    path(f"{BRAND}/files/<str:ref>/", ApiBrandFileEndpoint.as_view(), name="api-brand-file"),
     path(f"{BRAND}/news/", ApiBrandNewsEndpoint.as_view(), name="api-brand-news"),
     path(f"{BRAND}/pass/", ApiBrandPassEndpoint.as_view(), name="api-brand-pass"),
 ]

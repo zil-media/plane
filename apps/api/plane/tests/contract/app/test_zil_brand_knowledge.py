@@ -735,6 +735,85 @@ class TestNews:
         assert data == {"calls": [{k: v for k, v in call.items() if k != "url"}], "unavailable": False}
 
 
+DRIVE = "https://drive.google.com/file/d/1DcHd1n2Ze-ZaYrsHdgxI-0uZ24fhe8Ov/view"
+SHEET = {
+    "files": [{"id": "f1", "name": "Manual.pdf", "type": "application/pdf", "url": "https://files.test/m"}],
+    "assets": [
+        {"id": "a1", "name": "Manual de marca", "kind": "link", "url": DRIVE, "notes": ""},
+        {"id": "a2", "name": "KFC", "kind": "drive_folder", "url": "https://drive.google.com/drive/folders/1abcDEF"},
+        {"id": "a3", "name": "Instagram", "kind": "social", "url": "https://instagram.com/kfc"},
+    ],
+    "team": [{"email": "sin@zil.test"}, {"email": "cm@zil.test"}],
+}
+
+
+@pytest.fixture
+def sheet():
+    get = "plane.utils.zil_client.requests.get"
+    with mock.patch.dict("os.environ", ZIL_ENV), mock.patch(get, return_value=answer(200, SHEET)) as call:
+        yield call
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestFiles:
+    DETAILS = "plane.utils.zil_brand_files.file_details"
+    STREAM = "plane.utils.zil_brand_files.open_stream"
+
+    def test_the_identity_files_and_the_links_to_a_drive_file_not_the_folders(self, kfc, agent, sheet):
+        assert agent.get(api(kfc.project, "files/")).data == {
+            "files": [
+                {"ref": "file:f1", "name": "Manual.pdf", "notes": ""},
+                {"ref": "asset:a1", "name": "Manual de marca", "notes": ""},
+            ],
+            "unavailable": False,
+        }
+
+    def test_a_drive_file_is_read_as_the_first_of_the_team_who_can_open_it(self, kfc, agent, sheet):
+        manual = {"name": "Manual", "type": "application/pdf", "size": 10}
+        stream = mock.Mock(iter_content=lambda size: iter([b"%PDF", b"-1"]))
+        with (
+            mock.patch(self.DETAILS, side_effect=lambda file_id, email: manual if email == "cm@zil.test" else None),
+            mock.patch(self.STREAM, return_value=stream) as opened,
+        ):
+            response = agent.get(api(kfc.project, "files/asset:a1/"))
+            assert b"".join(response.streaming_content) == b"%PDF-1"
+        assert response["Content-Type"] == "application/pdf"
+        assert opened.call_args.args == ("1DcHd1n2Ze-ZaYrsHdgxI-0uZ24fhe8Ov", "cm@zil.test", None)
+
+    def test_what_cannot_be_read_says_why(self, kfc, agent, sheet):
+        url = api(kfc.project, "files/asset:a1/")
+        refused(agent.get(api(kfc.project, "files/asset:a2/")), 404, "file_missing")
+        with mock.patch(self.DETAILS, return_value=None):
+            refused(agent.get(url), 422, "file_no_access")
+        for details in ({"type": "video/mp4", "size": 1}, {"type": "application/pdf", "size": 61 * 1024 * 1024}):
+            with mock.patch(self.DETAILS, return_value=details):
+                refused(agent.get(url), 422, "file_not_readable")
+        with (
+            mock.patch(self.DETAILS, return_value={"type": "application/pdf", "size": 1}),
+            mock.patch(self.STREAM, return_value=None),
+        ):
+            refused(agent.get(url), 503, "file_unavailable")
+        sheet.side_effect = TimeoutError()
+        refused(agent.get(url), 503, "file_unavailable")
+        assert agent.get(api(kfc.project, "files/")).data == {"files": [], "unavailable": True}
+
+    def test_a_fact_from_a_file_needs_no_date_and_opens_the_brands_assets(self, kfc, agent, sheet):
+        url = api(kfc.project, "knowledge/")
+        said = heard(source="file", source_ref="asset:a1", source_label="Manual de marca, p. 4", said_on=None)
+        item = post(agent, url, said)
+        assert (item["said_on"], item["source"]) == (None, "file")
+        assert item["source_path"] == f"/{kfc.project.workspace.slug}/projects/{kfc.project_id}/brand/assets"
+        refused(
+            agent.post(url, {**said, "id": str(uuid.uuid4()), "source_ref": "asset:a2"}, format="json"),
+            422,
+            "source_not_found",
+        )
+        refused(agent.post(url, heard(said_on=None), format="json"), 422, "said_on_missing")
+        sheet.side_effect = TimeoutError()
+        refused(agent.post(url, {**said, "id": str(uuid.uuid4())}, format="json"), 503, "files_unavailable")
+
+
 @pytest.mark.contract
 @pytest.mark.django_db
 class TestWaking:

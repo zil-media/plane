@@ -8,6 +8,7 @@ Only on the brands it is an active member of. It writes knowledge (never over a 
 a script and how far it read; it can't resolve, edit, approve or send anything, and nothing here is ever
 the client's to see. The rules are in `plane.utils.zil_brand_knowledge`."""
 
+from django.http import StreamingHttpResponse
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -24,6 +25,7 @@ from plane.utils.zil_brand_agent import (
     script_detail,
     scripts_of,
 )
+from plane.utils.zil_brand_files import files_of, open_file
 from plane.utils.zil_brand_knowledge import (
     add,
     correct,
@@ -153,6 +155,34 @@ class ApiBrandCallsEndpoint(AgentBrandAPIView):
     @on_brand
     def get(self, request, mapping):
         return Response(calls_of(self.workspace_slug, mapping.zil_brand_id, request.user))
+
+
+class ApiBrandFilesEndpoint(AgentBrandAPIView):
+    """GET → {files, unavailable}: the files of the brand (its manual, its logo), or that Workspace gave no
+    answer."""
+
+    @on_brand
+    def get(self, request, mapping):
+        return Response(files_of(self.workspace_slug, mapping.zil_brand_id, request.user))
+
+
+class ApiBrandFileEndpoint(AgentBrandAPIView):
+    """GET → the file itself, a PDF or an image."""
+
+    FAILED = {
+        "unavailable": (status.HTTP_503_SERVICE_UNAVAILABLE, "The file can't be read now"),
+        "missing": (status.HTTP_404_NOT_FOUND, "Not a file of this brand"),
+        "no_access": (status.HTTP_422_UNPROCESSABLE_ENTITY, "Nobody on the brand's team can open it in Drive"),
+        "not_readable": (status.HTTP_422_UNPROCESSABLE_ENTITY, "Only PDFs and images up to 60 MB are read"),
+    }
+
+    @on_brand
+    def get(self, request, mapping, ref):
+        chunks, kind = open_file(self.workspace_slug, mapping.zil_brand_id, request.user, ref)
+        if chunks is None:
+            code, message = self.FAILED[kind]
+            return Response({"error": message, "code": f"file_{kind}"}, status=code)
+        return StreamingHttpResponse(chunks, content_type=kind)
 
 
 class ApiBrandNewsEndpoint(AgentBrandAPIView):

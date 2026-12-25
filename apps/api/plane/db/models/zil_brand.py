@@ -126,7 +126,8 @@ class ZilBrandKnowledge(BaseModel):
     PUBLICATION = "publication"
     WHATSAPP = "whatsapp"
     CALL = "call"
-    SOURCES = (SCRIPT, PUBLICATION, WHATSAPP, CALL, TEAM)
+    FILE = "file"
+    SOURCES = (SCRIPT, PUBLICATION, WHATSAPP, CALL, FILE, TEAM)
 
     CURRENT = "current"
     REPLACED = "replaced"
@@ -142,7 +143,8 @@ class ZilBrandKnowledge(BaseModel):
     said_by = models.CharField(max_length=255, blank=True, default="")
     said_on = models.DateField(null=True, blank=True)
     quote = models.TextField(blank=True, default="")
-    # where: "comment:<uuid>", "script:<uuid>", "material:<id>" or "call:<id>", and how people read it
+    # where: "comment:<uuid>", "script:<uuid>", "material:<id>", "call:<id>", "file:<id>" or "asset:<id>"
+    # (a file of the brand, in Workspace or in Drive), and how people read it
     source = models.CharField(max_length=16, default=TEAM)
     source_ref = models.CharField(max_length=120, blank=True, default="")
     source_label = models.CharField(max_length=200, blank=True, default="")
