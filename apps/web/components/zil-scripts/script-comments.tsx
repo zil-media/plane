@@ -15,9 +15,9 @@ import { useTranslation } from "@plane/i18n";
 import { Avatar } from "@makeplane/propel/components/avatar";
 import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@makeplane/propel/components/text-area";
-import { cn } from "@plane/utils";
+import { cn, renderFormattedDate } from "@plane/utils";
 // services
-import type { TZilScriptComment } from "@/services/zil-scripts.service";
+import type { TZilCommentKnowledge, TZilScriptComment } from "@/services/zil-scripts.service";
 
 const GAP = 10;
 
@@ -96,6 +96,33 @@ function Composer({
   );
 }
 
+/** What backs a comment: the client's own words, who said them, when and where. */
+function Backing({ fact, active }: { fact: TZilCommentKnowledge; active: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div className="rounded-sm bg-layer-1 px-2 py-1.5">
+      <p
+        className={cn(
+          "text-12 break-words whitespace-pre-line text-secondary",
+          active ? "max-h-20 overflow-y-auto" : "line-clamp-2"
+        )}
+      >
+        {fact.quote ? `“${fact.quote}”` : fact.text}
+      </p>
+      <p className="text-11 break-words text-tertiary">
+        {[
+          fact.said_by,
+          renderFormattedDate(fact.said_on, "MMM d, yyyy"),
+          fact.source_label,
+          fact.status !== "current" && t("zil_scripts.comments.no_longer"),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+    </div>
+  );
+}
+
 type CardProps = {
   comment: TZilScriptComment;
   active: boolean;
@@ -161,6 +188,9 @@ function CommentCard({ comment, active, now, notes, onReply, onResolve, onReopen
         </p>
       )}
       <p className="text-14 break-words whitespace-pre-wrap text-primary">{comment.text}</p>
+      {comment.knowledge?.map((fact) => (
+        <Backing key={fact.id} fact={fact} active={active} />
+      ))}
       {edited && (
         <div className="rounded-sm bg-success-subtle px-2 py-1.5">
           <p className="text-11 font-medium text-success-primary">{t("zil_scripts.comments.now")}</p>

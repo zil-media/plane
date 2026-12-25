@@ -479,7 +479,6 @@
     "other_bus": "Na značke ďalej pracujú",
     "unavailable": "Zil Workspace nie je dostupný. Skúste to o chvíľu znova.",
     "no_sheet": "Zil Workspace s vami nezdieľa kartu tejto značky.",
-    "ops_section": "Tím a priečinky",
     "community_manager": "Zodpovedný CM",
     "responsible": "Zodpovedná osoba",
     "materials": "Materiály",
@@ -868,7 +867,55 @@
       "event_outside": "Schválené mimo portálu",
       "event_client_changes": "Klient požiadal o zmeny",
       "event_client_undo": "Klient stiahol svoje schválenie"
-    }
+    },
+    "knowledge": {
+      "title": "Znalosti",
+      "topic": {
+        "limits": "Hranice",
+        "voice": "Ako hovorí",
+        "content": "Obsah",
+        "visual": "Vizuál",
+        "business": "Firma",
+        "process": "Ako pracujeme"
+      },
+      "reviewed": "Skontrolované do {date} · {name}",
+      "not_reviewed": "Zatiaľ neskontrolované",
+      "load_error": "Nepodarilo sa načítať, čo o tejto značke vieme. Skúste to o chvíľu znova.",
+      "empty": "O tejto značke zatiaľ nie je nič poznačené.",
+      "empty_hint": "Sem patrí, čo klient žiada, zakazuje alebo opravuje, aby sa ho nikto nepýtal dvakrát.",
+      "fixed": "Pevné",
+      "said_by_client": "{name}, klient",
+      "more": "Čítať všetko",
+      "less": "Čítať menej",
+      "changed": "{count, plural, one{Zmenené #-krát} few{Zmenené #-krát} many{Zmenené #-krát} other{Zmenené #-krát}}",
+      "changed_on": "Zmenené {date}",
+      "retired": "Vyradené ({count})",
+      "retired_on": "Vyradené {date}",
+      "correct": "Opraviť",
+      "correct_hint": "Upraviť, ako je to napísané",
+      "replace": "Nahradiť",
+      "replace_hint": "Klient zmenil názor",
+      "retire": "Vyradiť",
+      "retire_hint": "Už to neplatí",
+      "add_title": "Čo je dobré vedieť o značke",
+      "correct_text": "Slová klienta a dátum zostávajú bez zmeny.",
+      "retire_text": "Pre nové scenáre sa to prestane počítať. Obnoviť to môžete kedykoľvek.",
+      "field_text": "Čo treba vedieť",
+      "text_placeholder": "Napríklad: vo videách nikdy neukazovať ceny",
+      "field_topic": "Téma",
+      "field_fixed": "Je to pevné, nie preferencia",
+      "field_client": "Povedal to klient",
+      "field_quote": "Jeho slovami",
+      "quote_placeholder": "Vložte doslova, čo napísal alebo povedal",
+      "field_who": "Kto to povedal",
+      "field_when": "Kedy",
+      "field_reason": "Prečo (voliteľné)",
+      "error": "Nepodarilo sa uložiť. Skúste to o chvíľu znova.",
+      "error_closed": "Niekto to už zmenil alebo vyradil: v zozname je aktuálny stav.",
+      "error_person": "Napísal to niekto z tímu: takto sa to zmeniť nedá.",
+      "error_quote": "Slová klienta nezodpovedajú tomu, čo povedal. Skontrolujte ich."
+    },
+    "portal": "Klientsky portál"
   },
   "zil_portal": {
     "undo_scheduled": "Už je naplánované. Dali sme tímu vedieť, že to chcete zmeniť.",
@@ -892,6 +939,10 @@
       "error_too_big": "Súbor má viac ako {size} MB. Vložte text alebo ho uložte bez obrázkov.",
       "error_network": "Zil Ops neodpovedal. Váš dokument je stále tu: skúste to znova.",
       "error_expired": "Platnosť tohto importu vypršala. Usporiadajte dokument znova."
+    },
+    "comments": {
+      "no_longer": "Už neplatí",
+      "client": "Klient"
     }
   }
 }

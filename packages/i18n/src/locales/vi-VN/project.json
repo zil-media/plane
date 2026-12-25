@@ -479,7 +479,6 @@
     "other_bus": "Cùng thực hiện",
     "unavailable": "Không thể kết nối với Zil Workspace. Vui lòng thử lại sau giây lát.",
     "no_sheet": "Zil Workspace không chia sẻ hồ sơ của thương hiệu này với bạn.",
-    "ops_section": "Nhóm và thư mục",
     "community_manager": "CM phụ trách",
     "responsible": "Người phụ trách",
     "materials": "Tài liệu",
@@ -868,7 +867,55 @@
       "event_outside": "Đã phê duyệt ngoài cổng",
       "event_client_changes": "Khách hàng yêu cầu chỉnh sửa",
       "event_client_undo": "Khách hàng đã rút lại phê duyệt"
-    }
+    },
+    "knowledge": {
+      "title": "Kiến thức",
+      "topic": {
+        "limits": "Giới hạn",
+        "voice": "Cách nói chuyện",
+        "content": "Nội dung",
+        "visual": "Hình ảnh",
+        "business": "Doanh nghiệp",
+        "process": "Cách làm việc"
+      },
+      "reviewed": "Đã xem lại đến {date} · {name}",
+      "not_reviewed": "Chưa xem lại",
+      "load_error": "Không tải được những gì đã biết về thương hiệu này. Hãy thử lại sau ít phút.",
+      "empty": "Chưa có ghi chú nào về thương hiệu này.",
+      "empty_hint": "Ghi ở đây những gì khách hàng yêu cầu, cấm hoặc sửa, để không ai phải hỏi lại lần hai.",
+      "fixed": "Cố định",
+      "said_by_client": "{name}, khách hàng",
+      "more": "Đọc hết",
+      "less": "Thu gọn",
+      "changed": "{count, plural, one{Đã đổi # lần} other{Đã đổi # lần}}",
+      "changed_on": "Đã đổi ngày {date}",
+      "retired": "Đã gỡ ({count})",
+      "retired_on": "Đã gỡ ngày {date}",
+      "correct": "Sửa câu chữ",
+      "correct_hint": "Chỉnh lại cách viết",
+      "replace": "Thay thế",
+      "replace_hint": "Khách hàng đã đổi ý",
+      "retire": "Gỡ",
+      "retire_hint": "Không còn áp dụng",
+      "add_title": "Điều cần biết về thương hiệu",
+      "correct_text": "Lời của khách hàng và ngày tháng được giữ nguyên.",
+      "retire_text": "Sẽ không còn tính cho kịch bản mới. Bạn có thể khôi phục bất cứ lúc nào.",
+      "field_text": "Cần biết điều gì",
+      "text_placeholder": "Ví dụ: không bao giờ hiện giá trong video",
+      "field_topic": "Chủ đề",
+      "field_fixed": "Đây là điều cố định, không phải sở thích",
+      "field_client": "Khách hàng đã nói",
+      "field_quote": "Nguyên văn",
+      "quote_placeholder": "Dán đúng những gì họ đã viết hoặc nói",
+      "field_who": "Ai nói",
+      "field_when": "Khi nào",
+      "field_reason": "Lý do (không bắt buộc)",
+      "error": "Không lưu được. Hãy thử lại sau ít phút.",
+      "error_closed": "Đã có người đổi hoặc gỡ mục này: danh sách hiển thị trạng thái hiện tại.",
+      "error_person": "Người trong nhóm đã viết mục này: không thể đổi theo cách này.",
+      "error_quote": "Lời của khách hàng không khớp với những gì họ đã nói. Hãy kiểm tra lại."
+    },
+    "portal": "Cổng khách hàng"
   },
   "zil_portal": {
     "undo_scheduled": "Bài đã được lên lịch. Chúng tôi đã báo cho đội ngũ rằng bạn muốn thay đổi.",
@@ -892,6 +939,10 @@
       "error_too_big": "Tệp lớn hơn {size} MB. Hãy dán văn bản hoặc lưu tệp không có hình ảnh.",
       "error_network": "Zil Ops không phản hồi. Tài liệu của bạn vẫn ở đây: hãy thử lại.",
       "error_expired": "Lần nhập này đã hết hạn. Hãy sắp xếp lại tài liệu."
+    },
+    "comments": {
+      "no_longer": "Không còn áp dụng",
+      "client": "Khách hàng"
     }
   }
 }

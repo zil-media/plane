@@ -479,7 +479,6 @@
     "other_bus": "Lucrează la el și",
     "unavailable": "Nu s-a putut stabili conexiunea cu Zil Workspace. Încercați din nou în scurt timp.",
     "no_sheet": "Zil Workspace nu partajează fișa acestui brand.",
-    "ops_section": "Echipă și foldere",
     "community_manager": "CM responsabil",
     "responsible": "Responsabil",
     "materials": "Materiale",
@@ -868,7 +867,55 @@
       "event_outside": "Aprobare în afara portalului",
       "event_client_changes": "Clientul a cerut modificări",
       "event_client_undo": "Clientul și-a retras aprobarea"
-    }
+    },
+    "knowledge": {
+      "title": "Cunoștințe",
+      "topic": {
+        "limits": "Limite",
+        "voice": "Cum vorbește",
+        "content": "Conținut",
+        "visual": "Imagine",
+        "business": "Afacerea",
+        "process": "Cum lucrăm"
+      },
+      "reviewed": "Revizuit până la {date} · {name}",
+      "not_reviewed": "Încă nerevizuit",
+      "load_error": "Nu s-a putut încărca ce știm despre acest brand. Încearcă din nou puțin mai târziu.",
+      "empty": "Încă nu este notat nimic despre acest brand.",
+      "empty_hint": "Aici intră ce cere, interzice sau corectează clientul, ca să nu fie întrebat de două ori.",
+      "fixed": "Fix",
+      "said_by_client": "{name}, client",
+      "more": "Citește tot",
+      "less": "Citește mai puțin",
+      "changed": "{count, plural, one{Schimbat o dată} few{Schimbat de # ori} other{Schimbat de # de ori}}",
+      "changed_on": "Schimbat pe {date}",
+      "retired": "Retrase ({count})",
+      "retired_on": "Retras pe {date}",
+      "correct": "Corectează",
+      "correct_hint": "Îndreaptă felul în care e scris",
+      "replace": "Înlocuiește",
+      "replace_hint": "Clientul s-a răzgândit",
+      "retire": "Retrage",
+      "retire_hint": "Nu mai este valabil",
+      "add_title": "Ceva de știut despre brand",
+      "correct_text": "Cuvintele clientului și data rămân așa cum sunt.",
+      "retire_text": "Nu mai contează pentru scenariile noi. Îl poți restaura oricând.",
+      "field_text": "Ce trebuie știut",
+      "text_placeholder": "De exemplu: nu arăta niciodată prețuri în videoclipuri",
+      "field_topic": "Temă",
+      "field_fixed": "Este fix, nu o preferință",
+      "field_client": "A spus-o clientul",
+      "field_quote": "Cu cuvintele lui",
+      "quote_placeholder": "Lipește ce a scris sau a spus, exact așa",
+      "field_who": "Cine a spus-o",
+      "field_when": "Când",
+      "field_reason": "De ce (opțional)",
+      "error": "Nu s-a putut salva. Încearcă din nou puțin mai târziu.",
+      "error_closed": "Cineva l-a schimbat sau l-a retras deja: în listă vezi cum a rămas.",
+      "error_person": "L-a scris cineva din echipă: nu se poate schimba astfel.",
+      "error_quote": "Cuvintele clientului nu se potrivesc cu ce a spus. Verifică-le."
+    },
+    "portal": "Portalul clientului"
   },
   "zil_portal": {
     "undo_scheduled": "Este deja programată. Am anunțat echipa că doriți să o modificați.",
@@ -892,6 +939,10 @@
       "error_too_big": "Fișierul depășește {size} MB. Lipiți textul sau salvați-l fără imagini.",
       "error_network": "Zil Ops nu a răspuns. Documentul este încă aici: încercați din nou.",
       "error_expired": "Acest import a expirat. Ordonați din nou documentul."
+    },
+    "comments": {
+      "no_longer": "Nu mai este valabil",
+      "client": "Client"
     }
   }
 }

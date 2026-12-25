@@ -479,7 +479,6 @@
     "other_bus": "其他负责方",
     "unavailable": "无法连接到 Zil Workspace。请稍后再试。",
     "no_sheet": "Zil Workspace 未与您共享此品牌的资料表。",
-    "ops_section": "团队与文件夹",
     "community_manager": "负责 CM",
     "responsible": "负责人",
     "materials": "素材",
@@ -868,7 +867,55 @@
       "event_outside": "在门户外批准",
       "event_client_changes": "客户要求修改",
       "event_client_undo": "客户撤回了批准"
-    }
+    },
+    "knowledge": {
+      "title": "品牌知识",
+      "topic": {
+        "limits": "限制",
+        "voice": "说话方式",
+        "content": "内容",
+        "visual": "视觉",
+        "business": "业务",
+        "process": "合作方式"
+      },
+      "reviewed": "已查看至 {date} · {name}",
+      "not_reviewed": "尚未查看",
+      "load_error": "无法加载该品牌的相关信息。请稍后重试。",
+      "empty": "还没有关于该品牌的记录。",
+      "empty_hint": "客户的要求、禁忌和修改意见都记在这里，避免重复询问。",
+      "fixed": "固定",
+      "said_by_client": "{name}，客户",
+      "more": "阅读全文",
+      "less": "收起",
+      "changed": "{count, plural, one{更改过 # 次} other{更改过 # 次}}",
+      "changed_on": "更改于 {date}",
+      "retired": "已停用（{count}）",
+      "retired_on": "停用于 {date}",
+      "correct": "更正",
+      "correct_hint": "修改措辞",
+      "replace": "替换",
+      "replace_hint": "客户改变了主意",
+      "retire": "停用",
+      "retire_hint": "不再适用",
+      "add_title": "关于品牌需要了解的事",
+      "correct_text": "客户的原话和日期保持不变。",
+      "retire_text": "新脚本将不再参考此条。您可以随时恢复。",
+      "field_text": "需要了解什么",
+      "text_placeholder": "例如：视频中绝不展示价格",
+      "field_topic": "主题",
+      "field_fixed": "这是固定要求，不是偏好",
+      "field_client": "这是客户说的",
+      "field_quote": "客户原话",
+      "quote_placeholder": "原样粘贴客户写的或说的内容",
+      "field_who": "谁说的",
+      "field_when": "时间",
+      "field_reason": "原因（可选）",
+      "error": "无法保存。请稍后重试。",
+      "error_closed": "已有人更改或停用此条：列表中显示的是当前内容。",
+      "error_person": "此条由团队成员撰写，不能这样更改。",
+      "error_quote": "客户的话与其原话不符。请核对。"
+    },
+    "portal": "客户门户"
   },
   "zil_portal": {
     "undo_scheduled": "内容已排期。我们已告知团队您希望进行更改。",
@@ -892,6 +939,10 @@
       "error_too_big": "文件超过 {size} MB。请粘贴文本，或另存为不含图片的文件。",
       "error_network": "Zil Ops 没有响应。您的文档仍在这里：请重试。",
       "error_expired": "此导入已过期。请重新整理文档。"
+    },
+    "comments": {
+      "no_longer": "不再适用",
+      "client": "客户"
     }
   }
 }

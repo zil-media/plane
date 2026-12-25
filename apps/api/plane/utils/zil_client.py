@@ -130,6 +130,44 @@ def get_zil_brand(workspace_slug, brand_id, actor_email):
         raise ZilUnavailable() from e
 
 
+def _material_item(row):
+    """One thing Relaciones found about the brand, kept to the fields Ops may have."""
+    if not isinstance(row, dict) or not row.get("id"):
+        return None
+    said_by, call = row.get("said_by"), row.get("call")
+    brands = row.get("brands")
+    return {
+        **{key: row.get(key) for key in ("id", "found_at", "at", "source", "text", "quote")},
+        "said_by": {key: said_by.get(key) for key in ("side", "name")} if isinstance(said_by, dict) else None,
+        "call": {key: call.get(key) for key in ("id", "title")} if isinstance(call, dict) else None,
+        # only what Workspace says is this brand's for sure
+        "brand_certain": row.get("brand_certain") is True,
+        "brands": [name for name in brands if isinstance(name, str)] if isinstance(brands, list) else [],
+    }
+
+
+def get_zil_brand_material(workspace_slug, brand_id, actor_email, since):
+    """What the client said about the brand in chats, groups and calls, found after `since`:
+    {items, until}, or None when Zil says no to `actor_email`. Raises ZilUnavailable."""
+    if not is_valid_client_id(brand_id):
+        return None
+    resp = _get(
+        f"/api/sso/brands/{brand_id}/material",
+        {"workspaceSlug": workspace_slug, "actor": actor_email, "since": since.isoformat()},
+    )
+    if resp.status_code in (403, 404):
+        return None
+    if resp.status_code != 200:
+        raise ZilUnavailable()
+    try:
+        body = resp.json()
+    except ValueError as e:
+        raise ZilUnavailable() from e
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        raise ZilUnavailable()
+    return {"items": [item for item in map(_material_item, body["items"]) if item], "until": body.get("until")}
+
+
 def search_zil_projects(workspace_slug, q="", limit=20, actor_email=None, client_id=None, brand_id=None):
     """Active projects (TimeProject) of the Business Units mapped to this workspace. Raises ZilUnavailable.
 

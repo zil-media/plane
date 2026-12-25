@@ -4,6 +4,6 @@
 # A merge conflict here means another PR added a migration to the same app first:
 # merge preview, delete your migration, and run makemigrations again.
 
-db: 0160_zil_script_client_comments
+db: 0161_zil_brand_knowledge
 
 license: 0006_instance_is_current_version_deprecated

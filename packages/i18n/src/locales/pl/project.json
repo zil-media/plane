@@ -479,7 +479,6 @@
     "other_bus": "Pracują nad nią także",
     "unavailable": "Nie można połączyć się z Zil Workspace. Ponów próbę za chwilę.",
     "no_sheet": "Zil Workspace nie udostępnia karty tej marki.",
-    "ops_section": "Zespół i foldery",
     "community_manager": "Odpowiedzialny CM",
     "responsible": "Osoba odpowiedzialna",
     "materials": "Materiały",
@@ -868,7 +867,55 @@
       "event_outside": "Akceptacja poza portalem",
       "event_client_changes": "Prośba klienta o zmiany",
       "event_client_undo": "Cofnięcie akceptacji przez klienta"
-    }
+    },
+    "knowledge": {
+      "title": "Wiedza",
+      "topic": {
+        "limits": "Granice",
+        "voice": "Jak mówi",
+        "content": "Treści",
+        "visual": "Wizerunek",
+        "business": "Firma",
+        "process": "Jak pracujemy"
+      },
+      "reviewed": "Sprawdzone do {date} · {name}",
+      "not_reviewed": "Jeszcze nie sprawdzono",
+      "load_error": "Nie udało się wczytać tego, co wiemy o tej marce. Spróbuj ponownie za chwilę.",
+      "empty": "Nic jeszcze nie zapisano o tej marce.",
+      "empty_hint": "Tu trafia to, o co klient prosi, czego zabrania i co poprawia, żeby nikt nie pytał go dwa razy.",
+      "fixed": "Stałe",
+      "said_by_client": "{name}, klient",
+      "more": "Czytaj całość",
+      "less": "Czytaj mniej",
+      "changed": "{count, plural, one{Zmieniono # raz} few{Zmieniono # razy} many{Zmieniono # razy} other{Zmieniono # raza}}",
+      "changed_on": "Zmieniono {date}",
+      "retired": "Wycofane ({count})",
+      "retired_on": "Wycofano {date}",
+      "correct": "Popraw",
+      "correct_hint": "Popraw sposób zapisu",
+      "replace": "Zastąp",
+      "replace_hint": "Klient zmienił zdanie",
+      "retire": "Wycofaj",
+      "retire_hint": "Już nie obowiązuje",
+      "add_title": "Coś, co trzeba wiedzieć o marce",
+      "correct_text": "Słowa klienta i data zostają bez zmian.",
+      "retire_text": "Przestaje się liczyć przy nowych scenariuszach. Możesz to przywrócić w każdej chwili.",
+      "field_text": "Co trzeba wiedzieć",
+      "text_placeholder": "Na przykład: nigdy nie pokazywać cen w filmach",
+      "field_topic": "Temat",
+      "field_fixed": "To stała zasada, nie preferencja",
+      "field_client": "Powiedział to klient",
+      "field_quote": "Jego słowami",
+      "quote_placeholder": "Wklej dosłownie to, co klient napisał lub powiedział",
+      "field_who": "Kto to powiedział",
+      "field_when": "Kiedy",
+      "field_reason": "Dlaczego (opcjonalnie)",
+      "error": "Nie udało się zapisać. Spróbuj ponownie za chwilę.",
+      "error_closed": "Ktoś już to zmienił lub wycofał: na liście widać obecny stan.",
+      "error_person": "Napisał to ktoś z zespołu: nie można tego zmienić w ten sposób.",
+      "error_quote": "Słowa klienta nie zgadzają się z tym, co powiedział. Sprawdź je."
+    },
+    "portal": "Portal klienta"
   },
   "zil_portal": {
     "undo_scheduled": "Publikacja jest już zaplanowana. Przekazaliśmy zespołowi prośbę o jej zmianę.",
@@ -892,6 +939,10 @@
       "error_too_big": "Plik ma ponad {size} MB. Wklej tekst lub zapisz go bez obrazów.",
       "error_network": "Zil Ops nie odpowiedział. Twój dokument nadal tu jest: spróbuj ponownie.",
       "error_expired": "Ten import wygasł. Uporządkuj dokument ponownie."
+    },
+    "comments": {
+      "no_longer": "Już nie obowiązuje",
+      "client": "Klient"
     }
   }
 }

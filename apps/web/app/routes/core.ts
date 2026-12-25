@@ -232,8 +232,8 @@ export const coreRoutes: RouteConfigEntry[] = [
           // Zil brand sheet ("Marca" tab of a brand's project)
           layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/brand/layout.tsx", [
             route(
-              ":workspaceSlug/projects/:projectId/brand",
-              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/brand/page.tsx"
+              ":workspaceSlug/projects/:projectId/brand/:tabId",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/brand/[tabId]/page.tsx"
             ),
           ]),
           // Zil publications ("Programación" tab of a brand's project: what Metricool has scheduled)
@@ -423,6 +423,10 @@ export const coreRoutes: RouteConfigEntry[] = [
 
   // Analytics redirect: /:workspaceSlug/analytics → /:workspaceSlug/analytics/overview
   route(":workspaceSlug/analytics", "routes/redirects/core/analytics.tsx"),
+
+  // Zil brand redirect: /:workspaceSlug/projects/:projectId/brand
+  // → /:workspaceSlug/projects/:projectId/brand/knowledge
+  route(":workspaceSlug/projects/:projectId/brand", "routes/redirects/core/brand.tsx"),
 
   // API tokens redirect: /:workspaceSlug/settings/api-tokens
   // → /settings/profile/api-tokens

@@ -35,6 +35,13 @@ from plane.app.views.project.zil_brand import (
     ZilPageClientCommentsEndpoint,
     ZilPageClientCommentDetailEndpoint,
 )
+from plane.app.views.project.zil_brand_knowledge import (
+    ZilBrandKnowledgeDetailEndpoint,
+    ZilBrandKnowledgeEndpoint,
+    ZilBrandKnowledgeReplaceEndpoint,
+    ZilBrandKnowledgeRestoreEndpoint,
+    ZilBrandKnowledgeRetireEndpoint,
+)
 from plane.app.views.project.zil_publications import (
     ZilCmBoardEndpoint,
     ZilProjectMetricoolEndpoint,
@@ -205,6 +212,31 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/assets/<str:asset_id>/",
         ZilProjectBrandAssetDetailEndpoint.as_view(),
         name="zil-project-brand-asset",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/knowledge/",
+        ZilBrandKnowledgeEndpoint.as_view(),
+        name="zil-brand-knowledge",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/knowledge/<uuid:pk>/",
+        ZilBrandKnowledgeDetailEndpoint.as_view(),
+        name="zil-brand-knowledge-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/knowledge/<uuid:pk>/replace/",
+        ZilBrandKnowledgeReplaceEndpoint.as_view(),
+        name="zil-brand-knowledge-replace",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/knowledge/<uuid:pk>/retire/",
+        ZilBrandKnowledgeRetireEndpoint.as_view(),
+        name="zil-brand-knowledge-retire",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/zil-brand/knowledge/<uuid:pk>/restore/",
+        ZilBrandKnowledgeRestoreEndpoint.as_view(),
+        name="zil-brand-knowledge-restore",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/zil-portal/publish/",

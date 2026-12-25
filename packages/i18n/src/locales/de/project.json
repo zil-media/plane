@@ -479,7 +479,6 @@
     "other_bus": "Außerdem bearbeitet von",
     "unavailable": "Zil Workspace ist nicht erreichbar. Versuchen Sie es in einem Moment erneut.",
     "no_sheet": "Zil Workspace teilt das Datenblatt dieser Marke nicht mit Ihnen.",
-    "ops_section": "Team und Ordner",
     "community_manager": "Zuständiger CM",
     "responsible": "Verantwortlich",
     "materials": "Materialien",
@@ -868,7 +867,55 @@
       "event_outside": "Außerhalb des Portals freigegeben",
       "event_client_changes": "Der Kunde hat Änderungen angefragt",
       "event_client_undo": "Der Kunde hat die Freigabe zurückgezogen"
-    }
+    },
+    "knowledge": {
+      "title": "Wissen",
+      "topic": {
+        "limits": "Grenzen",
+        "voice": "Tonalität",
+        "content": "Inhalte",
+        "visual": "Bildsprache",
+        "business": "Das Geschäft",
+        "process": "Zusammenarbeit"
+      },
+      "reviewed": "Geprüft bis {date} · {name}",
+      "not_reviewed": "Noch nicht geprüft",
+      "load_error": "Das Wissen zu dieser Marke konnte nicht geladen werden. Bitte später erneut versuchen.",
+      "empty": "Zu dieser Marke ist noch nichts notiert.",
+      "empty_hint": "Hierher gehört, was der Kunde wünscht, ausschließt oder korrigiert, damit niemand zweimal fragt.",
+      "fixed": "Fest",
+      "said_by_client": "{name}, Kunde",
+      "more": "Alles lesen",
+      "less": "Weniger lesen",
+      "changed": "{count, plural, one{# Mal geändert} other{# Mal geändert}}",
+      "changed_on": "Geändert am {date}",
+      "retired": "Zurückgezogen ({count})",
+      "retired_on": "Zurückgezogen am {date}",
+      "correct": "Korrigieren",
+      "correct_hint": "Formulierung verbessern",
+      "replace": "Ersetzen",
+      "replace_hint": "Der Kunde hat sich umentschieden",
+      "retire": "Zurückziehen",
+      "retire_hint": "Gilt nicht mehr",
+      "add_title": "Wissenswertes zur Marke",
+      "correct_text": "Die Worte des Kunden und das Datum bleiben unverändert.",
+      "retire_text": "Es zählt für neue Skripte nicht mehr. Eine Wiederherstellung ist jederzeit möglich.",
+      "field_text": "Was man wissen muss",
+      "text_placeholder": "Zum Beispiel: in den Videos nie Preise zeigen",
+      "field_topic": "Thema",
+      "field_fixed": "Es ist fest, keine Vorliebe",
+      "field_client": "Der Kunde hat es gesagt",
+      "field_quote": "In seinen Worten",
+      "quote_placeholder": "Hier einfügen, was er geschrieben oder gesagt hat, im Wortlaut",
+      "field_who": "Wer es gesagt hat",
+      "field_when": "Wann",
+      "field_reason": "Warum (optional)",
+      "error": "Speichern nicht möglich. Bitte später erneut versuchen.",
+      "error_closed": "Jemand hat es bereits geändert oder zurückgezogen: Die Liste zeigt den aktuellen Stand.",
+      "error_person": "Jemand aus dem Team hat es geschrieben: So lässt es sich nicht ändern.",
+      "error_quote": "Die Worte des Kunden stimmen nicht mit dem Gesagten überein. Bitte prüfen."
+    },
+    "portal": "Kundenportal"
   },
   "zil_portal": {
     "undo_scheduled": "Der Beitrag ist bereits geplant. Wir haben dem Team mitgeteilt, dass Sie ihn ändern möchten.",
@@ -892,6 +939,10 @@
       "error_too_big": "Die Datei ist größer als {size} MB. Fügen Sie den Text ein oder speichern Sie sie ohne Bilder.",
       "error_network": "Zil Ops hat nicht geantwortet. Ihr Dokument ist noch da: Versuchen Sie es erneut.",
       "error_expired": "Dieser Import ist abgelaufen. Sortieren Sie das Dokument erneut."
+    },
+    "comments": {
+      "no_longer": "Gilt nicht mehr",
+      "client": "Kunde"
     }
   }
 }

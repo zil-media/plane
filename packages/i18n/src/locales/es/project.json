@@ -509,7 +509,6 @@
     "other_bus": "También la trabajan",
     "unavailable": "No se pudo conectar con Zil Workspace. Probá de nuevo en un momento.",
     "no_sheet": "Zil Workspace no comparte la ficha de esta marca con vos.",
-    "ops_section": "Equipo y carpetas",
     "community_manager": "CM a cargo",
     "responsible": "Responsable",
     "materials": "Materiales",
@@ -1010,6 +1009,53 @@
       "event_outside": "Aprobada fuera del portal",
       "event_client_changes": "El cliente pidió cambios",
       "event_client_undo": "El cliente retiró su aprobación"
+    },
+    "knowledge": {
+      "title": "Conocimiento",
+      "topic": {
+        "limits": "Límites",
+        "voice": "Cómo habla",
+        "content": "Contenido",
+        "visual": "Imagen",
+        "business": "El negocio",
+        "process": "Cómo trabajamos"
+      },
+      "reviewed": "Revisado hasta el {date} · {name}",
+      "not_reviewed": "Todavía no se revisó",
+      "load_error": "No se pudo cargar lo que sabemos de esta marca. Probá de nuevo en un rato.",
+      "empty": "Todavía no hay nada anotado de esta marca.",
+      "empty_hint": "Acá va lo que el cliente pide, prohíbe o corrige, para no preguntárselo dos veces.",
+      "fixed": "Fijo",
+      "said_by_client": "{name}, cliente",
+      "more": "Leer todo",
+      "less": "Leer menos",
+      "changed": "{count, plural, one{Cambió una vez} other{Cambió # veces}}",
+      "changed_on": "Cambió el {date}",
+      "retired": "Retirados ({count})",
+      "retired_on": "Se retiró el {date}",
+      "correct": "Corregir",
+      "correct_hint": "Arreglar cómo está escrito",
+      "replace": "Reemplazar",
+      "replace_hint": "El cliente cambió de idea",
+      "retire": "Retirar",
+      "retire_hint": "Ya no corre",
+      "add_title": "Algo para saber de la marca",
+      "correct_text": "Las palabras del cliente y la fecha quedan como están.",
+      "retire_text": "Deja de contar para los próximos guiones. Podés restaurarlo cuando quieras.",
+      "field_text": "Qué hay que saber",
+      "text_placeholder": "Por ejemplo: no mostrar precios en los videos",
+      "field_topic": "Tema",
+      "field_fixed": "Es fijo, no una preferencia",
+      "field_client": "Lo dijo el cliente",
+      "field_quote": "Con sus palabras",
+      "quote_placeholder": "Pegá lo que escribió o dijo, tal cual",
+      "field_who": "Quién lo dijo",
+      "field_when": "Cuándo",
+      "field_reason": "Por qué (opcional)",
+      "error": "No se pudo guardar. Probá de nuevo en un rato.",
+      "error_closed": "Alguien ya lo cambió o lo retiró: en la lista está como quedó.",
+      "error_person": "Lo escribió alguien del equipo: no se puede cambiar así.",
+      "error_quote": "Las palabras del cliente no coinciden con lo que dijo. Revisalas."
     }
   },
   "zil_video": {
@@ -1557,7 +1603,8 @@
       "save_error": "No pudimos guardar el comentario. Probá de nuevo.",
       "too_long": "El comentario es demasiado largo: dividilo en dos.",
       "come_first": "Todavía hay cambios que pidió el cliente sin resolver. Resolvelos y volvé a enviar.",
-      "nothing_new": "Resolviste todo sin cambiar el guion. Para volver a enviarlo, cambiá el texto"
+      "nothing_new": "Resolviste todo sin cambiar el guion. Para volver a enviarlo, cambiá el texto",
+      "no_longer": "Ya no corre"
     }
   }
 }

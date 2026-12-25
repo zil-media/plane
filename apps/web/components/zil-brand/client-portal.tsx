@@ -191,7 +191,7 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
             {portal.enabled ? t("zil_brand.portal_enabled") : t("zil_brand.portal_disabled")}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canInvite && access?.can_manage && (
             <Button
               stretch="auto"

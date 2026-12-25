@@ -211,7 +211,7 @@ export function ZilPublicationsPanel({ workspaceSlug, projectId }: Props) {
         </p>
         {data.enabled && (
           <Link
-            href={`/${workspaceSlug}/projects/${projectId}/brand`}
+            href={`/${workspaceSlug}/projects/${projectId}/brand/assets`}
             className="w-fit text-13 text-accent-primary hover:underline"
           >
             {t("zil_brand.publications.go_link")}

@@ -1,0 +1,164 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""A brand for the agent that keeps its knowledge (Bruno): what it reads of it and the little it writes.
+
+Only on the brands it is an active member of. It writes knowledge (never over a person's), comments beside
+a script and how far it read; it can't resolve, edit, approve or send anything, and nothing here is ever
+the client's to see. The rules are in `plane.utils.zil_brand_knowledge`."""
+
+from rest_framework import status
+from rest_framework.response import Response
+
+from plane.api.views.base import BaseAPIView
+from plane.app.permissions import ROLE, allow_permission
+from plane.app.views.project.zil_brand_knowledge import item_response, on_brand
+from plane.utils.zil_brand_agent import (
+    calendar_of,
+    calls_of,
+    comment_script,
+    find_script,
+    my_brands,
+    news_of,
+    script_detail,
+    scripts_of,
+)
+from plane.utils.zil_brand_knowledge import (
+    add,
+    correct,
+    knowledge_of,
+    moment,
+    move_pass,
+    pass_json,
+    replace,
+    retire,
+)
+from plane.utils.zil_script_comments import comments_of
+from plane.utils.zil_scripts import ScriptError
+
+
+class ApiZilBrandsEndpoint(BaseAPIView):
+    """GET → the brands of the workspace the caller is on, and how much there is to read on each."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
+    def get(self, request, slug):
+        return Response(my_brands(slug, request.user))
+
+
+class ApiBrandKnowledgeEndpoint(BaseAPIView):
+    """GET → what is known of the brand. POST {id, topic, text, fixed, side, said_by, said_on, quote, source,
+    source_ref, source_label} → one more; the same id sent again answers with the one there is."""
+
+    @on_brand
+    def get(self, request, mapping):
+        return Response(knowledge_of(mapping.zil_brand_id, request.user))
+
+    @on_brand
+    def post(self, request, mapping):
+        row, created = add(mapping.zil_brand_id, request.data, request.user)
+        return item_response(mapping, row, request.user, created)
+
+
+class ApiBrandKnowledgeDetailEndpoint(BaseAPIView):
+    """PATCH {topic?, text?, fixed?} → corrects how it is written."""
+
+    @on_brand
+    def patch(self, request, mapping, pk):
+        return item_response(mapping, correct(mapping.zil_brand_id, pk, request.data, request.user), request.user)
+
+
+class ApiBrandKnowledgeReplaceEndpoint(BaseAPIView):
+    """POST, as a new one plus `reason?` → the new one, in place of this."""
+
+    @on_brand
+    def post(self, request, mapping, pk):
+        row, created = replace(mapping.zil_brand_id, pk, request.data, request.user)
+        return item_response(mapping, row, request.user, created)
+
+
+class ApiBrandKnowledgeRetireEndpoint(BaseAPIView):
+    """POST {reason?} → it doesn't hold any more, and nothing takes its place."""
+
+    @on_brand
+    def post(self, request, mapping, pk):
+        return item_response(mapping, retire(mapping.zil_brand_id, pk, request.data, request.user), request.user)
+
+
+class ApiBrandScriptsEndpoint(BaseAPIView):
+    """GET ?scope=draft|open|history|all&updated_since=<iso> → {scripts}."""
+
+    @on_brand
+    def get(self, request, mapping):
+        since = request.GET.get("updated_since")
+        scripts = scripts_of(
+            mapping.project,
+            request.GET.get("scope") or "all",
+            moment(since, "updated_since") if since else None,
+        )
+        return Response({"scripts": scripts})
+
+
+def _no_script():
+    return Response({"error": "Script not found", "code": "script_missing"}, status=status.HTTP_404_NOT_FOUND)
+
+
+class ApiBrandScriptEndpoint(BaseAPIView):
+    """GET → the script as people read it, with its comments and its versions."""
+
+    @on_brand
+    def get(self, request, mapping, script_id):
+        script = find_script(mapping.project, script_id)
+        return _no_script() if script is None else Response(script_detail(script))
+
+
+class ApiBrandScriptCommentsEndpoint(BaseAPIView):
+    """POST {id, quote, nth?, text, knowledge} → a comment beside that passage, for the team; or
+    {id, parent, text} → a reply. Answers {comments}: all of the script's."""
+
+    @on_brand
+    def post(self, request, mapping, script_id):
+        script = find_script(mapping.project, script_id)
+        if script is None:
+            return _no_script()
+        try:
+            comment_script(script, mapping.zil_brand_id, request.data, request.user)
+        except ScriptError as exc:
+            return Response({"error": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"comments": comments_of([script]).get(script.id, [])}, status=status.HTTP_201_CREATED)
+
+
+class ApiBrandCalendarEndpoint(BaseAPIView):
+    """GET ?month=YYYY-MM → {posts}: the posts of the month."""
+
+    @on_brand
+    def get(self, request, mapping):
+        return Response({"posts": calendar_of(mapping.project, request.GET.get("month"))})
+
+
+class ApiBrandCallsEndpoint(BaseAPIView):
+    """GET → {calls, unavailable}: the brand's calls, or that Workspace gave no answer."""
+
+    @on_brand
+    def get(self, request, mapping):
+        return Response(calls_of(self.workspace_slug, mapping.zil_brand_id, request.user))
+
+
+class ApiBrandNewsEndpoint(BaseAPIView):
+    """GET ?since=<iso> → what came in on the brand since then (by default, since it was last read). While
+    `material_unavailable`, what clients said outside Ops is still to be read."""
+
+    @on_brand
+    def get(self, request, mapping):
+        since = request.GET.get("since")
+        return Response(
+            news_of(self.workspace_slug, mapping.zil_brand_id, request.user, moment(since, "since") if since else None)
+        )
+
+
+class ApiBrandPassEndpoint(BaseAPIView):
+    """POST {read_until, note?} → how far the brand was read. It never goes back."""
+
+    @on_brand
+    def post(self, request, mapping):
+        return Response(pass_json(move_pass(mapping.zil_brand_id, request.data, request.user)))

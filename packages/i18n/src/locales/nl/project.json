@@ -791,7 +791,57 @@
       "event_outside": "Buiten het portaal goedgekeurd",
       "event_client_changes": "De klant vroeg om wijzigingen",
       "event_client_undo": "De klant trok de goedkeuring in"
-    }
+    },
+    "knowledge": {
+      "title": "Kennis",
+      "topic": {
+        "limits": "Grenzen",
+        "voice": "Hoe het merk praat",
+        "content": "Content",
+        "visual": "Uitstraling",
+        "business": "Het bedrijf",
+        "process": "Hoe we werken"
+      },
+      "reviewed": "Nagelopen tot en met {date} · {name}",
+      "not_reviewed": "Nog niet nagelopen",
+      "load_error": "Wat we over dit merk weten kon niet worden geladen. Probeer het straks opnieuw.",
+      "empty": "Er is nog niets over dit merk genoteerd.",
+      "empty_hint": "Hier komt wat de klant vraagt, verbiedt of corrigeert, zodat niemand het twee keer vraagt.",
+      "fixed": "Vast",
+      "said_by_client": "{name}, klant",
+      "more": "Alles lezen",
+      "less": "Minder lezen",
+      "changed": "{count, plural, one{# keer gewijzigd} other{# keer gewijzigd}}",
+      "changed_on": "Gewijzigd op {date}",
+      "retired": "Vervallen ({count})",
+      "retired_on": "Vervallen op {date}",
+      "correct": "Corrigeren",
+      "correct_hint": "Verbeteren hoe het er staat",
+      "replace": "Vervangen",
+      "replace_hint": "De klant is van gedachten veranderd",
+      "retire": "Laten vervallen",
+      "retire_hint": "Het geldt niet meer",
+      "add_title": "Iets om te weten over het merk",
+      "correct_text": "De woorden van de klant en de datum blijven zoals ze zijn.",
+      "retire_text": "Het telt niet meer mee voor nieuwe scripts. Je kunt het altijd herstellen.",
+      "field_text": "Wat je moet weten",
+      "text_placeholder": "Bijvoorbeeld: nooit prijzen tonen in de video's",
+      "field_topic": "Onderwerp",
+      "field_fixed": "Het staat vast, het is geen voorkeur",
+      "field_client": "De klant heeft het gezegd",
+      "field_quote": "In eigen woorden",
+      "quote_placeholder": "Plak letterlijk wat de klant schreef of zei",
+      "field_who": "Wie het zei",
+      "field_when": "Wanneer",
+      "field_reason": "Waarom (optioneel)",
+      "error": "Opslaan is niet gelukt. Probeer het straks opnieuw.",
+      "error_closed": "Iemand heeft het al gewijzigd of laten vervallen: in de lijst staat hoe het nu is.",
+      "error_person": "Iemand uit het team heeft dit geschreven: zo kun je het niet wijzigen.",
+      "error_quote": "De woorden van de klant komen niet overeen met wat er is gezegd. Controleer ze."
+    },
+    "team": "Team",
+    "assets": "Assets",
+    "portal": "Klantportaal"
   },
   "zil_portal": {
     "undo_scheduled": "Het is al ingepland. We hebben het team laten weten dat u het wilt wijzigen.",
@@ -815,6 +865,10 @@
       "error_too_big": "Het bestand is groter dan {size} MB. Plak de tekst of sla het op zonder afbeeldingen.",
       "error_network": "Zil Ops reageerde niet. Je document staat hier nog: probeer het opnieuw.",
       "error_expired": "Deze import is verlopen. Sorteer het document opnieuw."
+    },
+    "comments": {
+      "no_longer": "Geldt niet meer",
+      "client": "Klant"
     }
   }
 }

@@ -479,7 +479,6 @@
     "other_bus": "Juga dikerjakan oleh",
     "unavailable": "Zil Workspace tidak dapat dihubungi. Coba lagi sebentar lagi.",
     "no_sheet": "Zil Workspace tidak membagikan lembar data merek ini kepada Anda.",
-    "ops_section": "Tim dan folder",
     "community_manager": "CM penanggung jawab",
     "responsible": "Penanggung jawab",
     "materials": "Materi",
@@ -868,7 +867,55 @@
       "event_outside": "Disetujui di luar portal",
       "event_client_changes": "Klien meminta perubahan",
       "event_client_undo": "Klien menarik persetujuannya"
-    }
+    },
+    "knowledge": {
+      "title": "Pengetahuan",
+      "topic": {
+        "limits": "Batasan",
+        "voice": "Gaya bicara",
+        "content": "Konten",
+        "visual": "Tampilan",
+        "business": "Bisnisnya",
+        "process": "Cara kita bekerja"
+      },
+      "reviewed": "Ditinjau sampai {date} · {name}",
+      "not_reviewed": "Belum ditinjau",
+      "load_error": "Yang kita ketahui tentang merek ini gagal dimuat. Coba lagi beberapa saat lagi.",
+      "empty": "Belum ada catatan tentang merek ini.",
+      "empty_hint": "Catat di sini apa yang diminta, dilarang, atau dikoreksi klien, supaya tidak ditanyakan dua kali.",
+      "fixed": "Tetap",
+      "said_by_client": "{name}, klien",
+      "more": "Baca semua",
+      "less": "Tampilkan lebih sedikit",
+      "changed": "{count, plural, one{Berubah # kali} other{Berubah # kali}}",
+      "changed_on": "Berubah pada {date}",
+      "retired": "Dicabut ({count})",
+      "retired_on": "Dicabut pada {date}",
+      "correct": "Perbaiki",
+      "correct_hint": "Perbaiki cara penulisannya",
+      "replace": "Ganti",
+      "replace_hint": "Klien berubah pikiran",
+      "retire": "Cabut",
+      "retire_hint": "Sudah tidak berlaku",
+      "add_title": "Hal yang perlu diketahui tentang merek",
+      "correct_text": "Kata-kata klien dan tanggalnya tetap seperti semula.",
+      "retire_text": "Tidak lagi dihitung untuk skrip baru. Anda bisa memulihkannya kapan saja.",
+      "field_text": "Apa yang perlu diketahui",
+      "text_placeholder": "Misalnya: jangan pernah menampilkan harga di video",
+      "field_topic": "Topik",
+      "field_fixed": "Ini tetap, bukan preferensi",
+      "field_client": "Klien yang mengatakannya",
+      "field_quote": "Dengan kata-katanya sendiri",
+      "quote_placeholder": "Tempel persis apa yang ditulis atau dikatakan klien",
+      "field_who": "Siapa yang mengatakannya",
+      "field_when": "Kapan",
+      "field_reason": "Alasan (opsional)",
+      "error": "Gagal menyimpan. Coba lagi beberapa saat lagi.",
+      "error_closed": "Seseorang sudah mengubah atau mencabutnya: daftar menampilkan keadaan sekarang.",
+      "error_person": "Ini ditulis oleh anggota tim: tidak bisa diubah dengan cara ini.",
+      "error_quote": "Kata-kata klien tidak cocok dengan yang dikatakannya. Periksa lagi."
+    },
+    "portal": "Portal klien"
   },
   "zil_portal": {
     "undo_scheduled": "Sudah terjadwal. Kami sudah memberi tahu tim bahwa Anda ingin mengubahnya.",
@@ -892,6 +939,10 @@
       "error_too_big": "File lebih dari {size} MB. Tempel teksnya atau simpan tanpa gambar.",
       "error_network": "Zil Ops tidak merespons. Dokumen Anda masih ada di sini: coba lagi.",
       "error_expired": "Impor ini sudah kedaluwarsa. Urutkan dokumen lagi."
+    },
+    "comments": {
+      "no_longer": "Sudah tidak berlaku",
+      "client": "Klien"
     }
   }
 }

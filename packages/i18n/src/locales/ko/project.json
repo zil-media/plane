@@ -479,7 +479,6 @@
     "other_bus": "함께 담당하는 팀",
     "unavailable": "Zil Workspace에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
     "no_sheet": "Zil Workspace에서 이 브랜드의 시트를 공유하지 않습니다.",
-    "ops_section": "팀 및 폴더",
     "community_manager": "담당 CM",
     "responsible": "담당자",
     "materials": "자료",
@@ -868,7 +867,55 @@
       "event_outside": "포털 외부에서 승인됨",
       "event_client_changes": "고객이 수정을 요청했습니다",
       "event_client_undo": "고객이 승인을 철회했습니다"
-    }
+    },
+    "knowledge": {
+      "title": "지식",
+      "topic": {
+        "limits": "제한",
+        "voice": "말투",
+        "content": "콘텐츠",
+        "visual": "비주얼",
+        "business": "사업",
+        "process": "일하는 방식"
+      },
+      "reviewed": "{date}까지 검토함 · {name}",
+      "not_reviewed": "아직 검토하지 않았습니다",
+      "load_error": "이 브랜드에 대해 아는 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      "empty": "이 브랜드에 대해 적어 둔 내용이 아직 없습니다.",
+      "empty_hint": "고객이 요청하거나 금지하거나 고친 내용을 여기에 적어 두면 두 번 묻지 않아도 됩니다.",
+      "fixed": "고정",
+      "said_by_client": "{name}, 고객",
+      "more": "전체 읽기",
+      "less": "접기",
+      "changed": "{count, plural, one{#번 변경됨} other{#번 변경됨}}",
+      "changed_on": "{date}에 변경됨",
+      "retired": "내린 항목 ({count})",
+      "retired_on": "{date}에 내림",
+      "correct": "수정",
+      "correct_hint": "문구를 다듬습니다",
+      "replace": "교체",
+      "replace_hint": "고객의 생각이 바뀌었습니다",
+      "retire": "내리기",
+      "retire_hint": "더 이상 적용되지 않습니다",
+      "add_title": "브랜드에 대해 알아 둘 점",
+      "correct_text": "고객이 한 말과 날짜는 그대로 유지됩니다.",
+      "retire_text": "새 대본에는 더 이상 반영되지 않습니다. 언제든지 복원할 수 있습니다.",
+      "field_text": "알아야 할 내용",
+      "text_placeholder": "예: 영상에 가격을 절대 보여주지 않기",
+      "field_topic": "주제",
+      "field_fixed": "선호가 아니라 고정된 내용입니다",
+      "field_client": "고객이 한 말입니다",
+      "field_quote": "고객의 표현 그대로",
+      "quote_placeholder": "고객이 쓰거나 말한 내용을 그대로 붙여넣으세요",
+      "field_who": "말한 사람",
+      "field_when": "날짜",
+      "field_reason": "이유 (선택 사항)",
+      "error": "저장하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      "error_closed": "다른 사람이 이미 변경했거나 내렸습니다. 목록에서 현재 상태를 확인하세요.",
+      "error_person": "팀원이 작성한 내용이라 이 방법으로는 변경할 수 없습니다.",
+      "error_quote": "고객의 말이 실제로 한 말과 다릅니다. 확인해 주세요."
+    },
+    "portal": "고객 포털"
   },
   "zil_portal": {
     "undo_scheduled": "이미 예약되었습니다. 변경을 원하신다고 팀에 알렸습니다.",
@@ -892,6 +939,10 @@
       "error_too_big": "파일이 {size}MB를 초과합니다. 텍스트를 붙여넣거나 이미지 없이 저장하세요.",
       "error_network": "Zil Ops가 응답하지 않았습니다. 문서는 그대로 있으니 다시 시도하세요.",
       "error_expired": "이 가져오기는 만료되었습니다. 문서를 다시 정리하세요."
+    },
+    "comments": {
+      "no_longer": "더 이상 적용되지 않음",
+      "client": "고객"
     }
   }
 }

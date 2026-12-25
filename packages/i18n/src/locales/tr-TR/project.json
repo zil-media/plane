@@ -479,7 +479,6 @@
     "other_bus": "Ayrıca çalışanlar",
     "unavailable": "Zil Workspace'e ulaşılamadı. Lütfen biraz sonra tekrar deneyin.",
     "no_sheet": "Zil Workspace, bu markanın kartını sizinle paylaşmıyor.",
-    "ops_section": "Ekip ve klasörler",
     "community_manager": "Sorumlu CM",
     "responsible": "Sorumlu",
     "materials": "Materyaller",
@@ -868,7 +867,55 @@
       "event_outside": "Portal dışında onaylandı",
       "event_client_changes": "Müşteri değişiklik istedi",
       "event_client_undo": "Müşteri onayını geri çekti"
-    }
+    },
+    "knowledge": {
+      "title": "Bilgiler",
+      "topic": {
+        "limits": "Sınırlar",
+        "voice": "Nasıl konuşur",
+        "content": "İçerik",
+        "visual": "Görsel dil",
+        "business": "İşletme",
+        "process": "Nasıl çalışıyoruz"
+      },
+      "reviewed": "{date} tarihine kadar incelendi · {name}",
+      "not_reviewed": "Henüz incelenmedi",
+      "load_error": "Bu marka hakkında bildiklerimiz yüklenemedi. Biraz sonra tekrar deneyin.",
+      "empty": "Bu marka hakkında henüz bir şey not edilmedi.",
+      "empty_hint": "Müşterinin istediği, yasakladığı veya düzelttiği şeyler buraya yazılır; böylece kimse iki kez sormaz.",
+      "fixed": "Kesin",
+      "said_by_client": "{name}, müşteri",
+      "more": "Tümünü oku",
+      "less": "Daha az göster",
+      "changed": "{count, plural, one{# kez değişti} other{# kez değişti}}",
+      "changed_on": "{date} tarihinde değişti",
+      "retired": "Kaldırılanlar ({count})",
+      "retired_on": "{date} tarihinde kaldırıldı",
+      "correct": "Düzelt",
+      "correct_hint": "Yazılışını düzelt",
+      "replace": "Değiştir",
+      "replace_hint": "Müşteri fikrini değiştirdi",
+      "retire": "Kaldır",
+      "retire_hint": "Artık geçerli değil",
+      "add_title": "Marka hakkında bilinmesi gereken",
+      "correct_text": "Müşterinin sözleri ve tarih olduğu gibi kalır.",
+      "retire_text": "Yeni senaryolarda dikkate alınmaz. İstediğiniz zaman geri yükleyebilirsiniz.",
+      "field_text": "Ne bilinmeli",
+      "text_placeholder": "Örneğin: videolarda asla fiyat gösterme",
+      "field_topic": "Konu",
+      "field_fixed": "Bu kesin, tercih değil",
+      "field_client": "Bunu müşteri söyledi",
+      "field_quote": "Kendi sözleriyle",
+      "quote_placeholder": "Yazdığını veya söylediğini olduğu gibi yapıştırın",
+      "field_who": "Kim söyledi",
+      "field_when": "Ne zaman",
+      "field_reason": "Neden (isteğe bağlı)",
+      "error": "Kaydedilemedi. Biraz sonra tekrar deneyin.",
+      "error_closed": "Biri bunu zaten değiştirdi veya kaldırdı: listede güncel hâli görünüyor.",
+      "error_person": "Bunu ekipten biri yazdı: bu şekilde değiştirilemez.",
+      "error_quote": "Müşterinin sözleri söylediğiyle eşleşmiyor. Kontrol edin."
+    },
+    "portal": "Müşteri portalı"
   },
   "zil_portal": {
     "undo_scheduled": "Zaten planlandı. Değiştirmek istediğinizi ekibe bildirdik.",
@@ -892,6 +939,10 @@
       "error_too_big": "Dosya {size} MB sınırını aşıyor. Metni yapıştırın veya görseller olmadan kaydedin.",
       "error_network": "Zil Ops yanıt vermedi. Belgeniz hâlâ burada: tekrar deneyin.",
       "error_expired": "Bu içe aktarmanın süresi doldu. Belgeyi yeniden düzenleyin."
+    },
+    "comments": {
+      "no_longer": "Artık geçerli değil",
+      "client": "Müşteri"
     }
   }
 }

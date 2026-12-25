@@ -479,7 +479,6 @@
     "other_bus": "ほかの担当",
     "unavailable": "Zil Workspaceに接続できませんでした。しばらくしてからもう一度お試しください。",
     "no_sheet": "このブランドのシートは、Zil Workspaceから共有されていません。",
-    "ops_section": "チームとフォルダ",
     "community_manager": "担当CM",
     "responsible": "担当者",
     "materials": "素材",
@@ -868,7 +867,55 @@
       "event_outside": "ポータル外で承認されました",
       "event_client_changes": "クライアントが修正を依頼しました",
       "event_client_undo": "クライアントが承認を取り消しました"
-    }
+    },
+    "knowledge": {
+      "title": "ナレッジ",
+      "topic": {
+        "limits": "制限",
+        "voice": "話し方",
+        "content": "コンテンツ",
+        "visual": "ビジュアル",
+        "business": "事業について",
+        "process": "進め方"
+      },
+      "reviewed": "{date}まで確認済み・{name}",
+      "not_reviewed": "まだ確認されていません",
+      "load_error": "このブランドの情報を読み込めませんでした。しばらくしてからもう一度お試しください。",
+      "empty": "このブランドについての記録はまだありません。",
+      "empty_hint": "クライアントの要望、禁止事項、修正内容をここに残し、同じことを二度聞かないようにします。",
+      "fixed": "固定",
+      "said_by_client": "{name}（クライアント）",
+      "more": "全文を読む",
+      "less": "閉じる",
+      "changed": "{count, plural, one{#回変更} other{#回変更}}",
+      "changed_on": "{date}に変更",
+      "retired": "取り下げ済み（{count}）",
+      "retired_on": "{date}に取り下げ",
+      "correct": "修正",
+      "correct_hint": "書き方を直します",
+      "replace": "置き換え",
+      "replace_hint": "クライアントの考えが変わりました",
+      "retire": "取り下げ",
+      "retire_hint": "もう当てはまりません",
+      "add_title": "ブランドについて知っておくこと",
+      "correct_text": "クライアントの言葉と日付はそのまま残ります。",
+      "retire_text": "今後の台本では考慮されなくなります。いつでも復元できます。",
+      "field_text": "知っておくべきこと",
+      "text_placeholder": "例：動画では価格を見せない",
+      "field_topic": "テーマ",
+      "field_fixed": "好みではなく固定です",
+      "field_client": "クライアントの発言です",
+      "field_quote": "本人の言葉",
+      "quote_placeholder": "書かれた、または話された内容をそのまま貼り付けてください",
+      "field_who": "発言者",
+      "field_when": "日付",
+      "field_reason": "理由（任意）",
+      "error": "保存できませんでした。しばらくしてからもう一度お試しください。",
+      "error_closed": "ほかの人がすでに変更または取り下げました。一覧に現在の内容が表示されています。",
+      "error_person": "チームの人が書いたものです。この方法では変更できません。",
+      "error_quote": "クライアントの言葉が実際の発言と一致しません。確認してください。"
+    },
+    "portal": "クライアントポータル"
   },
   "zil_portal": {
     "undo_scheduled": "すでに予約されています。変更をご希望であることをチームに伝えました。",
@@ -892,6 +939,10 @@
       "error_too_big": "ファイルが {size} MB を超えています。テキストを貼り付けるか、画像なしで保存してください。",
       "error_network": "Zil Ops が応答しませんでした。ドキュメントは残っています。もう一度お試しください。",
       "error_expired": "このインポートは期限切れです。ドキュメントをもう一度整理してください。"
+    },
+    "comments": {
+      "no_longer": "もう当てはまりません",
+      "client": "クライアント"
     }
   }
 }

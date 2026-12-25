@@ -479,7 +479,6 @@
     "other_bus": "其他負責方",
     "unavailable": "無法連線至 Zil Workspace。請稍後再試。",
     "no_sheet": "Zil Workspace 未與您分享此品牌的資料表。",
-    "ops_section": "團隊與資料夾",
     "community_manager": "負責 CM",
     "responsible": "負責人",
     "materials": "素材",
@@ -868,7 +867,55 @@
       "event_outside": "在入口網站外核准",
       "event_client_changes": "客戶要求修改",
       "event_client_undo": "客戶撤回了核准"
-    }
+    },
+    "knowledge": {
+      "title": "品牌知識",
+      "topic": {
+        "limits": "限制",
+        "voice": "說話方式",
+        "content": "內容",
+        "visual": "視覺",
+        "business": "業務",
+        "process": "合作方式"
+      },
+      "reviewed": "已檢視至 {date} · {name}",
+      "not_reviewed": "尚未檢視",
+      "load_error": "無法載入此品牌的相關資訊。請稍後再試。",
+      "empty": "還沒有關於此品牌的紀錄。",
+      "empty_hint": "客戶的要求、禁忌和修改意見都記在這裡，避免重複詢問。",
+      "fixed": "固定",
+      "said_by_client": "{name}，客戶",
+      "more": "閱讀全文",
+      "less": "收合",
+      "changed": "{count, plural, one{變更過 # 次} other{變更過 # 次}}",
+      "changed_on": "變更於 {date}",
+      "retired": "已停用（{count}）",
+      "retired_on": "停用於 {date}",
+      "correct": "更正",
+      "correct_hint": "修改措辭",
+      "replace": "取代",
+      "replace_hint": "客戶改變了主意",
+      "retire": "停用",
+      "retire_hint": "不再適用",
+      "add_title": "關於品牌需要知道的事",
+      "correct_text": "客戶的原話和日期保持不變。",
+      "retire_text": "新腳本將不再參考此項。您可以隨時還原。",
+      "field_text": "需要知道什麼",
+      "text_placeholder": "例如：影片中絕不顯示價格",
+      "field_topic": "主題",
+      "field_fixed": "這是固定要求，不是偏好",
+      "field_client": "這是客戶說的",
+      "field_quote": "客戶原話",
+      "quote_placeholder": "原樣貼上客戶寫的或說的內容",
+      "field_who": "誰說的",
+      "field_when": "時間",
+      "field_reason": "原因（選填）",
+      "error": "無法儲存。請稍後再試。",
+      "error_closed": "已有人變更或停用此項：清單中顯示的是目前內容。",
+      "error_person": "此項由團隊成員撰寫，不能這樣變更。",
+      "error_quote": "客戶的話與其原話不符。請核對。"
+    },
+    "portal": "客戶入口網站"
   },
   "zil_portal": {
     "undo_scheduled": "內容已排程。我們已告知團隊您希望進行變更。",
@@ -892,6 +939,10 @@
       "error_too_big": "檔案超過 {size} MB。請貼上文字，或另存為不含圖片的檔案。",
       "error_network": "Zil Ops 沒有回應。您的文件仍在這裡：請重試。",
       "error_expired": "此匯入已過期。請重新整理文件。"
+    },
+    "comments": {
+      "no_longer": "不再適用",
+      "client": "客戶"
     }
   }
 }

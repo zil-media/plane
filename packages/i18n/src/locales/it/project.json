@@ -479,7 +479,6 @@
     "other_bus": "Ci lavorano anche",
     "unavailable": "Impossibile raggiungere Zil Workspace. Riprovi tra un momento.",
     "no_sheet": "Zil Workspace non condivide la scheda di questo brand con Lei.",
-    "ops_section": "Team e cartelle",
     "community_manager": "CM responsabile",
     "responsible": "Responsabile",
     "materials": "Materiali",
@@ -868,7 +867,55 @@
       "event_outside": "Approvazione fuori dal portale",
       "event_client_changes": "Il cliente ha chiesto modifiche",
       "event_client_undo": "Il cliente ha ritirato l’approvazione"
-    }
+    },
+    "knowledge": {
+      "title": "Conoscenza",
+      "topic": {
+        "limits": "Limiti",
+        "voice": "Come parla",
+        "content": "Contenuti",
+        "visual": "Immagine",
+        "business": "L'attività",
+        "process": "Come lavoriamo"
+      },
+      "reviewed": "Rivisto fino al {date} · {name}",
+      "not_reviewed": "Non ancora rivisto",
+      "load_error": "Impossibile caricare ciò che sappiamo di questo brand. Riprova tra poco.",
+      "empty": "Non c'è ancora nulla di annotato su questo brand.",
+      "empty_hint": "Qui va ciò che il cliente chiede, vieta o corregge, per non chiederglielo due volte.",
+      "fixed": "Fisso",
+      "said_by_client": "{name}, cliente",
+      "more": "Leggi tutto",
+      "less": "Leggi meno",
+      "changed": "{count, plural, one{Cambiato # volta} many{Cambiato # volte} other{Cambiato # volte}}",
+      "changed_on": "Cambiato il {date}",
+      "retired": "Ritirati ({count})",
+      "retired_on": "Ritirato il {date}",
+      "correct": "Correggi",
+      "correct_hint": "Sistema com'è scritto",
+      "replace": "Sostituisci",
+      "replace_hint": "Il cliente ha cambiato idea",
+      "retire": "Ritira",
+      "retire_hint": "Non vale più",
+      "add_title": "Qualcosa da sapere sul brand",
+      "correct_text": "Le parole del cliente e la data restano come sono.",
+      "retire_text": "Non conta più per i prossimi script. Puoi ripristinarlo quando vuoi.",
+      "field_text": "Cosa bisogna sapere",
+      "text_placeholder": "Per esempio: non mostrare mai i prezzi nei video",
+      "field_topic": "Tema",
+      "field_fixed": "È fisso, non una preferenza",
+      "field_client": "L'ha detto il cliente",
+      "field_quote": "Con le sue parole",
+      "quote_placeholder": "Incolla ciò che ha scritto o detto, così com'è",
+      "field_who": "Chi l'ha detto",
+      "field_when": "Quando",
+      "field_reason": "Perché (facoltativo)",
+      "error": "Impossibile salvare. Riprova tra poco.",
+      "error_closed": "Qualcuno l'ha già cambiato o ritirato: nell'elenco vedi com'è adesso.",
+      "error_person": "L'ha scritto qualcuno del team: non si può cambiare così.",
+      "error_quote": "Le parole del cliente non corrispondono a ciò che ha detto. Controllale."
+    },
+    "portal": "Portale del cliente"
   },
   "zil_portal": {
     "undo_scheduled": "È già programmata. Abbiamo avvisato il team che desidera modificarla.",
@@ -892,6 +939,10 @@
       "error_too_big": "Il file supera {size} MB. Incolla il testo o salvalo senza immagini.",
       "error_network": "Zil Ops non ha risposto. Il tuo documento è ancora qui: riprova.",
       "error_expired": "Questa importazione è scaduta. Ordina di nuovo il documento."
+    },
+    "comments": {
+      "no_longer": "Non vale più",
+      "client": "Cliente"
     }
   }
 }

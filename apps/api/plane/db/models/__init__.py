@@ -98,8 +98,10 @@ from .usage import UsageDay
 from .zil_brand import (
     ZilBrandClient,
     ZilBrandCover,
+    ZilBrandKnowledge,
     ZilBrandMember,
     ZilBrandOps,
+    ZilBrandPass,
     ZilBrandProject,
     ZilBrandResponsible,
     ZilBrandRoster,

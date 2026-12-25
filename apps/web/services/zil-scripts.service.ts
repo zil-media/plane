@@ -10,6 +10,7 @@ import { API_BASE_URL } from "@plane/constants";
 import type { TZilVideoReaction } from "@plane/types";
 // services
 import { APIService } from "@/services/api.service";
+import type { TZilKnowledge } from "@/services/zil-brand.service";
 
 /** One timed part of a script: what is said, what reads on screen, what is shown. */
 export type TZilScriptPart = {
@@ -34,6 +35,12 @@ export type TZilScriptDetails = {
 
 export type TZilScriptReviewStatus = "draft" | "review" | "approved" | "changes" | "discarded";
 
+/** A fact about the brand as a comment shows it: in the words of who said it. */
+export type TZilCommentKnowledge = Pick<
+  TZilKnowledge,
+  "id" | "text" | "quote" | "said_by" | "said_on" | "source_label" | "status"
+>;
+
 /** A comment on a passage of the script: the client's (what they asked for) or the team's (internal). */
 export type TZilScriptComment = {
   id: string;
@@ -50,8 +57,11 @@ export type TZilScriptComment = {
   nth?: number;
   /** the copy the client was reading */
   version?: number | null;
+  /** what is known of the brand that backs it (the agent's) */
+  knowledge?: TZilCommentKnowledge[];
+  agent?: boolean;
   /** the team's notes under it: the client never sees them */
-  replies: { id: string; author: string; created_at: string; text: string }[];
+  replies: { id: string; author: string; created_at: string; text: string; agent?: boolean }[];
   /** who took care of it, when, and how the passage reads since */
   resolved: { by: string; at: string; quote: string | null } | null;
 };

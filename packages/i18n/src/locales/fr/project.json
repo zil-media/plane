@@ -479,7 +479,6 @@
     "other_bus": "Également suivie par",
     "unavailable": "Zil Workspace est inaccessible. Réessayez dans un instant.",
     "no_sheet": "Zil Workspace ne partage pas la fiche de cette marque avec vous.",
-    "ops_section": "Équipe et dossiers",
     "community_manager": "CM responsable",
     "responsible": "Responsable",
     "materials": "Matériaux",
@@ -868,7 +867,55 @@
       "event_outside": "Approbation hors du portail",
       "event_client_changes": "Le client a demandé des modifications",
       "event_client_undo": "Le client a retiré son approbation"
-    }
+    },
+    "knowledge": {
+      "title": "Connaissances",
+      "topic": {
+        "limits": "Limites",
+        "voice": "Son ton",
+        "content": "Contenu",
+        "visual": "Image",
+        "business": "L'activité",
+        "process": "Notre façon de travailler"
+      },
+      "reviewed": "Relu jusqu'au {date} · {name}",
+      "not_reviewed": "Pas encore relu",
+      "load_error": "Impossible de charger ce que nous savons de cette marque. Réessayez dans un moment.",
+      "empty": "Rien n'est encore noté sur cette marque.",
+      "empty_hint": "Notez ici ce que le client demande, interdit ou corrige, pour ne pas le lui demander deux fois.",
+      "fixed": "Fixe",
+      "said_by_client": "{name}, client",
+      "more": "Tout lire",
+      "less": "Lire moins",
+      "changed": "{count, plural, one{Modifié # fois} many{Modifié # fois} other{Modifié # fois}}",
+      "changed_on": "Modifié le {date}",
+      "retired": "Retirés ({count})",
+      "retired_on": "Retiré le {date}",
+      "correct": "Corriger",
+      "correct_hint": "Revoir la formulation",
+      "replace": "Remplacer",
+      "replace_hint": "Le client a changé d'avis",
+      "retire": "Retirer",
+      "retire_hint": "Ce n'est plus valable",
+      "add_title": "À savoir sur la marque",
+      "correct_text": "Les mots du client et la date restent tels quels.",
+      "retire_text": "Ce point ne compte plus pour les prochains scripts. Vous pouvez le restaurer à tout moment.",
+      "field_text": "Ce qu'il faut savoir",
+      "text_placeholder": "Par exemple : ne jamais montrer de prix dans les vidéos",
+      "field_topic": "Thème",
+      "field_fixed": "C'est fixe, pas une préférence",
+      "field_client": "C'est le client qui l'a dit",
+      "field_quote": "Avec ses mots",
+      "quote_placeholder": "Collez ce qu'il a écrit ou dit, tel quel",
+      "field_who": "Qui l'a dit",
+      "field_when": "Quand",
+      "field_reason": "Pourquoi (facultatif)",
+      "error": "Impossible d'enregistrer. Réessayez dans un moment.",
+      "error_closed": "Quelqu'un l'a déjà modifié ou retiré : la liste montre la version actuelle.",
+      "error_person": "C'est quelqu'un de l'équipe qui l'a écrit : impossible de le modifier ainsi.",
+      "error_quote": "Les mots du client ne correspondent pas à ce qu'il a dit. Vérifiez-les."
+    },
+    "portal": "Portail client"
   },
   "zil_portal": {
     "undo_scheduled": "Elle est déjà programmée. Nous avons informé l’équipe que vous souhaitez la modifier.",
@@ -892,6 +939,10 @@
       "error_too_big": "Le fichier dépasse {size} Mo. Collez le texte ou enregistrez-le sans images.",
       "error_network": "Zil Ops n'a pas répondu. Votre document est toujours là : réessayez.",
       "error_expired": "Cet import a expiré. Triez à nouveau le document."
+    },
+    "comments": {
+      "no_longer": "Plus valable",
+      "client": "Client"
     }
   }
 }

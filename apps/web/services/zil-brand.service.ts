@@ -114,6 +114,63 @@ export type TZilProjectBrand = {
   unavailable: boolean;
 };
 
+/** What a fact about the brand is about, in the order a script writer needs it. */
+export const ZIL_KNOWLEDGE_TOPICS = ["limits", "voice", "content", "visual", "business", "process"] as const;
+export type TZilKnowledgeTopic = (typeof ZIL_KNOWLEDGE_TOPICS)[number];
+
+/** Who said a fact, when, and the words they used. */
+type TZilKnowledgeOrigin = {
+  said_by: string;
+  said_on: string | null;
+  /** their literal words; "" when a person wrote the fact without them */
+  quote: string;
+  source: "script" | "publication" | "whatsapp" | "call" | "team";
+  /** where it came from, for people ("Llamada del 23/12"); "" for the team's own */
+  source_label: string;
+};
+
+/** What a fact replaced: how it read, and who changed it and why. */
+export type TZilKnowledgeBefore = TZilKnowledgeOrigin & {
+  id: string;
+  text: string;
+  ended_at: string | null;
+  ended_by: string | null;
+  ended_reason: string;
+};
+
+/** One fact about the brand: the same for every workspace that works it. */
+export type TZilKnowledge = TZilKnowledgeOrigin & {
+  id: string;
+  topic: TZilKnowledgeTopic;
+  text: string;
+  /** a fact, a legal limit, something not negotiable; false: a preference */
+  fixed: boolean;
+  side: "client" | "team";
+  source_ref: string;
+  /** where it opens in Ops, when it came from a script or a post */
+  source_path: string | null;
+  status: "current" | "replaced" | "retired";
+  author: { id: string | null; name: string; agent: boolean };
+  created_at: string;
+  /** the ones it replaced, newest first */
+  previous: TZilKnowledgeBefore[];
+  ended_at: string | null;
+  ended_by: string | null;
+  ended_reason: string;
+};
+
+export type TZilKnowledgeList = {
+  items: TZilKnowledge[];
+  retired: TZilKnowledge[];
+  /** until when what the client said was read, and by whom; null while nobody did */
+  pass: { read_until: string; by: string; note: string } | null;
+  can_edit: boolean;
+};
+
+/** A fact as a person writes it; `id` is theirs, so sending it twice makes only one. */
+export type TZilKnowledgeInput = Pick<TZilKnowledge, "id" | "topic" | "text" | "fixed"> &
+  Partial<Pick<TZilKnowledge, "side" | "said_by" | "said_on" | "quote">>;
+
 /** The brands (Marcas) a person works on and a brand's live sheet, read from Zil Workspace. */
 export class ZilBrandService extends APIService {
   constructor() {
@@ -130,6 +187,76 @@ export class ZilBrandService extends APIService {
 
   async getProjectBrand(workspaceSlug: string, projectId: string): Promise<TZilProjectBrand> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-brand/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  private knowledge(workspaceSlug: string, projectId: string) {
+    return `/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-brand/knowledge`;
+  }
+
+  /** What is known of the brand: the current facts, the retired ones and when it was last reviewed. */
+  async getKnowledge(workspaceSlug: string, projectId: string): Promise<TZilKnowledgeList> {
+    return this.get(`${this.knowledge(workspaceSlug, projectId)}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async addKnowledge(workspaceSlug: string, projectId: string, data: TZilKnowledgeInput): Promise<TZilKnowledge> {
+    return this.post(`${this.knowledge(workspaceSlug, projectId)}/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** Correct how a fact is written: the client's words and where they came from never change. */
+  async correctKnowledge(
+    workspaceSlug: string,
+    projectId: string,
+    knowledgeId: string,
+    changes: Partial<Pick<TZilKnowledge, "topic" | "text" | "fixed">>
+  ): Promise<TZilKnowledge> {
+    return this.patch(`${this.knowledge(workspaceSlug, projectId)}/${knowledgeId}/`, changes)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** The client changed their mind: the new fact, which keeps the old one in its history. */
+  async replaceKnowledge(
+    workspaceSlug: string,
+    projectId: string,
+    knowledgeId: string,
+    data: TZilKnowledgeInput & { reason?: string }
+  ): Promise<TZilKnowledge> {
+    return this.post(`${this.knowledge(workspaceSlug, projectId)}/${knowledgeId}/replace/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async retireKnowledge(
+    workspaceSlug: string,
+    projectId: string,
+    knowledgeId: string,
+    reason: string
+  ): Promise<TZilKnowledge> {
+    return this.post(`${this.knowledge(workspaceSlug, projectId)}/${knowledgeId}/retire/`, { reason })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async restoreKnowledge(workspaceSlug: string, projectId: string, knowledgeId: string): Promise<TZilKnowledge> {
+    return this.post(`${this.knowledge(workspaceSlug, projectId)}/${knowledgeId}/restore/`, {})
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

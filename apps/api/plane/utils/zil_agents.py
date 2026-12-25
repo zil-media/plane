@@ -19,6 +19,10 @@ from plane.db.models import BotTypeEnum, Project, ProjectMember, WorkspaceMember
 AGENT_MAX_PROJECT_ROLE = 15  # Member — an agent is never a project admin
 
 
+def is_agent(user):
+    return bool(user and user.is_bot and user.bot_type == BotTypeEnum.ZIL_AGENT)
+
+
 def human_or_agent_member_q(prefix="member__"):
     """Member filter that keeps humans and Zil agents but no other bots."""
     return Q(**{f"{prefix}is_bot": False}) | Q(**{f"{prefix}bot_type": BotTypeEnum.ZIL_AGENT})

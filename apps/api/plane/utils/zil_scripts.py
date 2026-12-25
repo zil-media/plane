@@ -383,6 +383,11 @@ def _same_text(before, after):
     return _words(was) == now if was else set(re.findall(r"<([a-z0-9]+)", now)) <= LAID_OUT
 
 
+def script_title(script):
+    content = script.content or {}
+    return content.get("title") or content.get("auto_title") or script.issue.name
+
+
 def last_sent(script):
     return ZilScriptVersion.objects.filter(script=script, kind=ZilScriptVersion.SENT).order_by("-number").first()
 
@@ -1395,16 +1400,38 @@ def _reactions_html(content, reactions):
     return f"<p>Referencias:</p><ul>{''.join(rows)}</ul>" if rows else ""
 
 
+DECISIONS = {ZilScript.APPROVED: "aprobado", ZilScript.CHANGES: "con cambios", ZilScript.DISCARDED: "descartado"}
+
+
+def _review_text(script, sent):
+    """What the client wrote on a copy, for an agent to read; "" when they only decided."""
+    feedback, content = sent.feedback, sent.content or {}
+    said = [
+        f"«{item['quote']}»: {item.get('text')}" if item.get("quote") else item.get("text")
+        for item in feedback["comments"]
+    ]
+    said += [f"{item['question']} {item['answer']}" for item in feedback["answers"]]
+    said += [feedback["reason"]]
+    said = [line for line in said if line]
+    if not said:
+        return ""
+    title = content.get("title") or content.get("auto_title") or script.issue.name
+    said += [f"{REACTIONS[item['reaction']]}: {item['link']}" for item in feedback["reactions"]]
+    return "\n".join([f"{script.code} · {title}: {DECISIONS[feedback['decision']]}", *(f"- {line}" for line in said)])
+
+
 def send_review(portal, batch, user):
     """The client sends their review of a batch: each script they decided on, among those waiting.
     Returns {approved, changes, discarded}. Raises ScriptError when a change can't be asked for any
     more (rounds used or time over), before touching anything."""
     from plane.bgtasks.issue_activities_task import issue_activity
+    from plane.bgtasks.zil_agent_events_task import dispatch_script_review
 
     project = batch.project
     counts = {"approved": 0, "changes": 0, "discarded": 0}
     comments = []
     lines = []
+    copies = {}
     with transaction.atomic():
         scripts = list(
             ZilScript.objects.select_for_update()
@@ -1454,6 +1481,7 @@ def send_review(portal, batch, user):
                     "reason": verdict.reason if verdict.decision == "discarded" else "",
                 }
                 sent.save(update_fields=["feedback", "updated_at"])
+                copies[script.id] = sent
             # also on one they discarded: the team may bring it back
             if sent is not None:
                 keep_client_comments(script, sent, user)
@@ -1525,6 +1553,9 @@ def send_review(portal, batch, user):
         notify_team_of_script_review(
             batch, user, counts, target, next((c for c in comments if c.issue_id == target.issue_id), comments[0])
         )
+        if target.id in copies:
+            said = [_review_text(script, copies[script.id]) for script in reviewed if script.id in copies]
+            dispatch_script_review(user, target, copies[target.id].id, "\n\n".join(filter(None, said)))
     return counts
 
 
@@ -1534,7 +1565,7 @@ def scripts_path(project, script=None):
     return f"{path}?script={script.id}" if script is not None else path
 
 
-def _scripts_url(project, script=None):
+def scripts_url(project, script=None):
     base = (settings.WEB_URL or settings.APP_BASE_URL or "").rstrip("/")
     return f"{base}{scripts_path(project, script)}"
 
@@ -1557,7 +1588,7 @@ def notify_team_of_script_review(batch, author, counts, script, first):
         f"{counts['discarded']} descartado{several['discarded']}"
     )
     title = f"{name} (cliente) revisó «{batch.title}»"
-    url = _scripts_url(project, script)
+    url = scripts_url(project, script)
     for user in _team_to_notify(mapping):
         Notification.objects.create(
             workspace_id=project.workspace_id,

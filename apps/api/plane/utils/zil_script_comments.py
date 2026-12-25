@@ -11,22 +11,39 @@ from django.db import transaction
 from django.utils import timezone
 
 from plane.db.models import ZilScriptComment
+from plane.utils.zil_agents import is_agent
 
 MAX_TEXT = 5000
 MAX_QUOTE = 5000
 
 
-def _name(user):
+def name_of(user):
     if user is None:
         return ""
     return (user.display_name or f"{user.first_name} {user.last_name}".strip() or user.email).strip()
 
 
+def _backed_by(row):
+    return [
+        {
+            "id": str(fact.id),
+            "text": fact.text,
+            "quote": fact.quote,
+            "said_by": fact.said_by,
+            "said_on": fact.said_on.isoformat() if fact.said_on else None,
+            "source_label": fact.source_label,
+            "status": fact.status,
+        }
+        for fact in row.knowledge.all()
+    ]
+
+
 def comments_of(scripts):
-    """{script id: [comment]} for the panel, oldest first, each with its replies."""
+    """{script id: [comment]} for the panel, oldest first, each with its replies and what backs it."""
     rows = list(
         ZilScriptComment.objects.filter(script__in=scripts)
         .select_related("author", "resolved_by")
+        .prefetch_related("knowledge")
         .order_by("created_at", "id")
     )
     replies = {}
@@ -35,7 +52,8 @@ def comments_of(scripts):
             replies.setdefault(row.parent_id, []).append(
                 {
                     "id": str(row.id),
-                    "author": _name(row.author),
+                    "author": name_of(row.author),
+                    "agent": is_agent(row.author),
                     "created_at": row.created_at.isoformat(),
                     "text": row.text,
                 }
@@ -48,7 +66,8 @@ def comments_of(scripts):
             {
                 "id": str(row.id),
                 "from": "client" if row.from_client else "team",
-                "author": _name(row.author),
+                "author": name_of(row.author),
+                "agent": is_agent(row.author),
                 "created_at": row.created_at.isoformat(),
                 "text": row.text,
                 "quote": row.quote,
@@ -56,9 +75,10 @@ def comments_of(scripts):
                 "block": row.block,
                 "nth": row.nth,
                 "version": row.version,
+                "knowledge": _backed_by(row),
                 "replies": replies.get(row.id, []),
                 "resolved": {
-                    "by": _name(row.resolved_by),
+                    "by": name_of(row.resolved_by),
                     "at": row.resolved_at.isoformat(),
                     "quote": row.resolved_quote,
                 }
@@ -69,7 +89,7 @@ def comments_of(scripts):
     return out
 
 
-def _uuid(value):
+def uuid_of(value):
     try:
         return uuid.UUID(str(value))
     except ValueError:
@@ -98,38 +118,46 @@ def nth_of(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10_000 else 0
 
 
-def add_comment(script, data, user):
+def add_comment(script, data, user, knowledge=()):
     """A comment of the team on a passage, or a reply (`parent`) to one. Its id comes from the panel, which
-    already tied the passage to it; the same one sent twice (a retry) is kept once."""
+    already tied the passage to it; the same one sent twice (a retry) is kept once. `knowledge`: the facts
+    that back it. The agents it is for hear of it, once."""
+    from plane.bgtasks.zil_agent_events_task import dispatch_script_reply
     from plane.utils.zil_scripts import ScriptError, _text
 
     data = _fields(data)
-    pk, text = _uuid(data.get("id")), _whole(data.get("text"), MAX_TEXT)
+    pk, text = uuid_of(data.get("id")), _whole(data.get("text"), MAX_TEXT)
     if pk is None or not text:
         raise ScriptError("Write the comment")
     parent = None
     if data.get("parent"):
         parent = ZilScriptComment.objects.filter(
-            script=script, parent__isnull=True, pk=_uuid(data.get("parent"))
+            script=script, parent__isnull=True, pk=uuid_of(data.get("parent"))
         ).first()
         if parent is None:
             raise ScriptError("Comment not found", code="comment_missing")
-    row, created = ZilScriptComment.objects.get_or_create(
-        pk=pk,
-        defaults={
-            "script": script,
-            "parent": parent,
-            "author": user,
-            "text": text,
-            "quote": "" if parent else _text(data.get("quote"), MAX_QUOTE),
-            "block": "" if parent else _text(data.get("block"), 64),
-            "nth": nth_of(data.get("nth")),
-            "created_by": user,
-            "updated_by": user,
-        },
-    )
+    with transaction.atomic():
+        row, created = ZilScriptComment.objects.get_or_create(
+            pk=pk,
+            defaults={
+                "script": script,
+                "parent": parent,
+                "author": user,
+                "text": text,
+                "quote": "" if parent else _text(data.get("quote"), MAX_QUOTE),
+                "block": "" if parent else _text(data.get("block"), 64),
+                "part_id": "" if parent else _text(data.get("part_id"), 64),
+                "nth": nth_of(data.get("nth")),
+                "created_by": user,
+                "updated_by": user,
+            },
+        )
+        if created and knowledge:
+            row.knowledge.set(knowledge)
     if not created and row.script_id != script.id:
         raise ScriptError("Comment not found", code="comment_missing")
+    if created:
+        dispatch_script_reply(row)
     return row
 
 

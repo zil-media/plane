@@ -7,7 +7,14 @@
 import useSWR from "swr";
 // services
 import type { TZilClientAssetInput, TZilPortalSettings } from "@plane/types";
-import type { TZilBrandAsset, TZilBrandOps, TZilBrandOpsChanges } from "@/services/zil-brand.service";
+import type {
+  TZilBrandAsset,
+  TZilBrandOps,
+  TZilBrandOpsChanges,
+  TZilKnowledge,
+  TZilKnowledgeInput,
+  TZilKnowledgeList,
+} from "@/services/zil-brand.service";
 import { ZilBrandService } from "@/services/zil-brand.service";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
@@ -51,7 +58,8 @@ export function useZilProjectBrand(workspaceSlug: string | undefined, projectId:
   const { data, isLoading, error, mutate } = useSWR(
     workspaceSlug && projectId ? `ZIL_PROJECT_BRAND_${projectId}` : null,
     workspaceSlug && projectId ? () => zilBrandService.getProjectBrand(workspaceSlug, projectId) : null,
-    { revalidateOnFocus: false, shouldRetryOnError: false }
+    // the brand's sub-pages share it: going from one to another doesn't ask Zil again
+    { revalidateOnFocus: false, shouldRetryOnError: false, dedupingInterval: 60_000 }
   );
   /** Saves what Ops keeps on the brand, shown at once and without asking Zil again; undone if it fails. */
   const updateOps = async (changes: TZilBrandOpsChanges) => {
@@ -103,6 +111,52 @@ export function useZilProjectBrand(workspaceSlug: string | undefined, projectId:
     await setAssets((assets) => assets.filter((asset) => asset.id !== assetId));
   };
   return { data, isLoading, error, updateOps, createAsset, updateAsset, deleteAsset };
+}
+
+/** What is known of a brand, and the ways a person changes it: each shows at once what the server answered. */
+export function useZilKnowledge(workspaceSlug: string, projectId: string) {
+  const { data, error, mutate } = useSWR(
+    `ZIL_BRAND_KNOWLEDGE_${projectId}`,
+    () => zilBrandService.getKnowledge(workspaceSlug, projectId),
+    { revalidateOnFocus: false, shouldRetryOnError: false }
+  );
+  /** Puts the saved fact where it goes now, in place of `replacedId` when it took over from another. */
+  const save = async (request: Promise<TZilKnowledge>, replacedId?: string) => {
+    let saved: TZilKnowledge;
+    try {
+      saved = await request;
+    } catch (failure) {
+      // someone else may have changed it first: show what there is now
+      void mutate();
+      throw failure;
+    }
+    const place = (facts: TZilKnowledge[], belongs: boolean) => {
+      const at = facts.findIndex((fact) => fact.id === saved.id || fact.id === replacedId);
+      // the last retired goes first, like the server answers them
+      if (at < 0) return !belongs ? facts : saved.status === "retired" ? [saved, ...facts] : [...facts, saved];
+      return facts.flatMap((fact, index) => (index !== at ? [fact] : belongs ? [saved] : []));
+    };
+    await mutate(
+      (now): TZilKnowledgeList | undefined =>
+        now && {
+          ...now,
+          items: place(now.items, saved.status === "current"),
+          retired: place(now.retired, saved.status === "retired"),
+        },
+      { revalidate: false }
+    );
+  };
+  return {
+    data,
+    error,
+    add: (input: TZilKnowledgeInput) => save(zilBrandService.addKnowledge(workspaceSlug, projectId, input)),
+    correct: (id: string, changes: Partial<Pick<TZilKnowledge, "topic" | "text" | "fixed">>) =>
+      save(zilBrandService.correctKnowledge(workspaceSlug, projectId, id, changes)),
+    replace: (id: string, input: TZilKnowledgeInput & { reason?: string }) =>
+      save(zilBrandService.replaceKnowledge(workspaceSlug, projectId, id, input), id),
+    retire: (id: string, reason: string) => save(zilBrandService.retireKnowledge(workspaceSlug, projectId, id, reason)),
+    restore: (id: string) => save(zilBrandService.restoreKnowledge(workspaceSlug, projectId, id)),
+  };
 }
 
 /** The work items whose Drive video the brand's clients can't open; nothing for other projects. */

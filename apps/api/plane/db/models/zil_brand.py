@@ -107,6 +107,89 @@ class ZilBrandOps(BaseModel):
         return self.zil_brand_id
 
 
+class ZilBrandKnowledge(BaseModel):
+    """Something a brand's client (or the team) already said, so nobody asks it or gets it wrong again.
+
+    One per fact and per Zil brand, like `ZilBrandOps`: every workspace that works the brand reads and
+    writes the same ones. An agent keeps them up to date and people correct them, under the rules of
+    `plane.utils.zil_brand_knowledge`. Internal: neither the portal nor a project guest ever gets one.
+
+    A fact that changed is a new row and the one it takes the place of points at it (`replaced_by`)."""
+
+    TOPICS = ("business", "voice", "content", "visual", "limits", "process")
+
+    CLIENT = "client"
+    TEAM = "team"
+    SIDES = (CLIENT, TEAM)
+
+    SCRIPT = "script"
+    PUBLICATION = "publication"
+    WHATSAPP = "whatsapp"
+    CALL = "call"
+    SOURCES = (SCRIPT, PUBLICATION, WHATSAPP, CALL, TEAM)
+
+    CURRENT = "current"
+    REPLACED = "replaced"
+    RETIRED = "retired"
+
+    zil_brand_id = models.CharField(max_length=24)
+    topic = models.CharField(max_length=16)
+    text = models.CharField(max_length=600)
+    # a fact, a legal limit, something not negotiable; else a preference
+    fixed = models.BooleanField(default=False)
+    # who said it, when, and their literal words
+    side = models.CharField(max_length=8, default=TEAM)
+    said_by = models.CharField(max_length=255, blank=True, default="")
+    said_on = models.DateField(null=True, blank=True)
+    quote = models.TextField(blank=True, default="")
+    # where: "comment:<uuid>", "script:<uuid>", "material:<id>" or "call:<id>", and how people read it
+    source = models.CharField(max_length=16, default=TEAM)
+    source_ref = models.CharField(max_length=120, blank=True, default="")
+    source_label = models.CharField(max_length=200, blank=True, default="")
+    status = models.CharField(max_length=16, default=CURRENT)
+    replaced_by = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="replaces")
+    ended_at = models.DateTimeField(null=True, blank=True)
+    ended_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    ended_reason = models.CharField(max_length=600, blank=True, default="")
+
+    class Meta:
+        verbose_name = "Zil Brand Knowledge"
+        verbose_name_plural = "Zil Brand Knowledge"
+        db_table = "zil_brand_knowledge"
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["zil_brand_id", "status"], name="zil_brand_knowledge_idx")]
+
+    def __str__(self):
+        return f"{self.zil_brand_id} {self.topic}: {self.text[:40]} ({self.status})"
+
+
+class ZilBrandPass(BaseModel):
+    """How far the agent has read a brand: what came in after `read_until` is what it reads next."""
+
+    zil_brand_id = models.CharField(max_length=24)
+    read_until = models.DateTimeField()
+    note = models.CharField(max_length=600, blank=True, default="")
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+
+    class Meta:
+        verbose_name = "Zil Brand Pass"
+        verbose_name_plural = "Zil Brand Passes"
+        db_table = "zil_brand_passes"
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["zil_brand_id"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="zil_brand_pass_unique_brand",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.zil_brand_id} until {self.read_until:%Y-%m-%d %H:%M}"
+
+
 class ZilBrandResponsible(BaseModel):
     """Who answers for a brand in one Business Unit (workspace): one Responsable per unit.
 
@@ -562,6 +645,8 @@ class ZilScriptComment(BaseModel):
         related_name="zil_script_comments_resolved",
     )
     resolved_quote = models.TextField(null=True, blank=True)
+    # what the brand already said that backs it (an agent's comment always has some)
+    knowledge = models.ManyToManyField(ZilBrandKnowledge, blank=True, related_name="script_comments")
 
     class Meta:
         verbose_name = "Zil Script Comment"
