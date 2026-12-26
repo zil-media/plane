@@ -388,6 +388,8 @@ export const Emoji = Node.create<EmojiOptions, EmojiStorage>({
           const { tr } = newState;
           const transform = combineTransactionSteps(oldState.doc, transactions as Transaction[]);
           const changes = getChangedRanges(transform);
+          // two changes can be on the same text: gone over twice, it would take out what comes after its emojis
+          const seen = new Set<number>();
 
           changes.forEach(({ newRange }) => {
             // We don’t want to add emoji inline nodes within code blocks.
@@ -403,9 +405,10 @@ export const Emoji = Node.create<EmojiOptions, EmojiStorage>({
             const textNodes = findChildrenInRange(newState.doc, newRange, (node) => node.type.isText);
 
             textNodes.forEach(({ node, pos }) => {
-              if (!node.text) {
+              if (!node.text || seen.has(pos)) {
                 return;
               }
+              seen.add(pos);
 
               const matches = [...node.text.matchAll(emojiRegex())];
 
