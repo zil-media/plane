@@ -10,7 +10,6 @@ import { DOMParser as DocumentParser, Fragment, Slice } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
-import { Transform } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { closingSection } from "../helpers/script-document";
 import { commonEnds, takeText } from "./take-text";
@@ -57,10 +56,6 @@ function rangesOf(doc: ProseMirrorNode) {
   });
   return ranges;
 }
-
-/** The document without the marks of its comments. */
-const withoutMarks = (doc: ProseMirrorNode) =>
-  new Transform(doc).removeMark(0, doc.content.size, doc.type.schema.marks[MARK]).doc;
 
 const textIn = (doc: ProseMirrorNode, range: TRange) =>
   getTextBetween(doc, range, {
@@ -617,7 +612,7 @@ export function createTextComments({
       const { schema, tr } = now.state;
       const { body } = new DOMParser().parseFromString(html, "text/html");
       const theirs = DocumentParser.fromSchema(schema).parse(body, { preserveWhitespace: true });
-      takeText(tr, theirs, withoutMarks);
+      takeText(tr, theirs, schema.marks[MARK]);
       // the passages as they tied them: it is the same text now
       for (const [id, ranges] of rangesOf(theirs)) {
         const mark = schema.marks[MARK].create({ commentId: id });

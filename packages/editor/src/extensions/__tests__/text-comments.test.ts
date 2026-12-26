@@ -424,6 +424,90 @@ describe("another person's text coming in", () => {
     }
   });
 
+  it("stays in the paragraph the other person is on, whatever they do to it", async () => {
+    const HERE =
+      '<h2 data-id="t">Hook</h2><p data-id="a">La carpa se arma sola en dos minutos.</p><p data-id="b">Fin.</p>';
+    const TITLE = '<h2 data-id="t">Hook</h2>';
+    const END = '<p data-id="b">Fin.</p>';
+    for (const [theirs, cursor, chosen] of [
+      // a line over it, with the id of the one that was there
+      [
+        '<p data-id="a">Mirá esto.</p><p data-id="n">La carpa se arma sola en dos minutos.</p>',
+        "Mirá esto. / La carpa se arma sola| en dos minutos.",
+        "Mirá esto. / La carpa se arma sola en [dos minutos].",
+      ],
+      // two words, one on each side
+      [
+        '<p data-id="a">La tienda se arma sola en dos pasos.</p>',
+        "La tienda se arma sola| en dos pasos.",
+        "La tienda se arma sola en [dos pasos].",
+      ],
+      // made two, before and after it
+      [
+        '<p data-id="a">La carpa</p><p data-id="n">se arma sola en dos minutos.</p>',
+        "La carpa / se arma sola| en dos minutos.",
+        "La carpa / se arma sola en [dos minutos].",
+      ],
+      [
+        '<p data-id="a">La carpa se arma sola en</p><p data-id="n">dos minutos.</p>',
+        "La carpa se arma sola| en / dos minutos.",
+        "La carpa se arma sola en / [dos minutos].",
+      ],
+      // its format
+      [
+        '<p data-id="a"><strong>La carpa se arma sola en dos minutos.</strong></p>',
+        "La carpa se arma sola| en dos minutos.",
+        "La carpa se arma sola en [dos minutos].",
+      ],
+      [
+        '<h3 data-id="a">La carpa se arma sola en dos minutos.</h3>',
+        "La carpa se arma sola| en dos minutos.",
+        "La carpa se arma sola en [dos minutos].",
+      ],
+      [
+        '<ul><li><p data-id="a">La carpa se arma sola en dos minutos.</p></li></ul>',
+        "La carpa se arma sola| en dos minutos.",
+        "La carpa se arma sola en [dos minutos].",
+      ],
+    ]) {
+      await open(HERE);
+      after("sola");
+      comments.take(TITLE + theirs + END);
+      expect(shown()).toBe(`Hook / ${cursor} / Fin.`);
+      editor.destroy();
+      await open(HERE);
+      select("dos minutos");
+      comments.take(TITLE + theirs + END);
+      expect(shown()).toBe(`Hook / ${chosen} / Fin.`);
+    }
+    // joined with the one over it
+    await open(HERE);
+    after("sola");
+    comments.take('<h2 data-id="t">HookLa carpa se arma sola en dos minutos.</h2><p data-id="b">Fin.</p>');
+    expect(shown()).toBe("HookLa carpa se arma sola| en dos minutos. / Fin.");
+  });
+
+  it("undoing takes back what one wrote and nothing of theirs, however close", async () => {
+    for (const [theirs, left] of [
+      ['<p data-id="a">Una mochila azul chica para todos</p>', "Una mochila azul para todos"],
+      ['<p data-id="a">Una mochila chica azul para todos</p>', "Una mochila azul para todos"],
+      ['<p data-id="a"><strong>Una mochila chica para todos</strong></p>', "Una mochila para todos"],
+      [
+        '<p data-id="a">Dos mochilas</p><p data-id="n">Una mochila chica para todos</p>',
+        "Dos mochilas / Una mochila para todos",
+      ],
+    ]) {
+      await open('<p data-id="a">Una mochila para todos</p>');
+      after("mochila");
+      type(" chica");
+      comments.take(theirs);
+      editor.commands.undo();
+      expect(editor.getText({ blockSeparator: " / " })).toBe(left);
+      editor.destroy();
+    }
+    await open("<p></p>");
+  });
+
   it("does it too between two changes, and when their paragraphs have other ids", async () => {
     await open("<h2>Hook</h2><p>Uno viejo</p><h2>Cuerpo</h2><p>tres intensidades de luz</p><p>Dos viejo</p>");
     after("tres intensidades");
