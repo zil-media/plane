@@ -72,6 +72,7 @@ from plane.db.models import (
 from plane.db.models.project import ProjectNetwork
 from plane.db.models.state import DEFAULT_STATES
 from plane.utils.studio_defaults import seed_studio_defaults
+from plane.utils.zil_agents import AGENT_MAX_PROJECT_ROLE
 from plane.utils.zil_client import is_valid_client_id
 from plane.utils.zil_client_portal import client_access, invite_client, seed_brand_content
 from plane.utils.zil_client_states import template_states_for
@@ -429,6 +430,23 @@ def apply_members(mapping, raw_members, members_authoritative, stats, ws_roles=N
     return changed
 
 
+def _account_agents(workspace_id, emails):
+    """The ids of the Zil agents who carry the workspace's accounts, among its active members."""
+    emails = {str(email).strip().lower() for email in emails or () if isinstance(email, str)}
+    if not emails:
+        return []
+    return list(
+        WorkspaceMember.objects.filter(
+            workspace_id=workspace_id,
+            is_active=True,
+            member__is_active=True,
+            member__is_bot=True,
+            member__bot_type=BotTypeEnum.ZIL_AGENT,
+            member__email__in=emails,
+        ).values_list("member_id", flat=True)
+    )
+
+
 def _adoptable_project(workspace, name):
     """A live project of the workspace named like the brand and not Zil's yet, except the BU's own."""
     if name.strip().lower() == (workspace.name or "").strip().lower():
@@ -442,14 +460,15 @@ def _adoptable_project(workspace, name):
 
 def _clean_adopted(project):
     """An adopted project becomes Zil's: nobody joins it by an old invitation, and the agents Plane
-    put in it when it was made leave (on a brand they are added on request)."""
+    put in it when it was made leave (on a brand they are added on request, or because they carry its
+    accounts: `_apply_brand`)."""
     ProjectMemberInvite.objects.filter(project_id=project.id, accepted=False).delete(soft=False)
     ProjectMember.objects.filter(
         project_id=project.id, is_active=True, member__is_bot=True, member__bot_type=BotTypeEnum.ZIL_AGENT
     ).update(is_active=False)
 
 
-def _apply_brand(workspace, brand, mapping, owner, template, stats, ws_roles, with_members=True):
+def _apply_brand(workspace, brand, mapping, owner, template, stats, ws_roles, with_members=True, agents=()):
     """Create, adopt or update one brand's project. Returns (mapping, status)."""
     brand_id = brand["id"]
     name = brand_project_name(brand.get("name"))
@@ -527,6 +546,12 @@ def _apply_brand(workspace, brand, mapping, owner, template, stats, ws_roles, wi
         if with_members
         else False
     )
+    # whoever carries the unit's accounts is on every live brand of it, also on one born just now
+    if brand["status"] == ZilBrandProject.ACTIVE:
+        for agent_id in agents:
+            if _ensure_member(project, agent_id, AGENT_MAX_PROJECT_ROLE):
+                stats["members_added"] += 1
+                members_changed = True
     now = timezone.now()
     mapping.synced_at = now
     mapping.members_synced_at = now
@@ -560,13 +585,14 @@ class _DryRun(Exception):
 
 
 def apply_brand_roster(
-    workspace_id, brands, authoritative, computed_at=None, force=False, dry_run=False, template=None
+    workspace_id, brands, authoritative, computed_at=None, force=False, dry_run=False, template=None, agents=()
 ):
     """Apply a workspace's brand roster. Returns the counters and one result per brand.
 
     `computed_at` (aware datetime): when Zil started computing it; a workspace that already applied
     a roster computed after it ignores this one (`stale`). With `dry_run` everything is computed
-    and nothing is kept.
+    and nothing is kept. `agents`: emails of the Zil agents who carry the workspace's accounts; they
+    join every active brand, and no agent leaves one because of this list.
     """
     brands_by_id = _parse_brands(brands)
     stats = {
@@ -590,7 +616,7 @@ def apply_brand_roster(
     try:
         with transaction.atomic():
             _lock_workspace(workspace_id)
-            _apply_roster(workspace_id, brands_by_id, authoritative, computed_at, force, template, stats)
+            _apply_roster(workspace_id, brands_by_id, authoritative, computed_at, force, template, stats, agents)
             if dry_run:
                 raise _DryRun()
     except _DryRun:
@@ -598,7 +624,7 @@ def apply_brand_roster(
     return stats
 
 
-def _apply_roster(workspace_id, brands_by_id, authoritative, computed_at, force, template, stats):
+def _apply_roster(workspace_id, brands_by_id, authoritative, computed_at, force, template, stats, agents=()):
     roster = ZilBrandRoster.objects.filter(workspace_id=workspace_id).first()
     if roster is not None and _is_stale(computed_at, roster.synced_at):
         stats["stale"] = True
@@ -611,6 +637,7 @@ def _apply_roster(workspace_id, brands_by_id, authoritative, computed_at, force,
     workspace = Workspace.objects.get(pk=workspace_id)
     owner = get_service_user()
     ws_roles = _workspace_roles(workspace_id)
+    agent_ids = _account_agents(workspace_id, agents)
     mappings = {
         m.zil_brand_id: m
         for m in ZilBrandProject.objects.filter(
@@ -667,7 +694,15 @@ def _apply_roster(workspace_id, brands_by_id, authoritative, computed_at, force,
         try:
             with transaction.atomic():
                 mapping, status = _apply_brand(
-                    workspace, brand, mappings.get(brand_id), owner, template, stats, ws_roles, not refused
+                    workspace,
+                    brand,
+                    mappings.get(brand_id),
+                    owner,
+                    template,
+                    stats,
+                    ws_roles,
+                    not refused,
+                    agent_ids,
                 )
             mappings[brand_id] = mapping
             results[brand_id] = {

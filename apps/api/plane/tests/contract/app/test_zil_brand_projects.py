@@ -140,6 +140,37 @@ class TestBrandProjectCreation:
             assert agent.id not in active_member_ids(project_of(brand_id))
 
     @pytest.mark.django_db
+    def test_the_agent_of_the_accounts_is_on_every_live_brand_also_on_a_new_one(self, workspace):
+        def make_agent(name, member=True):
+            agent = User.objects.create(
+                email=f"{name}@agents.zil", username=name, is_bot=True, bot_type=BotTypeEnum.ZIL_AGENT
+            )
+            if member:
+                WorkspaceMember.objects.create(workspace=workspace, member=agent, role=20)
+            return agent
+
+        bruno, ada, elsewhere = make_agent("bruno"), make_agent("ada"), make_agent("vera", member=False)
+        person = make_user(workspace, "ana@zil.global", role=15)
+        push(workspace, [brand(KFC, "KFC"), brand(WENDYS, "Wendy's", status_="archived")])
+        assert bruno.id not in active_member_ids(project_of(KFC))
+
+        # by the email Zil knows them by; a person or an agent of another workspace never comes in this way
+        agents = ["Bruno@agents.zil", "ana@zil.global", "vera@agents.zil", None]
+        push(workspace, [brand(KFC, "KFC"), brand(SANTO_A, "Santo")], agents=agents)
+        for brand_id in (KFC, SANTO_A):
+            on_it = active_member_ids(project_of(brand_id))
+            assert bruno.id in on_it and not on_it & {ada.id, elsewhere.id, person.id}
+            assert ProjectMember.objects.get(project=project_of(brand_id), member=bruno).role == 15
+
+        # taken off by hand, they come back; a list without them (an older Zil) takes nobody off
+        ProjectMember.objects.filter(project=project_of(KFC), member=bruno).update(is_active=False)
+        push(workspace, [brand(KFC, "KFC"), brand(SANTO_A, "Santo")], agents=agents)
+        assert bruno.id in active_member_ids(project_of(KFC))
+        push(workspace, [brand(KFC, "KFC"), brand(SANTO_A, "Santo")])
+        push(workspace, [brand(KFC, "KFC"), brand(SANTO_A, "Santo")], agents="bruno@agents.zil")
+        assert bruno.id in active_member_ids(project_of(KFC))
+
+    @pytest.mark.django_db
     def test_an_existing_project_named_like_the_brand_is_adopted(self, workspace):
         studio = Project.objects.create(workspace=workspace, name="Rimón Café", identifier="RIMON", network=2)
 
@@ -381,9 +412,7 @@ class TestBrandMembers:
         assert gone.id not in active_member_ids(project_of(KFC))
 
     @pytest.mark.django_db
-    def test_a_stand_in_account_joins_each_workspace_of_its_brands_with_its_highest_role(
-        self, workspace, create_user
-    ):
+    def test_a_stand_in_account_joins_each_workspace_of_its_brands_with_its_highest_role(self, workspace, create_user):
         meraki = Workspace.objects.create(name="Meraki", slug="meraki", owner=create_user)
         # guest on the first brand, member on the second: the workspace role is the higher one
         push(

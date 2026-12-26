@@ -17,9 +17,10 @@ class ZilBrandProjectsSyncEndpoint(ZilServiceView):
     """Zil pushes the brands a workspace works and who works on each: one private project per brand.
 
     POST {workspace_slug, brands: [{brandId, name, logo, color, status, members: [{email, role}],
-    membersAuthoritative}], authoritative, computed_at, force?, dry_run?, template?}. `role` is
+    membersAuthoritative}], authoritative, computed_at, force?, dry_run?, template?, agents?}. `role` is
     member, guest or client (a brand's client contact: an Ops account and the brand's portal, no
-    membership). No ERP client data travels here. Answers the counters and one
+    membership). `agents` are the emails of the Zil agents who carry the workspace's accounts: they are
+    on every active brand. No ERP client data travels here. Answers the counters and one
     `{brandId, projectId, identifier, status, error, clients}` per brand, so Zil can link the brand
     to its project and show each client's portal access (`clients: [{email, status: active|invited|
     expired|never, invitedAt, lastLogin}]`). See plane.utils.zil_brand_projects.
@@ -47,5 +48,6 @@ class ZilBrandProjectsSyncEndpoint(ZilServiceView):
             force=request.data.get("force") is True,
             dry_run=request.data.get("dry_run") is True,
             template=request.data.get("template"),
+            agents=request.data.get("agents") if isinstance(request.data.get("agents"), list) else (),
         )
         return Response(stats, status=status.HTTP_200_OK)

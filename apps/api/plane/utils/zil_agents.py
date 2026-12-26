@@ -7,7 +7,8 @@
 Bots are hidden from member pickers (`member__is_bot=False`); agents are the
 exception, and they belong to every project of the workspaces Zil grants them
 so people can assign them work. Brand projects (and "Migración") are the
-exception to that: an agent joins a brand only when someone adds it there.
+exception to that: an agent joins a brand only when someone adds it there, or on its own when it is the
+one who carries that unit's accounts (Zil says who with the brand roster: `zil_brand_projects`).
 What an agent may write on one through the public API is in `plane.api.views.agent_on_brand`.
 """
 
