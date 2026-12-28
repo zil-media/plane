@@ -378,7 +378,12 @@ def crawl_google_drive_link_metadata(url: str) -> Dict[str, Any]:
     return result
 
 
-@shared_task
+# Hard limit: the requests timeout only bounds each socket read, so a server dripping bytes could hold a worker
+# for hours. The limit kills the child process, so the whole crawl is bounded.
+CRAWL_TIME_LIMIT_SECONDS = 30
+
+
+@shared_task(time_limit=CRAWL_TIME_LIMIT_SECONDS)
 def crawl_work_item_link_title(id: str, url: str) -> None:
     provider = get_link_provider(url)
 

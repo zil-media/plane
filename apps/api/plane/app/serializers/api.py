@@ -41,6 +41,8 @@ class APITokenReadSerializer(BaseSerializer):
     def get_is_active(self, obj: APIToken) -> bool:
         if self.get_is_connector(obj):
             return obj.is_active
+        if not obj.is_active:
+            return False
         if obj.expired_at is None:
             return True
         return timezone.now() < obj.expired_at

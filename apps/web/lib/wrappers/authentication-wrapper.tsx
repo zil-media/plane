@@ -146,8 +146,10 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
       router.push(`/${pathname ? `?next_path=${encodeURIComponent(currentPath)}` : ``}`);
       return <></>;
     } else {
-      if (currentUser && !currentUser?.is_password_autoset && currentUserProfile?.id && isUserOnboard) {
-        const currentRedirectRoute = getWorkspaceRedirectionUrl();
+      // a user who already has a password has nothing to set: the store skips the request, so the form would fake a success
+      if (!currentUser.is_password_autoset) {
+        const currentRedirectRoute =
+          currentUserProfile?.id && isUserOnboard ? getWorkspaceRedirectionUrl() : "/onboarding";
         // server-rendered pages (e.g. the MCP connect consent at /auth/mcp/…) are outside the app router
         if (currentRedirectRoute.startsWith("/auth/") || currentRedirectRoute.startsWith("/spaces/"))
           window.location.assign(currentRedirectRoute);

@@ -144,6 +144,7 @@ export const WorkspaceLevelWorkItemFiltersHOC = observer(function WorkspaceLevel
         /* No need to sync filters here as updateFilters already handles it */
         false
       )
+        // oxlint-disable-next-line promise/always-return
         .then(() => {
           setToast({
             type: "success",

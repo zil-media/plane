@@ -149,6 +149,7 @@ export const ProjectLevelWorkItemFiltersHOC = observer(function ProjectLevelWork
       updateView(workspaceSlug, projectId, viewDetails.id, {
         ...getViewFilterPayload(filterExpression),
       })
+        // oxlint-disable-next-line promise/always-return
         .then(() => {
           setToast({
             type: "success",
