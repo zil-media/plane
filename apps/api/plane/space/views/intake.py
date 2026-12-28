@@ -73,7 +73,6 @@ class IntakeIssuePublicViewSet(BaseViewSet):
                 issue_intake__created_by=request.user,
                 workspace_id=project_deploy_board.workspace_id,
                 project_id=project_deploy_board.project_id,
-                created_by=request.user,
             )
             .filter(**filters)
             .annotate(bridge_id=F("issue_intake__id"))
