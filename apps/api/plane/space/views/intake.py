@@ -62,13 +62,17 @@ class IntakeIssuePublicViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Only the board's own intake, and only the caller's own submissions: the board never shows the intake list.
+        if str(intake_id) != str(project_deploy_board.intake_id):
+            return Response({"error": "Intake not found"}, status=status.HTTP_404_NOT_FOUND)
+
         filters = issue_filters(request.query_params, "GET")
         issues = (
             Issue.objects.filter(
                 issue_intake__intake_id=intake_id,
+                issue_intake__created_by=request.user,
                 workspace_id=project_deploy_board.workspace_id,
                 project_id=project_deploy_board.project_id,
-                created_by=request.user,
             )
             .filter(**filters)
             .annotate(bridge_id=F("issue_intake__id"))
@@ -256,19 +260,15 @@ class IntakeIssuePublicViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        intake_issue = IntakeIssue.objects.get(
+        intake_issue = IntakeIssue.objects.filter(
             pk=pk,
             workspace_id=project_deploy_board.workspace_id,
             project_id=project_deploy_board.project_id,
-            intake_id=intake_id,
-        )
-
-        if str(intake_issue.created_by_id) != str(request.user.id):
-            return Response(
-                {"error": "You cannot view this intake issue"},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
+            intake_id=project_deploy_board.intake_id,
+            created_by=request.user,
+        ).first()
+        if intake_issue is None or str(intake_id) != str(project_deploy_board.intake_id):
+            return Response({"error": "Intake issue not found"}, status=status.HTTP_404_NOT_FOUND)
         issue = Issue.objects.get(
             pk=intake_issue.issue_id,
             workspace_id=project_deploy_board.workspace_id,

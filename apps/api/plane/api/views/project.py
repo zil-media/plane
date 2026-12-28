@@ -269,7 +269,17 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
                         ProjectMember.objects.create(
                             project_id=serializer.instance.id,
                             member_id=serializer.instance.project_lead_id,
-                            role=20,
+                            # A workspace guest can only be a project guest, as when added as a member.
+                            role=(
+                                ROLE.GUEST.value
+                                if WorkspaceMember.objects.filter(
+                                    workspace=workspace,
+                                    member_id=serializer.instance.project_lead_id,
+                                    role=ROLE.GUEST.value,
+                                    is_active=True,
+                                ).exists()
+                                else ROLE.ADMIN.value
+                            ),
                         )
 
                     add_zil_agents_to_project(serializer.instance)
@@ -289,6 +299,14 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
                             for state in DEFAULT_STATES
                         ]
                     )
+
+                    # Same as PATCH: intake work items need the project's default intake to exist.
+                    if serializer.instance.intake_view:
+                        Intake.objects.create(
+                            name=f"{serializer.instance.name} Intake",
+                            project=serializer.instance,
+                            is_default=True,
+                        )
 
                     project = self.get_queryset().filter(pk=serializer.instance.id).first()
 
@@ -433,10 +451,11 @@ class ProjectListLiteAPIEndpoint(BaseAPIView):
         if not include_archived:
             projects = projects.filter(archived_at__isnull=True)
 
+        # sort_order is a per-member annotation on the full list; Project has no such column.
         projects = projects.order_by(
             sanitize_order_by(
                 request.GET.get("order_by", "-created_at"),
-                PROJECT_ORDER_BY_ALLOWLIST,
+                PROJECT_ORDER_BY_ALLOWLIST - {"sort_order"},
                 default="-created_at",
             )
         )
