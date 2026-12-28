@@ -831,6 +831,11 @@ class TestPublishing:
         assert [(row["id"], row["taken_by"]) for row in found] == [(str(mine.id), None)]
         assert "Instagram está desconectado" in found[0]["what"] and "volver a conectar" in found[0]["todo"]
 
+        # once read it no longer counts, though it is still there to be read
+        ZilBrandPass.objects.create(zil_brand_id=KFC, read_until=now + timedelta(seconds=1))
+        assert agent.get(brands).data[0]["publishing"] == 0
+        assert len(agent.get(api(kfc.project, "news/")).data["publishing"]) == 1
+
         ZilPublicationAlert.objects.filter(pk=mine.pk).update(resolved_at=now)
         assert agent.get(brands).data[0]["publishing"] == 0
         assert agent.get(api(kfc.project, "news/")).data["publishing"] == []

@@ -477,12 +477,6 @@ def my_brands(slug, user, only_workspace=None):
         .values_list("zil_brand_id")
         .annotate(Count("id"))
     )
-    failing = dict(
-        ZilPublicationAlert.objects.filter(account__zil_brand_id__in=brands, resolved_at__isnull=True)
-        .order_by()
-        .values_list("account__zil_brand_id")
-        .annotate(Count("id"))
-    )
     out = []
     for mapping in mappings:
         read = passes.get(mapping.zil_brand_id)
@@ -497,8 +491,13 @@ def my_brands(slug, user, only_workspace=None):
                 "knowledge": known.get(mapping.zil_brand_id, 0),
                 "news": sum(rows.count() for kind, rows in found.items() if kind != "drafts"),
                 "drafts": found["drafts"].count(),
-                # open problems with what goes out: not news, they stay until they are solved
-                "publishing": failing.get(mapping.zil_brand_id, 0),
+                # problems with what goes out that started since it was last read: one that stays open
+                # doesn't bring the agent back every day
+                "publishing": ZilPublicationAlert.objects.filter(
+                    account__zil_brand_id=mapping.zil_brand_id,
+                    resolved_at__isnull=True,
+                    opened_at__gt=read or until - FIRST_PASS,
+                ).count(),
                 # scripts the team handed over and it didn't read yet, if the notice of that never got here
                 "to_read": len(to_read(mapping.project, user)),
             }
