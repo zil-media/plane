@@ -18,6 +18,8 @@ from django.utils.dateparse import parse_datetime
 from rest_framework.test import APIClient
 
 from plane.db.models import (
+    ZilPublicationAlert,
+    ZilMetricoolAccount,
     APIToken,
     BotTypeEnum,
     Issue,
@@ -199,6 +201,7 @@ class TestWhoReadsIt:
                 "news": 0,
                 "drafts": 0,
                 "to_read": 0,
+                "publishing": 0,
             }
         ]
         wendys = ZilBrandProject.objects.get(zil_brand_id=WENDYS).project
@@ -801,6 +804,36 @@ def sheet():
     get = "plane.utils.zil_client.requests.get"
     with mock.patch.dict("os.environ", ZIL_ENV), mock.patch(get, return_value=answer(200, SHEET)) as call:
         yield call
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestPublishing:
+    def test_the_agent_reads_what_is_failing_to_go_out_until_it_is_solved(self, workspace, kfc, agent):
+        account = ZilMetricoolAccount.objects.create(
+            zil_brand_id=KFC, blog_id="1", name="KFC", linked_at=timezone.now()
+        )
+        other = ZilMetricoolAccount.objects.create(
+            zil_brand_id=WENDYS, blog_id="2", name="Wendys", linked_at=timezone.now()
+        )
+        now = timezone.now()
+
+        def alert(of, **extra):
+            fields = {"kind": "connection", "network": "instagram", "key": "connection:instagram", "opened_at": now}
+            return ZilPublicationAlert.objects.create(account=of, **{**fields, **extra})
+
+        mine = alert(account)
+        alert(account, key="old", resolved_at=now)
+        alert(other)
+        brands = f"/api/v1/workspaces/{workspace.slug}/zil-brands/"
+        assert [row["publishing"] for row in agent.get(brands).data] == [1]
+        found = agent.get(api(kfc.project, "news/")).data["publishing"]
+        assert [(row["id"], row["taken_by"]) for row in found] == [(str(mine.id), None)]
+        assert "Instagram está desconectado" in found[0]["what"] and "volver a conectar" in found[0]["todo"]
+
+        ZilPublicationAlert.objects.filter(pk=mine.pk).update(resolved_at=now)
+        assert agent.get(brands).data[0]["publishing"] == 0
+        assert agent.get(api(kfc.project, "news/")).data["publishing"] == []
 
 
 @pytest.mark.contract

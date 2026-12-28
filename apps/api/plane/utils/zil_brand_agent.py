@@ -22,6 +22,7 @@ from plane.db.models import (
     ZilBrandKnowledge,
     ZilBrandPass,
     ZilBrandProject,
+    ZilPublicationAlert,
     ZilScript,
     ZilScriptComment,
     ZilScriptVersion,
@@ -30,6 +31,7 @@ from plane.utils.zil_agents import agent_names, is_agent, names_agent
 from plane.utils.zil_brand_knowledge import KnowledgeError, backing, issue_path, pass_of
 from plane.utils.zil_client import ZilUnavailable, get_zil_brand, get_zil_brand_material, zil_enabled
 from plane.utils.zil_client_portal import CONTENT_LABELS, comment_text
+from plane.utils.zil_publications import alert_lines
 from plane.utils.zil_script_check import reading, to_read
 from plane.utils.zil_script_comments import MAX_QUOTE, add_comment, comments_of, name_of, uuid_of
 from plane.utils.zil_script_text import blocks_of, html_text, places_of, script_text
@@ -347,6 +349,25 @@ def _of_script(script):
     }
 
 
+def _publishing_of(zil_brand_id):
+    """What is wrong right now with the brand's posts in Metricool: the alerts its team is told of, open
+    ones only, however long ago they started."""
+    alerts = ZilPublicationAlert.objects.filter(account__zil_brand_id=zil_brand_id, resolved_at__isnull=True)
+    out = []
+    for alert in alerts.select_related("post", "publication", "taken_by").order_by("opened_at"):
+        what, todo = alert_lines(alert)
+        out.append(
+            {
+                "id": str(alert.id),
+                "what": what,
+                "todo": todo,
+                "since": alert.opened_at.isoformat(),
+                "taken_by": name_of(alert.taken_by) if alert.taken_by else None,
+            }
+        )
+    return out
+
+
 def news_of(slug, zil_brand_id, user, since=None, only_workspace=None):
     """What came in on the brand since a moment: by default, since it was last read."""
     # before reading: what lands meanwhile is for the next time
@@ -426,6 +447,7 @@ def news_of(slug, zil_brand_id, user, since=None, only_workspace=None):
         "drafts": [_row(script) for script in found["drafts"]],
         "material": material["items"] if material else [],
         "material_unavailable": material is None,
+        "publishing": _publishing_of(zil_brand_id),
     }
 
 
@@ -455,6 +477,12 @@ def my_brands(slug, user, only_workspace=None):
         .values_list("zil_brand_id")
         .annotate(Count("id"))
     )
+    failing = dict(
+        ZilPublicationAlert.objects.filter(account__zil_brand_id__in=brands, resolved_at__isnull=True)
+        .order_by()
+        .values_list("account__zil_brand_id")
+        .annotate(Count("id"))
+    )
     out = []
     for mapping in mappings:
         read = passes.get(mapping.zil_brand_id)
@@ -469,6 +497,8 @@ def my_brands(slug, user, only_workspace=None):
                 "knowledge": known.get(mapping.zil_brand_id, 0),
                 "news": sum(rows.count() for kind, rows in found.items() if kind != "drafts"),
                 "drafts": found["drafts"].count(),
+                # open problems with what goes out: not news, they stay until they are solved
+                "publishing": failing.get(mapping.zil_brand_id, 0),
                 # scripts the team handed over and it didn't read yet, if the notice of that never got here
                 "to_read": len(to_read(mapping.project, user)),
             }
