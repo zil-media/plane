@@ -689,6 +689,88 @@ class ZilMembershipsEndpoint(ZilServiceView):
             return Response({"error": "memberships_failed"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+class ZilProjectMembersEndpoint(ZilServiceView):
+    """Project-level roles of a workspace, so the ERP's Gestión Ops can manage them.
+
+    Project membership itself stays owned by Ops; the ERP only reads it and changes
+    the role of people who are already members (e.g. a project Admin, who can edit
+    the project's states, without making them workspace Admin).
+
+    GET ?workspace_slug= → {projects: [{id, name, identifier, members: [{email,
+    display_name, role, workspace_role}]}]}. Live projects, active human members.
+    PATCH {workspace_slug, project_id, email, role} → {email, role}. Same cap as
+    Ops' own UI: a workspace Guest can't be more than Guest in a project.
+    """
+
+    _ROLES = (5, 15, 20)
+
+    def get(self, request):
+        workspace = Workspace.objects.filter(slug=request.query_params.get("workspace_slug") or "").first()
+        if workspace is None:
+            return Response({"error": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            ws_roles = dict(
+                WorkspaceMember.objects.filter(workspace=workspace, is_active=True).values_list("member_id", "role")
+            )
+            projects = {
+                p.id: {"id": str(p.id), "name": p.name, "identifier": p.identifier, "members": []}
+                for p in Project.objects.filter(workspace=workspace, archived_at__isnull=True).order_by("name")
+            }
+            rows = (
+                ProjectMember.objects.filter(project_id__in=projects, is_active=True, member__is_bot=False)
+                .exclude(member__email=ZIL_SERVICE_EMAIL)
+                .values_list("project_id", "member_id", "member__email", "member__display_name", "role")
+                .order_by("member__email")
+            )
+            for project_id, member_id, email, display_name, role in rows:
+                projects[project_id]["members"].append(
+                    {
+                        "email": email,
+                        "display_name": display_name,
+                        "role": role,
+                        "workspace_role": ws_roles.get(member_id),
+                    }
+                )
+            return Response({"projects": list(projects.values())}, status=status.HTTP_200_OK)
+        except Exception as e:
+            log_exception(e)
+            return Response({"error": "project_members_failed"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def patch(self, request):
+        role = request.data.get("role")
+        if role not in self._ROLES:
+            return Response({"error": "invalid_role"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            project = Project.objects.filter(
+                id=request.data.get("project_id"),
+                workspace__slug=request.data.get("workspace_slug") or "",
+                archived_at__isnull=True,
+            ).first()
+        except ValidationError:
+            project = None
+        email = str(request.data.get("email") or "").strip().lower()
+        member = (
+            ProjectMember.objects.filter(project=project, member__email__iexact=email, is_active=True)
+            .select_related("member")
+            .first()
+            if project and email
+            else None
+        )
+        if member is None:
+            return Response({"error": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        ws_role = (
+            WorkspaceMember.objects.filter(workspace_id=project.workspace_id, member=member.member, is_active=True)
+            .values_list("role", flat=True)
+            .first()
+        )
+        if ws_role == 5 and role > 5:
+            return Response({"error": "workspace_guest"}, status=status.HTTP_400_BAD_REQUEST)
+        if member.role != role:
+            member.role = role
+            member.save(update_fields=["role"])
+        return Response({"email": member.member.email, "role": role}, status=status.HTTP_200_OK)
+
+
 class ZilErpLinksEndpoint(APIView):
     """ERP entities linked to a Plane project/page, for the web 'Zil' chip.
 

@@ -27,6 +27,7 @@ from plane.authentication.views.zil_sync import (
     ZilIssueErpDocsEndpoint,
     ZilSearchEndpoint,
     ZilMembershipsEndpoint,
+    ZilProjectMembersEndpoint,
 )
 
 urlpatterns = [
@@ -54,6 +55,8 @@ urlpatterns = [
     path("sync/version/", ZilVersionEndpoint.as_view(), name="zil-sync-version"),
     # service-key (Relaciones in Zil): each brand's Responsable per unit and CMs, read-only
     path("sync/brand-people/", ZilBrandPeopleEndpoint.as_view(), name="zil-sync-brand-people"),
+    # service-key (Gestión Ops): project-level roles, read + change
+    path("sync/project-members/", ZilProjectMembersEndpoint.as_view(), name="zil-sync-project-members"),
     # per-user session (Plane member → Zil doc): membership-gated 302
     path("erp-asset/", ZilErpAssetRedirectEndpoint.as_view(), name="zil-erp-asset"),
     # per-user session (web chip): ERP entities linked to a project/page

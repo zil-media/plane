@@ -206,6 +206,60 @@ class TestZilMemberships:
 
 
 @pytest.mark.contract
+class TestZilProjectMembers:
+    URL = "/api/zil/sync/project-members/"
+
+    def _member(self, workspace, project, email, ws_role, project_role):
+        user = User.objects.create(email=email, username=email.split("@")[0])
+        WorkspaceMember.objects.create(workspace=workspace, member=user, role=ws_role)
+        ProjectMember.objects.create(workspace=workspace, project=project, member=user, role=project_role)
+        return user
+
+    @pytest.mark.django_db
+    def test_requires_service_key(self, api_client, workspace, zil_env):
+        assert api_client.get(self.URL, {"workspace_slug": workspace.slug}).status_code in (401, 403)
+        assert api_client.patch(self.URL, {}, format="json").status_code in (401, 403)
+
+    @pytest.mark.django_db
+    def test_lists_projects_with_human_members(self, service_client, workspace, project, create_user, create_bot_user):
+        self._member(workspace, project, "valen@zil.test", 15, 15)
+        ProjectMember.objects.create(workspace=workspace, project=project, member=create_bot_user, role=20)
+        Project.objects.create(workspace=workspace, name="Old", identifier="OLD", archived_at=timezone.now())
+
+        response = service_client.get(self.URL, {"workspace_slug": workspace.slug})
+        assert response.status_code == status.HTTP_200_OK
+        assert [p["name"] for p in response.data["projects"]] == ["Clients Project"]
+        members = {m["email"]: m for m in response.data["projects"][0]["members"]}
+        assert set(members) == {create_user.email, "valen@zil.test"}
+        assert members["valen@zil.test"]["role"] == 15
+        assert members["valen@zil.test"]["workspace_role"] == 15
+        assert service_client.get(self.URL, {"workspace_slug": "missing"}).status_code == 404
+
+    @pytest.mark.django_db
+    def test_changes_the_project_role_only(self, service_client, workspace, project):
+        user = self._member(workspace, project, "valen@zil.test", 15, 15)
+        body = {"workspace_slug": workspace.slug, "project_id": str(project.id), "email": "Valen@zil.test", "role": 20}
+
+        response = service_client.patch(self.URL, body, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data == {"email": "valen@zil.test", "role": 20}
+        assert ProjectMember.objects.get(project=project, member=user).role == 20
+        assert WorkspaceMember.objects.get(workspace=workspace, member=user).role == 15
+
+    @pytest.mark.django_db
+    def test_rejects_bad_role_unknown_member_and_guest_promotion(self, service_client, workspace, project):
+        self._member(workspace, project, "guest@zil.test", 5, 5)
+        body = {"workspace_slug": workspace.slug, "project_id": str(project.id), "email": "guest@zil.test"}
+
+        assert service_client.patch(self.URL, {**body, "role": 99}, format="json").status_code == 400
+        guest = service_client.patch(self.URL, {**body, "role": 20}, format="json")
+        assert guest.status_code == 400 and guest.data == {"error": "workspace_guest"}
+        for bad in ({"email": "nobody@zil.test"}, {"project_id": "not-a-uuid"}, {"workspace_slug": "other"}):
+            response = service_client.patch(self.URL, {**body, **bad, "role": 15}, format="json")
+            assert response.status_code == 404
+
+
+@pytest.mark.contract
 class TestZilIssueErpTargets:
     @pytest.mark.django_db
     def test_relays_doc_targets(self, session_client, issue, create_user, zil_env):
