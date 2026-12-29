@@ -9,25 +9,24 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { ConfirmDialog } from "@plane/blocks/dialog";
 import { setToast } from "@plane/blocks/toast";
-import type { TZilSendResult } from "@plane/types";
+import type { TZilSharePreview, TZilShareResult } from "@plane/types";
 // helpers
-import { registerZilSendConfirm } from "@/helpers/zil-send-to-client";
-import type { TZilSend, TZilSendPrompt } from "@/helpers/zil-send-to-client";
+import { registerZilShareConfirm } from "@/helpers/zil-share-with-client";
+import type { TZilShare } from "@/helpers/zil-share-with-client";
 
 type Pending = {
-  prompt: TZilSendPrompt;
-  send: TZilSend;
-  resolve: (result: TZilSendResult | null) => void;
+  preview: TZilSharePreview;
+  share: TZilShare;
+  resolve: (result: TZilShareResult | null) => void;
   reject: (error: unknown) => void;
 };
 
 /**
- * "¿Enviar al cliente?": asked when a post moves into "Aprobación cliente" and the client doesn't have
- * it yet (see helpers/zil-send-to-client.ts, called from the issue store, so every dropdown, the
- * drag and the work item page share it). Names who gets the email and warns, without blocking, about
- * what the post lacks. Mounted once, in the workspace layout.
+ * "¿Compartir con el cliente?": asked by a post's share button and its menu (hooks/use-zil-client-sharing).
+ * Names who gets the email and warns, without blocking, about what the post lacks. Mounted once, in the
+ * workspace layout.
  */
-export function ZilSendToClientDialog() {
+export function ZilShareWithClientDialog() {
   const { t } = useTranslation();
   const [pending, setPending] = useState<Pending | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -35,12 +34,12 @@ export function ZilSendToClientDialog() {
   pendingRef.current = pending;
 
   useEffect(() => {
-    const unregister = registerZilSendConfirm(
-      (prompt, send) =>
-        new Promise<TZilSendResult | null>((resolve, reject) => {
+    const unregister = registerZilShareConfirm(
+      (preview, share) =>
+        new Promise<TZilShareResult | null>((resolve, reject) => {
           // a second ask while one is open is a no, so two dialogs never stack
           if (pendingRef.current) return resolve(null);
-          setPending({ prompt, send, resolve, reject });
+          setPending({ preview, share, resolve, reject });
         })
     );
     return () => {
@@ -59,11 +58,11 @@ export function ZilSendToClientDialog() {
     if (!pending) return;
     setSubmitting(true);
     try {
-      const result = await pending.send();
-      if (result) setToast({ type: "success", title: t("zil_brand.send_done") });
+      const result = await pending.share();
+      setToast({ type: "success", title: t("zil_brand.share_done") });
       pending.resolve(result);
     } catch (error) {
-      setToast({ type: "error", title: t("zil_brand.send_failed") });
+      setToast({ type: "error", title: t("zil_brand.share_failed") });
       pending.reject(error);
     } finally {
       setSubmitting(false);
@@ -71,33 +70,34 @@ export function ZilSendToClientDialog() {
     }
   };
 
-  const preview = pending?.prompt.preview;
+  const preview = pending?.preview;
   return (
     <ConfirmDialog
       isOpen={!!pending}
       variant="primary"
-      title={t("zil_brand.send_title")}
+      title={t("zil_brand.share_title")}
       content={
         preview && (
           <>
-            <span className="block">{t("zil_brand.send_intro")}</span>
+            <span className="block">{t("zil_brand.share_intro")}</span>
             <span className="mt-2 block break-words">
               {preview.clients.length > 0
-                ? t("zil_brand.send_clients", { clients: preview.clients.join(", ") })
-                : t("zil_brand.send_no_clients")}
+                ? t("zil_brand.share_clients", { clients: preview.clients.join(", ") })
+                : t("zil_brand.share_no_clients")}
             </span>
             <span className="mt-2 block">
-              {t("zil_brand.send_terms", { rounds: preview.change_rounds, days: preview.change_days })}
+              {t("zil_brand.share_terms", { rounds: preview.change_rounds, days: preview.change_days })}
             </span>
             {preview.gaps.length > 0 && (
               <span className="mt-2 block text-warning-primary">
-                {t("zil_brand.send_gaps_title")} {preview.gaps.map((gap) => t(`zil_brand.send_gap_${gap}`)).join(", ")}.
+                {t("zil_brand.share_gaps_title")}{" "}
+                {preview.gaps.map((gap) => t(`zil_brand.share_gap_${gap}`)).join(", ")}.
               </span>
             )}
           </>
         )
       }
-      primaryButtonText={{ default: t("zil_brand.send_confirm"), loading: t("zil_brand.send_sending") }}
+      primaryButtonText={{ default: t("zil_brand.share_confirm"), loading: t("zil_brand.share_sending") }}
       secondaryButtonText={t("cancel")}
       isSubmitting={submitting}
       handleClose={cancel}

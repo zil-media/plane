@@ -299,6 +299,9 @@ def _post(issue, labels, media, gone, review=None):
         # the hour it goes out (Ops' due time), "HH:MM"; None when the team set none
         "publish_time": issue.target_time.strftime("%H:%M") if issue.target_time else None,
         "status": simple_status(state),
+        # the phase it is in, as the team named it
+        "phase": state.name if state else None,
+        "phase_group": state.group if state else None,
         "status_color": state.color if state else None,
         "network": network,
         "labels": labels,
@@ -367,11 +370,12 @@ class PortalPostsEndpoint(PortalBaseEndpoint):
         # by day, then by hour (the ones without an hour last), as they go out
         by_time = ("target_date", F("target_time").asc(nulls_last=True), "sequence_id")
         dated = list(dated.order_by(*by_time)[:MAX_POSTS])
-        # waiting for the client: for their yes, or published to them with its window for changes still open;
+        # waiting for the client: for their yes, or shared with them with its window for changes still open;
         # not once approved or scheduled (they can still ask for changes on one of those, from the calendar)
         waiting = []
-        for issue in issues.select_related("zil_review").order_by(*by_time)[:MAX_POSTS]:
-            state = post_review_status(portal, issue, issue.zil_review)
+        live = issues.exclude(state__group="cancelled").select_related("zil_review")
+        for issue in live.order_by(*by_time)[:MAX_POSTS]:
+            state = post_review_status(portal, issue, getattr(issue, "zil_review", None))
             now = simple_status(issue.state)
             if now == STATUS_REVIEW or (state["open"] and now not in (STATUS_APPROVED, STATUS_SCHEDULED)):
                 waiting.append((issue, state))
@@ -755,6 +759,8 @@ class PortalApproveEndpoint(PortalRoundBaseEndpoint):
         return Response(
             {
                 "status": simple_status(issue.state),
+                "phase": issue.state.name if issue.state else None,
+                "phase_group": issue.state.group if issue.state else None,
                 "status_color": issue.state.color if issue.state else None,
                 **_approval(issue, review, user, True),
             }

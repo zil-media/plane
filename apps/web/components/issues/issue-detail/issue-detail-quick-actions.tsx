@@ -27,6 +27,7 @@ import { usePlatformOS } from "@/hooks/use-platform-os";
 // local imports
 import { WorkItemDetailQuickActions } from "../issue-layouts/quick-action-dropdowns";
 import { IssueSubscription } from "./subscription";
+import { IssueZilClientSharing } from "./zil-client-sharing";
 
 type Props = {
   workspaceSlug: string;
@@ -149,6 +150,9 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
     <>
       <div className="flex flex-shrink-0 items-center justify-end">
         <div className="flex flex-wrap items-center gap-2">
+          {!issue?.archived_at && (
+            <IssueZilClientSharing workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+          )}
           {currentUser && !issue?.archived_at && (
             <IssueSubscription workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
           )}

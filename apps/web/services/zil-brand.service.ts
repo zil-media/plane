@@ -14,8 +14,8 @@ import type {
   TZilPortalSettings,
   TZilPostClientActivity,
   TZilPublishablePost,
-  TZilSendPreview,
-  TZilSendResult,
+  TZilSharePreview,
+  TZilShareResult,
   TZilVideoAlerts,
 } from "@plane/types";
 // services
@@ -265,7 +265,7 @@ export class ZilBrandService extends APIService {
       });
   }
 
-  /** The posts marked "Visible al cliente", published or not (for "Publicar al cliente"). */
+  /** The posts the client sees and the ones in the works they don't (for "Publicar al cliente"). */
   async getPublishable(workspaceSlug: string, projectId: string): Promise<{ posts: TZilPublishablePost[] }> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/publish/`)
       .then((response) => response?.data)
@@ -285,19 +285,27 @@ export class ZilBrandService extends APIService {
       });
   }
 
-  /** Whether moving this post into "Aprobación cliente" needs confirming; null when it isn't a brand's post. */
-  async getSendPreview(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilSendPreview | null> {
-    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/send/`)
+  /** Who would hear of this post if it were shared, and what it lacks. */
+  async getSharePreview(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilSharePreview> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/share/`)
       .then((response) => response?.data)
       .catch((error) => {
-        if (error?.response?.status === 404) return null;
         throw error?.response?.data ?? error;
       });
   }
 
-  /** Move the post into "Aprobación cliente" and publish it to the client, in one call. */
-  async sendToClient(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilSendResult> {
-    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/send/`, {})
+  /** Share the post with the client, in whatever state it is (they get one email). */
+  async shareWithClient(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilShareResult> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/share/`, {})
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data ?? error;
+      });
+  }
+
+  /** The client stops seeing the post. */
+  async stopSharingWithClient(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilShareResult> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/share/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data ?? error;

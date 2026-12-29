@@ -22,7 +22,7 @@ import { cn, getFileURL } from "@plane/utils";
 import { draftsKey } from "./changes";
 import { PortalComments } from "./comments";
 import type { TPortalPlayback } from "./comments";
-import { dateLocale, dayLabel, isVideo } from "./helpers";
+import { dateLocale, dayLabel, isVideo, postPhase } from "./helpers";
 import { MediaLoading } from "./media-loading";
 import { PortalContent } from "./portal-content";
 import { PortalScriptSheet } from "./script-review/script-sheet";
@@ -567,11 +567,8 @@ export function PortalPostDetail({ projectId, postId, preview, sequence, onNavig
                     <span>{t("common.state")}</span>
                   </div>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-13">
-                    <StateGroupIcon
-                      stateGroup={post.status === "published" ? "completed" : "started"}
-                      color={post.status_color ?? undefined}
-                    />
-                    {t(`zil_portal.status.${post.status}`)}
+                    <StateGroupIcon stateGroup={post.phase_group ?? "started"} color={post.status_color ?? undefined} />
+                    {postPhase(t, post)}
                   </div>
                 </div>
                 <div className="flex h-8 items-center gap-3">

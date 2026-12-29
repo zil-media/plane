@@ -1108,17 +1108,16 @@ class TestEndpoints:
         reel.refresh_from_db()
         assert reel.deleted_at is None
 
-    def test_a_scheduled_post_isnt_sent_back_to_the_client(self, client, url, brand, scheduled, reel):
+    def test_sharing_a_scheduled_post_leaves_it_scheduled(self, client, url, brand, scheduled, reel):
         portal, _ = ZilClientPortal.objects.get_or_create(project=brand.project)
         ZilClientPortal.objects.filter(pk=portal.pk).update(enabled=True)
-        to_client = f"{url}/zil-portal/posts/{reel.id}/send/"
-        answer = client.post(to_client, format="json")
-        assert (answer.status_code, answer.json()["code"]) == (409, "publication_scheduled")
+        share = f"{url}/zil-portal/posts/{reel.id}/share/"
+        assert client.post(share, format="json").json()["shared"] is True
         reel.refresh_from_db()
         assert reel.state.name == "Programado"
-        assert not ZilPostReview.objects.filter(issue=reel).exists()
-        client.post(f"{url}/zil-publications/posts/{reel.id}/action/", {"action": "cancel"}, format="json")
-        assert client.post(to_client, format="json").status_code == 200
+        assert client.delete(share).json()["shared"] is False
+        reel.refresh_from_db()
+        assert reel.state.name == "Programado"
 
     def test_cancelled_first_it_can_be_deleted(self, client, url, scheduled, reel, writes, session_client, create_user):
         action = f"{url}/zil-publications/posts/{reel.id}/action/"

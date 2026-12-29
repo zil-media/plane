@@ -7,7 +7,7 @@
 import { observer } from "mobx-react";
 import { Outlet } from "react-router";
 import { ProjectsAppPowerKProvider } from "@/components/power-k/projects-app-provider";
-import { ZilSendToClientDialog } from "@/components/zil-brand/send-to-client-dialog";
+import { ZilShareWithClientDialog } from "@/components/zil-brand/share-with-client-dialog";
 import { ZilScheduledChangeDialog } from "@/components/zil-publications/scheduled-change-dialog";
 // plane web components
 import { ProjectAppSidebar } from "./_sidebar";
@@ -17,7 +17,7 @@ function WorkspaceLayout() {
   return (
     <>
       <ProjectsAppPowerKProvider />
-      <ZilSendToClientDialog />
+      <ZilShareWithClientDialog />
       <ZilScheduledChangeDialog />
       <div
         data-page-panel

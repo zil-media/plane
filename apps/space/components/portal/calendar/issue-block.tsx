@@ -6,10 +6,11 @@
 
 import { Clock } from "lucide-react";
 // plane imports
+import { useTranslation } from "@plane/i18n";
 import type { TZilPortalPost } from "@plane/types";
 import { cn } from "@plane/utils";
 // local imports
-import { remaining } from "../helpers";
+import { postPhase, remaining } from "../helpers";
 
 type Props = {
   post: TZilPortalPost;
@@ -23,10 +24,12 @@ type Props = {
  * color bar and the name; no identifier, menu or preview card.
  */
 export function PortalCalendarIssueBlock({ post, onOpen, isOpen = false }: Props) {
+  const { t } = useTranslation();
   return (
     <button
       type="button"
       onClick={() => onOpen(post.id)}
+      title={`${post.name} · ${postPhase(t, post)}`}
       className="block w-full rounded-sm border-b border-subtle text-left text-13 text-primary hover:border-subtle-1 md:border-[1px]"
     >
       <div

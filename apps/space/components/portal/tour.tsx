@@ -41,6 +41,8 @@ const samplePost = (id: string, name: string, offset: number, status: TZilPortal
   name,
   publish_date: isoDay(offset),
   status,
+  phase: null,
+  phase_group: null,
   status_color: color,
   network: "Instagram",
   labels: [],

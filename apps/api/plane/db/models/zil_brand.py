@@ -422,9 +422,10 @@ class ZilCommentMoment(BaseModel):
 
 
 class ZilPostReview(BaseModel):
-    """A post published to its clients: the team picks posts in Ops and publishes them (the clients
-    get one email); only then the client sees it. Its window for changes opens then (`started_at`)
-    and lasts the brand's `change_days` business days; each "Enviar cambios" uses a round."""
+    """What a client can still do on a post shared with them. Whether they see it is only the "Visible al
+    cliente" label. The window for changes opens when it is shared and again each time the team asks for
+    their approval (`started_at`), and lasts the brand's `change_days` business days; each "Enviar
+    cambios" uses a round."""
 
     issue = models.OneToOneField("db.Issue", on_delete=models.CASCADE, related_name="zil_review")
     project = models.ForeignKey("db.Project", on_delete=models.CASCADE, related_name="zil_post_reviews")

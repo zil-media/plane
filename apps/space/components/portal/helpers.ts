@@ -7,6 +7,8 @@
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import type { Locale } from "date-fns";
 import { enUS, es } from "date-fns/locale";
+// plane imports
+import type { TZilPortalPost } from "@plane/types";
 
 /** The date-fns locale for the language Ops' i18n is showing (the client's profile language). */
 export const dateLocale = (language: string | undefined): Locale => (language?.startsWith("en") ? enUS : es);
@@ -27,6 +29,10 @@ export const clock = (seconds: number) => {
   const secs = String(total % 60).padStart(2, "0");
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}` : `${minutes}:${secs}`;
 };
+
+/** The phase a post is in: in the client's words where they have one, else the team's name for it. */
+export const postPhase = (t: (key: string) => string, post: Pick<TZilPortalPost, "status" | "phase">) =>
+  post.status === "preparing" && post.phase ? post.phase : t(`zil_portal.status.${post.status}`);
 
 /** Time left, short: "2 d 4 h", "3 h 12 min", "12 min". */
 export const remaining = (ms: number) => {

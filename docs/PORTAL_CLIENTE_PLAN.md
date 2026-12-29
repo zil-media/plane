@@ -177,7 +177,11 @@ trabajo", "estado", "proyecto" no aparecen).
 3. **La vista "Calendario de contenidos" va sin filtro** (diseño calendario y nada más): el filtro
    por estados de contenido dependía del formato de `rich_filters`, que no quedó confirmado.
 4. **Estados del cliente:** "Publicada" = grupo completado; "Programada" = estado "Programado";
-   "Para revisar" = estado "Aprobación cliente"; el resto "En preparación". Lo cancelado no se ve.
+   "Para revisar" = estado "Aprobación cliente"; en el resto lee la fase con el nombre del estado
+   ("Diseño", "Edición"…). **Compartir no depende del estado** (2026-12-29): lo que está marcado
+   "Visible al cliente" se ve, en cualquier estado (también lo cancelado), y deja de verse con "Dejar de
+   compartir". Mover el estado ni comparte ni frena; pasar una compartida a "Aprobación cliente" le pide
+   el OK al cliente (mail y su tiempo para cambios desde ese momento).
 5. **Avisos** desde la tarea de actividad (`dispatch_portal_events`), así salen sin importar por dónde
    se hizo el cambio (web, API, MCP): comentario de cliente → notificación y mail a CMs y Responsable;
    comentario externo del equipo o paso a "Aprobación cliente" → mail a los clientes que ya entraron.

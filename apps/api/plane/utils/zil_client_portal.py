@@ -11,8 +11,8 @@ backfill command (`zil_seed_brand_content`) gives them to the brands that alread
 Clients (`ZilBrandClient`, pushed by Zil) are never project or workspace members: what they see is
 what the portal API (`plane.space.views.zil_portal`) hands them, and nothing else. A client sees a
 brand's portal only while the team has it on and the brand is not archived (suspended or dropped in
-Zil: "acceso en pausa"); items only with the "Visible al cliente" label; documents only inside the
-brand's "Cliente" folder; comments only the external ones.
+Zil: "acceso en pausa"); items only with the "Visible al cliente" label, whatever their
+state; documents only inside the brand's "Cliente" folder; comments only the external ones.
 
 Their way in is a Marketwise-style invitation: an email with a single-use link that lasts 7 days,
 where they choose a password; after that they sign in with email and password.
@@ -331,16 +331,10 @@ def is_portal_client(user):
     ).exists()
 
 
-def client_candidates(project):
-    """The items the team can publish to the client: labelled "Visible al cliente", live, not cancelled."""
-    return Issue.issue_objects.filter(project=project, pk__in=_visible_ids(project.id)).exclude(
-        state__group="cancelled"
-    )
-
-
 def visible_issues(project):
-    """The items the client sees: candidates the team already published to them."""
-    return client_candidates(project).filter(zil_review__isnull=False)
+    """The items the client sees: the ones the team shares with them ("Visible al cliente"), in whatever
+    state they are. The state only says which phase the post is in."""
+    return Issue.issue_objects.filter(project=project, pk__in=_visible_ids(project.id))
 
 
 def _visible_ids(project_id):
@@ -410,12 +404,7 @@ def can_undo_approval(review, user, now=None):
 
 
 def is_visible(issue):
-    return (
-        IssueLabel.objects.filter(
-            issue_id=issue.id, label__name__iexact=VISIBLE_LABEL, label__deleted_at__isnull=True
-        ).exists()
-        and ZilPostReview.objects.filter(issue_id=issue.id).exists()
-    )
+    return _visible_ids(issue.project_id).filter(issue_id=issue.id).exists()
 
 
 def _folder_ids(portal):
@@ -761,7 +750,7 @@ def notify_team_of_client_comment(issue, comment, author):
 
 
 def notify_clients_published(project, issues, portal):
-    """The team published posts to the client: its clients get one email with all of them, the
+    """The team shared posts with the client, or asks for their yes: its clients get one email with all of them, the
     rounds of changes they have and until when."""
     from plane.utils.agent_pipeline import notify
 
@@ -840,28 +829,107 @@ def assign_if_unassigned(issues, user):
     return assigned
 
 
-def publish_posts(portal, issue_ids, user):
-    """Publish the chosen items to the client: each opens its window for changes now (an item already
-    published keeps the one it has). Their clients get one email. Returns the newly published items."""
-    project = portal.project
-    chosen = list(client_candidates(project).filter(pk__in=issue_ids).order_by("target_date", "sequence_id"))
-    already = set(ZilPostReview.objects.filter(issue__in=chosen).values_list("issue_id", flat=True))
-    fresh = [issue for issue in chosen if issue.id not in already]
-    now = timezone.now()
-    ZilPostReview.objects.bulk_create(
-        [
-            ZilPostReview(
-                issue=issue, project=project, started_at=now, published_by=user, created_by=user, updated_by=user
-            )
-            for issue in fresh
-        ],
-        ignore_conflicts=True,
+def _visible_label(project, user):
+    found = Label.objects.filter(project=project, name__iexact=VISIBLE_LABEL).order_by("created_at").first()
+    return found or Label.objects.create(
+        name=VISIBLE_LABEL, color="#16A34A", project=project, workspace_id=project.workspace_id, created_by=user
     )
-    # only the posts published now: re-sending an old one changes nothing about who has it
-    assign_if_unassigned(fresh, user)
+
+
+def _label_ids(issue_id):
+    return sorted(
+        str(pk)
+        for pk in IssueLabel.objects.filter(issue_id=issue_id, label__deleted_at__isnull=True).values_list(
+            "label_id", flat=True
+        )
+    )
+
+
+def _log_labels(issue, before, after, user):
+    from plane.bgtasks.issue_activities_task import issue_activity
+
+    issue_activity.delay(
+        type="issue.activity.updated",
+        requested_data=json.dumps({"label_ids": after}),
+        actor_id=str(user.id),
+        issue_id=str(issue.id),
+        project_id=str(issue.project_id),
+        current_instance=json.dumps({"label_ids": before}),
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+    )
+
+
+def _open_window(issue, user):
+    """The post's time for changes starts now; the rounds it used and its approval stay."""
+    now = timezone.now()
+    review, created = ZilPostReview.objects.get_or_create(
+        issue=issue,
+        defaults={
+            "project_id": issue.project_id,
+            "started_at": now,
+            "published_by": user,
+            "created_by": user,
+            "updated_by": user,
+        },
+    )
+    if not created:
+        review.started_at = now
+        review.published_by = user
+        review.save(update_fields=["started_at", "published_by", "updated_at"])
+
+
+def open_missing_windows(project, user=None):
+    """The shared posts whose time for changes never started get it from now (a portal just turned on)."""
+    for issue in visible_issues(project).filter(zil_review__isnull=True):
+        _open_window(issue, user)
+
+
+def share_posts(portal, issue_ids, user):
+    """Share the chosen items with the client, in whatever state they are and without moving them: each
+    gets "Visible al cliente" and its time for changes starts now. What is already shared stays as it is.
+    Their clients get one email with all of them. Returns the newly shared items."""
+    project = portal.project
+    fresh = []
+    with transaction.atomic():
+        label = _visible_label(project, user)
+        chosen = list(
+            Issue.issue_objects.select_for_update(of=("self",))
+            .filter(project=project, pk__in=issue_ids)
+            .order_by("target_date", "sequence_id")
+        )
+        shared = set(_visible_ids(project.id).filter(issue__in=chosen).values_list("issue_id", flat=True))
+        for issue in chosen:
+            if issue.id in shared:
+                continue
+            before = _label_ids(issue.id)
+            IssueLabel.objects.create(
+                issue=issue, label=label, project=project, workspace_id=project.workspace_id, created_by=user
+            )
+            _open_window(issue, user)
+            fresh.append((issue, before))
+    for issue, before in fresh:
+        _log_labels(issue, before, _label_ids(issue.id), user)
+    issues = [issue for issue, _ in fresh]
+    # only the posts shared now: sharing an old one again changes nothing about who has it
+    assign_if_unassigned(issues, user)
     if portal.enabled:
-        notify_clients_published(project, fresh, portal)
-    return fresh
+        notify_clients_published(project, issues, portal)
+    return issues
+
+
+def stop_sharing(issue, user):
+    """The client stops seeing the post; its state, its comments and what they did on it stay. False when
+    it wasn't shared."""
+    before = _label_ids(issue.id)
+    rows = IssueLabel.objects.filter(
+        issue_id=issue.id, label__name__iexact=VISIBLE_LABEL, label__deleted_at__isnull=True
+    )
+    if not rows.exists():
+        return False
+    rows.delete()
+    _log_labels(issue, before, _label_ids(issue.id), user)
+    return True
 
 
 def media_issue_ids(issue_ids):
@@ -889,32 +957,6 @@ def review_state_of(project):
     return State.objects.filter(project=project, name__iexact=REVIEW_STATE).first()
 
 
-UNSENT_REVIEW_MESSAGE = (
-    'A post in "Aprobación cliente" is one the client was sent: moving it there publishes it to the client and '
-    'emails them, so a person confirms it in Ops ("¿Enviar al cliente?"). Create or keep the post in another '
-    'state; then move it to "Aprobación cliente" from Ops, or send it with POST '
-    "/api/workspaces/<slug>/projects/<project_id>/zil-portal/posts/<issue_id>/send/."
-)
-
-
-def unsent_review_error(project_id, state, instance=None):
-    """The message for a create or update that would put a post in "Aprobación cliente" without sending
-    it to the client (the client would never hear of it while Ops shows it as sent), else None.
-
-    Only brands whose portal is on, and only posts not published yet: a published post comes back to
-    review with a plain update (the client already has it), as in the Ops dialog.
-    """
-    if state is None or (state.name or "").strip().lower() != REVIEW_STATE.lower():
-        return None
-    if instance is not None and instance.state_id == state.id:
-        return None
-    if not ZilClientPortal.objects.filter(project_id=project_id, enabled=True).exists():
-        return None
-    if instance is not None and ZilPostReview.objects.filter(issue_id=instance.id).exists():
-        return None
-    return UNSENT_REVIEW_MESSAGE
-
-
 def post_gaps(issue):
     """What a post still lacks before the client sees it, as codes (they warn, they never block)."""
     from plane.utils.zil_publication_sheet import client_copy
@@ -932,47 +974,13 @@ def post_gaps(issue):
     return gaps
 
 
-def send_to_client(portal, issue, user):
-    """Move a post into "Aprobación cliente" and publish it to the client, in one transaction: the
-    state, the "Visible al cliente" label (added when missing) and the publication (publish_posts: the
-    window for changes opens and the clients get one email). Safe to repeat: a post already published
-    keeps its window and nobody is emailed twice.
-
-    Returns None when the project has no "Aprobación cliente" state, else (published_now, before,
-    after): `before` and `after` carry state_id and label_ids, for the activity log.
-    """
-    project = portal.project
-    review = review_state_of(project)
-    if review is None:
-        return None
-    with transaction.atomic():
-        locked = Issue.issue_objects.select_for_update(of=("self",)).get(pk=issue.pk)
-        label_ids = set(
-            IssueLabel.objects.filter(issue_id=locked.id, label__deleted_at__isnull=True).values_list(
-                "label_id", flat=True
-            )
-        )
-        before = {"state_id": str(locked.state_id), "label_ids": sorted(str(i) for i in label_ids)}
-        if locked.state_id != review.id:
-            locked.state = review
-            locked.updated_by = user
-            locked.save(update_fields=["state", "updated_by", "updated_at"])
-        visible = Label.objects.filter(project=project, name__iexact=VISIBLE_LABEL).order_by("created_at").first()
-        if visible is None:
-            visible = Label.objects.create(
-                name=VISIBLE_LABEL, color="#16A34A", project=project, workspace_id=project.workspace_id, created_by=user
-            )
-        if visible.id not in label_ids:
-            IssueLabel.objects.create(
-                issue=locked, label=visible, project=project, workspace_id=project.workspace_id, created_by=user
-            )
-        fresh = publish_posts(portal, [locked.id], user)
-    after = {"state_id": str(review.id), "label_ids": sorted({*before["label_ids"], str(visible.id)})}
-    return bool(fresh), before, after
+# a client told of a post less than this ago isn't told again because it moves to "Aprobación cliente"
+JUST_TOLD = timedelta(minutes=1)
 
 
-def _with_the_client_again(issue_id, epoch):
-    """The team moved a post back to "Aprobación cliente": the yes it had was of the time before."""
+def _asked_for_approval(issue_id, epoch, actor_id):
+    """A post moved to "Aprobación cliente": the yes it had was of the time before. When the team moved
+    it and shares it, its time for changes starts now and the clients hear that it waits for them."""
     from plane.utils.zil_publication_sheet import drop_approval
 
     moved = datetime.fromtimestamp(int(epoch) + 1, tz=dt_timezone.utc)
@@ -980,25 +988,42 @@ def _with_the_client_again(issue_id, epoch):
         approved_at=None, approved_by=None, approved_from=None, updated_at=timezone.now()
     ):
         drop_approval(issue_id)
+    # most moves are in projects without a portal: one cheap query and out
+    portal = ZilClientPortal.objects.filter(project__project_issue=issue_id, enabled=True).first()
+    if portal is None:
+        return
+    issue = Issue.issue_objects.filter(pk=issue_id).select_related("state").first()
+    if issue is None or simple_status(issue.state) != STATUS_REVIEW or not is_visible(issue):
+        return
+    # a client taking their approval back moves it here too
+    is_member = ProjectMember.objects.filter(project_id=issue.project_id, member_id=actor_id, is_active=True).exists()
+    if not is_member:
+        return
+    # (counted from the move, so the task running twice tells them once)
+    if ZilPostReview.objects.filter(issue_id=issue_id, started_at__lt=moved - JUST_TOLD).update(
+        started_at=timezone.now(), updated_at=timezone.now()
+    ):
+        notify_clients_published(portal.project, [issue], portal)
 
 
 def ask_again(portal, issue, user):
     """Send the client a post they had approved and that changed since: their approval is dropped, the
-    window for changes opens again (the rounds they used still count) and they get the email. False when
-    the project has no "Aprobación cliente" state."""
+    window for changes opens again (the rounds they used still count) and they get the email. Asking them
+    shares it, if the team had stopped. False when the project has no "Aprobación cliente" state."""
     from plane.utils.zil_publication_send import move_item
     from plane.utils.zil_publication_sheet import drop_approval
 
     state = review_state_of(portal.project)
     if state is None:
         return False
+    told = share_posts(portal, [issue.id], user)
     with transaction.atomic():
         ZilPostReview.objects.filter(issue_id=issue.id).update(
             approved_at=None, approved_by=None, approved_from=None, started_at=timezone.now(), updated_at=timezone.now()
         )
         drop_approval(issue.id)
         move_item(issue, user, state_id=state.id)
-    if portal.enabled:
+    if portal.enabled and not told:
         notify_clients_published(portal.project, [issue], portal)
     return True
 
@@ -1215,17 +1240,35 @@ def _json(raw):
         return {}
 
 
+def _shared_by_label(issue_id, actor_id):
+    """Somebody put "Visible al cliente" on a post by hand (the labels picker, the API, a bulk edit): the
+    client sees it like any shared one, so its time for changes starts too. No email: it goes with the
+    "Compartir con el cliente" button and with "Publicar al cliente"."""
+    from plane.db.models import User
+
+    issue = Issue.issue_objects.filter(pk=issue_id, project__zil_client_portal__enabled=True).first()
+    if issue is None or not is_visible(issue):
+        return
+    _open_window(issue, User.objects.filter(pk=actor_id).first())
+
+
 def dispatch_portal_events(
     type, issue_id, actor_id, issue_activities, project_id=None, requested_data=None, current_instance=None
 ):
     """Called by the issue activity task after each change: the portal's notices, from any path."""
     if issue_id is not None and type == "issue.activity.updated":
         for activity in issue_activities:
-            if activity.field == "state" and (activity.new_value or "").strip().lower() == REVIEW_STATE.lower():
-                _with_the_client_again(issue_id, activity.epoch)
+            value = (activity.new_value or "").strip().lower()
+            if activity.field == "state" and value == REVIEW_STATE.lower():
+                _asked_for_approval(issue_id, activity.epoch, actor_id)
+            elif activity.field == "labels" and value == VISIBLE_LABEL.lower():
+                _shared_by_label(issue_id, actor_id)
+        return
+    if issue_id is not None and type == "issue.activity.created":
+        # made with the label already on
+        _shared_by_label(issue_id, actor_id)
         return
     if issue_id is None or type not in (
-        # (the client hears of a post when the team publishes it, publish_posts, not by its state)
         "comment.activity.created",
         "comment.activity.updated",
     ):

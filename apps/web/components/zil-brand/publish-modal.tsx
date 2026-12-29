@@ -32,9 +32,9 @@ type Props = {
 };
 
 /**
- * "Publicar al cliente", a copy of Ops' transfer modal (cycles/transfer-issues-modal.tsx): the posts
- * marked "Visible al cliente", the team ticks which go out now. The client sees them from then on, gets
- * one email, and their time for changes starts. Already published ones show when; a post without a video
+ * "Publicar al cliente", a copy of Ops' transfer modal (cycles/transfer-issues-modal.tsx): the brand's
+ * posts in the works, in any state, the team ticks which to share now. The client sees them from then on,
+ * gets one email, and their time for changes starts. Already shared ones show since when; a post without a video
  * or image says so.
  */
 export function ZilPublishModal({ workspaceSlug, projectId, isOpen, changeRounds, changeDays, onClose }: Props) {

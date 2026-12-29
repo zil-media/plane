@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
+import type { TStateGroups } from "./state";
+
 /** A brand's client portal (the space app's /portal screens), as its API returns it. */
 
 export type TZilPortalBrand = {
@@ -67,6 +69,9 @@ export type TZilPortalPost = {
   /** the hour it goes out, "HH:MM" (Ops' due time); null when none was set */
   publish_time?: string | null;
   status: TZilPortalStatus;
+  /** the phase it is in (the Ops state's name), whatever it is */
+  phase: string | null;
+  phase_group: TStateGroups | null;
   /** the Ops state's color: the calendar block's bar, as in Ops' calendar */
   status_color: string | null;
   network: string | null;
@@ -100,7 +105,7 @@ export type TZilPortalPostDetail = TZilPortalPost & {
 /** What approving (or taking it back) leaves the post as. */
 export type TZilPortalApproval = Pick<
   TZilPortalPostDetail,
-  "status" | "status_color" | "can_approve" | "can_undo_approval"
+  "status" | "phase" | "phase_group" | "status_color" | "can_approve" | "can_undo_approval"
 >;
 
 export type TZilPortalComment = {
@@ -231,15 +236,13 @@ export type TZilPublishablePost = {
   has_media: boolean;
   /** the description (the copy the client reads) says something */
   has_copy: boolean;
-  /** when it went out to the client; null: not yet */
+  /** since when the client sees it; null: they don't */
   published_at: string | null;
 };
 
-/** Whether moving a post into "Aprobación cliente" needs the "¿Enviar al cliente?" dialog, and what it says. */
-export type TZilSendPreview = {
-  /** the portal is on and the post is not published yet */
-  required: boolean;
-  published: boolean;
+/** What sharing a post with the client would do, for its dialog. */
+export type TZilSharePreview = {
+  shared: boolean;
   portal_enabled: boolean;
   /** emails that will hear of it */
   clients: string[];
@@ -249,8 +252,8 @@ export type TZilSendPreview = {
   change_days: number;
 };
 
-/** What the server did when the post was sent to the client. */
-export type TZilSendResult = { published: boolean; state_id: string; label_ids: string[]; assignee_ids: string[] };
+/** The post after sharing it with the client, or after stopping. */
+export type TZilShareResult = { shared: boolean; label_ids: string[]; assignee_ids: string[] };
 
 /** One timed part of a script (Gancho, Desarrollo, Cierre…, named as the team wrote it): what is
  * said, what reads on screen and what is shown. Any of the three can be missing. */

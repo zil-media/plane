@@ -565,7 +565,7 @@ class ZilProjectPortalEndpoint(BaseAPIView):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def patch(self, request, slug, project_id):
-        from plane.utils.zil_client_portal import invite_pending, seed_brand_content
+        from plane.utils.zil_client_portal import invite_pending, open_missing_windows, seed_brand_content
         from plane.utils.zil_script_check import reviewers_changed, reviewers_of
 
         mapping = brand_mapping(slug, project_id)
@@ -605,30 +605,36 @@ class ZilProjectPortalEndpoint(BaseAPIView):
         if {"script_agent_id", "script_approver_id"} & set(changed):
             reviewers_changed(mapping.project, reviewers_before, request.user)
         if enabled:
+            open_missing_windows(mapping.project, request.user)
             invite_pending(portal)
         return Response(serialize_portal(mapping, portal), status=status.HTTP_200_OK)
 
 
 class ZilProjectPublishEndpoint(BaseAPIView):
-    """Publish posts to the brand's clients, from the Marca tab ("Publicar al cliente").
+    """Share several posts with the brand's clients at once, from the Marca tab ("Publicar al cliente").
 
-    GET → {"posts": [...]}: the items marked "Visible al cliente", whether each is published (and
-    when) and whether it has a video or an image to show. POST {issue_ids} → publishes the chosen
-    ones (the client sees them from then on, their window for changes opens, and the clients get one
-    email) → {"published": n}.
+    GET → {"posts": [...]}: the posts the client sees (`published_at`: since when) and the ones still in
+    the works that they don't, and whether each has a video or an image to show. POST {issue_ids} →
+    shares the chosen ones (the client sees them from then on, their window for changes opens, and the
+    clients get one email) → {"published": n}.
     """
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
-        from plane.db.models import ZilClientPortal, ZilPostReview
-        from plane.utils.zil_client_portal import client_candidates, has_copy, media_issue_ids
+        from django.db.models import Q
+
+        from plane.db.models import Issue, ZilClientPortal, ZilPostReview
+        from plane.utils.zil_client_portal import has_copy, media_issue_ids, visible_issues
         from plane.utils.zil_scripts import approved_copies
 
         mapping = brand_mapping(slug, project_id)
         if mapping is None or not ZilClientPortal.objects.filter(project_id=project_id).exists():
             return Response({"error": "Not a brand portal"}, status=status.HTTP_404_NOT_FOUND)
+        shared = set(visible_issues(mapping.project).values_list("id", flat=True))
         issues = list(
-            client_candidates(mapping.project)
+            # a shoot isn't a post; what is out or cancelled is shared from the post itself
+            Issue.issue_objects.filter(project=mapping.project)
+            .filter(Q(pk__in=shared) | (~Q(state__group__in=("completed", "cancelled")) & Q(zil_shoot__isnull=True)))
             .select_related("state")
             .order_by("target_date", "target_time", "sequence_id")[:500]
         )
@@ -650,7 +656,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
                         "has_media": issue.id in with_media,
                         # the description, or the copy of the script they approved, is what they read under the video
                         "has_copy": has_copy(issue.description_html) or issue.id in with_copy,
-                        "published_at": published.get(issue.id),
+                        "published_at": published.get(issue.id, issue.updated_at) if issue.id in shared else None,
                     }
                     for issue in issues
                 ]
@@ -661,7 +667,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id):
         from plane.db.models import ZilClientPortal
-        from plane.utils.zil_client_portal import publish_posts
+        from plane.utils.zil_client_portal import share_posts
 
         mapping = brand_mapping(slug, project_id)
         portal = ZilClientPortal.objects.filter(project_id=project_id).select_related("project__workspace").first()
@@ -676,20 +682,18 @@ class ZilProjectPublishEndpoint(BaseAPIView):
             issue_ids = [uuid.UUID(str(value)) for value in raw]
         except ValueError:
             return Response({"issue_ids": "Unknown posts"}, status=status.HTTP_400_BAD_REQUEST)
-        fresh = publish_posts(portal, issue_ids, request.user)
+        fresh = share_posts(portal, issue_ids, request.user)
         return Response({"published": len(fresh)}, status=status.HTTP_200_OK)
 
 
-class ZilProjectPostSendEndpoint(BaseAPIView):
-    """Send one post to the client when it moves into "Aprobación cliente" (the Ops dialog "¿Enviar al cliente?").
+class ZilProjectPostShareEndpoint(BaseAPIView):
+    """Share one post with the client, or stop sharing it ("Compartir con el cliente" on the post). Its
+    state has no say in it and doesn't change.
 
-    GET → whether the dialog is needed: {"required", "published", "portal_enabled", "clients", "gaps",
-    "change_rounds", "change_days"}. `required` is true for a brand whose portal is on and a post not
-    published yet; `clients` are the emails that will hear of it; `gaps` (media, copy, time) are what
-    the post lacks, as warnings.
-    POST → in one transaction: the post goes to "Aprobación cliente", gets "Visible al cliente" when it
-    lacks it and is published (window for changes opens, the clients get one email). Repeating it
-    changes nothing and emails nobody → {"published", "state_id", "label_ids"}.
+    GET → {"shared", "portal_enabled", "clients", "gaps", "change_rounds", "change_days"}: `clients` are
+    the emails that will hear of it; `gaps` (media, copy, time) are what the post lacks, as warnings.
+    POST → shares it (the clients get one email; repeating it changes nothing and emails nobody).
+    DELETE → the client stops seeing it, with no email. Both → {"shared", "label_ids", "assignee_ids"}.
     """
 
     def _context(self, slug, project_id, issue_id):
@@ -702,24 +706,38 @@ class ZilProjectPostSendEndpoint(BaseAPIView):
             return None
         return mapping, portal, issue
 
+    @staticmethod
+    def _answer(issue):
+        from plane.db.models import IssueAssignee
+        from plane.utils.zil_client_portal import _label_ids, is_visible
+
+        # sharing may have assigned the sharer: the list shows it without a reload
+        assignees = IssueAssignee.objects.filter(issue_id=issue.id).values_list("assignee_id", flat=True)
+        return Response(
+            {
+                "shared": is_visible(issue),
+                "label_ids": _label_ids(issue.id),
+                "assignee_ids": [str(pk) for pk in assignees],
+            },
+            status=status.HTTP_200_OK,
+        )
+
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id, issue_id):
-        from plane.db.models import ZilPostReview
-        from plane.utils.zil_client_portal import _clients_of, post_gaps
+        from plane.utils.zil_client_portal import _clients_of, is_visible, post_gaps
 
         context = self._context(slug, project_id, issue_id)
         if context is None:
             return Response({"error": "Not a brand post"}, status=status.HTTP_404_NOT_FOUND)
         mapping, portal, issue = context
-        published = ZilPostReview.objects.filter(issue_id=issue.id).exists()
-        required = portal.enabled and not published
+        shared = is_visible(issue)
+        pending = portal.enabled and not shared
         return Response(
             {
-                "required": required,
-                "published": published,
+                "shared": shared,
                 "portal_enabled": portal.enabled,
-                "clients": sorted(_clients_of(mapping)) if required else [],
-                "gaps": post_gaps(issue) if required else [],
+                "clients": sorted(_clients_of(mapping)) if pending else [],
+                "gaps": post_gaps(issue) if pending else [],
                 "change_rounds": portal.change_rounds,
                 "change_days": portal.change_days,
             },
@@ -728,14 +746,7 @@ class ZilProjectPostSendEndpoint(BaseAPIView):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id, issue_id):
-        import json
-
-        from django.core.serializers.json import DjangoJSONEncoder
-        from django.utils import timezone
-
-        from plane.bgtasks.issue_activities_task import issue_activity
-        from plane.utils.zil_client_portal import send_to_client
-        from plane.utils.zil_publication_guard import STATE, refusal
+        from plane.utils.zil_client_portal import share_posts
 
         context = self._context(slug, project_id, issue_id)
         if context is None:
@@ -743,40 +754,18 @@ class ZilProjectPostSendEndpoint(BaseAPIView):
         _, portal, issue = context
         if not portal.enabled:
             return Response({"error": "Turn the portal on first"}, status=status.HTTP_409_CONFLICT)
-        held = refusal([issue.id], STATE)
-        if held:
-            return Response(held, status=status.HTTP_409_CONFLICT)
-        result = send_to_client(portal, issue, request.user)
-        if result is None:
-            return Response({"error": "The project has no review state"}, status=status.HTTP_409_CONFLICT)
-        published, before, after = result
-        changes = {key: value for key, value in after.items() if before[key] != value}
-        if changes:
-            issue_activity.delay(
-                type="issue.activity.updated",
-                requested_data=json.dumps(changes, cls=DjangoJSONEncoder),
-                actor_id=str(request.user.id),
-                issue_id=str(issue.id),
-                project_id=str(project_id),
-                current_instance=json.dumps(before, cls=DjangoJSONEncoder),
-                epoch=int(timezone.now().timestamp()),
-                notification=True,
-            )
-        from plane.db.models import IssueAssignee
+        share_posts(portal, [issue.id], request.user)
+        return self._answer(issue)
 
-        # publishing may have assigned the sender: the list shows it without a reload
-        assignee_ids = [
-            str(i) for i in IssueAssignee.objects.filter(issue_id=issue.id).values_list("assignee_id", flat=True)
-        ]
-        return Response(
-            {
-                "published": published,
-                "state_id": after["state_id"],
-                "label_ids": after["label_ids"],
-                "assignee_ids": assignee_ids,
-            },
-            status=status.HTTP_200_OK,
-        )
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def delete(self, request, slug, project_id, issue_id):
+        from plane.utils.zil_client_portal import stop_sharing
+
+        context = self._context(slug, project_id, issue_id)
+        if context is None:
+            return Response({"error": "Not a brand post"}, status=status.HTTP_404_NOT_FOUND)
+        stop_sharing(context[2], request.user)
+        return self._answer(context[2])
 
 
 class ZilProjectVideoAlertsEndpoint(BaseAPIView):
