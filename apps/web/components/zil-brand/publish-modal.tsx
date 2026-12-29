@@ -38,9 +38,10 @@ type Props = {
 
 /**
  * "Compartir con el cliente", a copy of Ops' transfer modal (cycles/transfer-issues-modal.tsx): the brand's
- * posts in the works, in any state, the team ticks which to share now. The client sees them from then on,
- * hears of all of them in one email, and their time for changes starts. Already shared ones show since when; a post without a video
- * or image says so.
+ * posts in the works, in any state, the team ticks which to share now. The client sees them from then on and
+ * their time for changes starts. Already shared ones show since when; a post without a video or image says so.
+ * With a month, the team can also notify the client: one email about that calendar, never one per post. It is
+ * ticked the first time; later the team chooses, and it can go alone, with what changed since.
  */
 export function ZilPublishModal(props: Props) {
   const { workspaceSlug, projectId, isOpen, month, changeRounds, changeDays, onPublished, onClose } = props;
@@ -49,6 +50,8 @@ export function ZilPublishModal(props: Props) {
   const { data, isLoading, mutate } = useSWR(key, () => zilBrandService.getPublishable(workspaceSlug, projectId));
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [publishing, setPublishing] = useState(false);
+  // null: nobody touched it
+  const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
   const inMonth = (date: string | null) => {
     if (month === undefined) return true;
     const [year, monthOfYear] = (date ?? "").split("-").map(Number);
@@ -59,8 +62,18 @@ export function ZilPublishModal(props: Props) {
   const unpublished = posts.filter((post) => !post.published_at).map((post) => post.id);
   const allChosen = unpublished.length > 0 && unpublished.every((id) => chosen.has(id));
 
+  const monthKey =
+    month === undefined ? undefined : `${Math.floor(month / 12)}-${String((month % 12) + 1).padStart(2, "0")}`;
+  const monthName = month === undefined ? "" : t(`zil_brand.board.month_${month % 12}`);
+  const clients = data?.clients ?? [];
+  const toldAt = monthKey ? data?.told[monthKey] : undefined;
+  // there is a calendar to tell them of: something of it is shared, or is about to be
+  const canNotify = !!monthKey && clients.length > 0 && (chosen.size > 0 || unpublished.length < posts.length);
+  const notify = canNotify && (notifyChoice ?? !toldAt);
+
   const close = () => {
     setChosen(new Set());
+    setNotifyChoice(null);
     onClose();
   };
 
@@ -75,9 +88,19 @@ export function ZilPublishModal(props: Props) {
   const publish = async () => {
     setPublishing(true);
     try {
-      const { published, posts: changed } = await zilBrandService.publishPosts(workspaceSlug, projectId, [...chosen]);
-      setToast({ type: "success", title: t("zil_brand.publish_done", { count: published }) });
-      onPublished?.(changed);
+      const result = await zilBrandService.publishPosts(
+        workspaceSlug,
+        projectId,
+        [...chosen],
+        notify ? monthKey : undefined
+      );
+      const notified = result.notified > 0 ? t("zil_brand.notify_done") : undefined;
+      setToast(
+        chosen.size > 0
+          ? { type: "success", title: t("zil_brand.publish_done", { count: result.published }), message: notified }
+          : { type: "success", title: notified ?? t("zil_brand.notify_nobody") }
+      );
+      onPublished?.(result.posts);
       await mutate();
       close();
     } catch {
@@ -99,13 +122,16 @@ export function ZilPublishModal(props: Props) {
           <div className="flex items-center justify-between px-5">
             <h4 className="text-18 font-medium text-primary">
               {t("zil_brand.publish_title")}
-              {month !== undefined && ` · ${t(`zil_brand.board.month_${month % 12}`)} ${Math.floor(month / 12)}`}
+              {month !== undefined && ` · ${monthName} ${Math.floor(month / 12)}`}
             </h4>
             <button type="button" onClick={close} aria-label={t("close")}>
               <CloseOutline className="h-4 w-4" />
             </button>
           </div>
-          <p className="px-5 text-13 text-secondary">{t("zil_brand.publish_description")}</p>
+          <p className="px-5 text-13 text-secondary">
+            {t("zil_brand.publish_description")}
+            {!monthKey && ` ${t("zil_brand.publish_no_mail")}`}
+          </p>
           <div className="flex max-h-[50vh] w-full flex-col gap-1 overflow-y-auto px-5">
             {isLoading ? (
               <Loader className="space-y-2">
@@ -174,6 +200,32 @@ export function ZilPublishModal(props: Props) {
               </>
             )}
           </div>
+          {monthKey && !isLoading && posts.length > 0 && (
+            <label
+              htmlFor="publish-notify"
+              className="flex cursor-pointer items-start gap-3 border-t border-subtle px-8 pt-4 text-13 text-secondary has-[:disabled]:cursor-default"
+            >
+              <Checkbox
+                id="publish-notify"
+                checked={notify}
+                disabled={!canNotify}
+                onCheckedChange={() => setNotifyChoice(!notify)}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-primary">{t("zil_brand.notify_label")}</span>
+                <span className="block break-words">
+                  {clients.length === 0
+                    ? t("zil_brand.notify_no_clients")
+                    : toldAt
+                      ? t("zil_brand.notify_again", { date: renderFormattedDate(toldAt) ?? "" })
+                      : t("zil_brand.notify_first", { month: monthName.toLowerCase() })}
+                </span>
+                {clients.length > 0 && (
+                  <span className="block text-11 break-words text-tertiary">{clients.join(", ")}</span>
+                )}
+              </span>
+            </label>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle px-5 pt-4">
             <span className="text-11 text-tertiary">
               {t("zil_brand.publish_terms", { rounds: changeRounds, days: changeDays })}
@@ -185,8 +237,12 @@ export function ZilPublishModal(props: Props) {
                 variant="primary"
                 size="sm"
                 onClick={() => void publish()}
-                disabled={chosen.size === 0 || publishing}
-                label={t("zil_brand.publish_submit", { count: chosen.size })}
+                disabled={(chosen.size === 0 && !notify) || publishing}
+                label={
+                  chosen.size === 0 && notify
+                    ? t("zil_brand.notify_submit")
+                    : t("zil_brand.publish_submit", { count: chosen.size })
+                }
               />
             </div>
           </div>

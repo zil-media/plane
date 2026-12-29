@@ -2,22 +2,33 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""What a brand's client hears by email: one per batch of the team, with everything in it.
+"""What a brand's client hears by email. Never of one post at a time.
 
-The team shares posts one after the other, seconds apart, and each used to be an email. What they share,
-send or answer is kept as an EmailNotificationLog, and one email with all of it leaves once they stop for a
-few minutes (plane.bgtasks.email_notification_task), whatever the brand it is of. It is written from how
-things are when it leaves, so what was hidden, approved or deleted in between isn't in it.
+- The calendar of a month (tell_month): "ya tenés el calendario de enero listo para revisar", the first time
+  the team notifies them of it. What is added or corrected later says nothing by itself: when the team chooses
+  to notify them again, the email says what changed since the last one.
+- Scripts and answers (tell_clients): one email per batch. Each is kept as an EmailNotificationLog, and all of
+  them leave together, of whatever brand, once the team stops for a few minutes
+  (plane.bgtasks.email_notification_task). It is written from how things are when it leaves, so what was
+  hidden, approved or deleted in between isn't in it.
 """
 
 # Python imports
+import hashlib
+import json
 from collections import defaultdict
 from datetime import datetime
+
+# Django imports
+from django.db import transaction
+from django.utils import timezone
 
 # Module imports
 from plane.db.models import (
     EmailNotificationLog,
+    FileAsset,
     IssueComment,
+    IssueLink,
     Page,
     ZilBrandClient,
     ZilClientPortal,
@@ -28,10 +39,24 @@ from plane.db.models import (
 # EmailNotificationLog.entity of what is for a client; the team's is empty
 CLIENT = "client_portal"
 # EmailNotificationLog.entity_name, and what its entity_identifier is
-POST = "client_post"  # the item
 SCRIPT = "client_script"  # the script
 REPLY = "client_reply"  # the comment
 PAGE_REPLY = "client_page_reply"  # the comment
+
+MONTHS = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
 
 MAX_LISTED = 30
 MAX_REPLIES = 10
@@ -99,12 +124,11 @@ class _Brand:
             comment_text,
             folder_pages,
             portal_url,
-            post_review_status,
             visible_issues,
         )
         from plane.utils.zil_scripts import window
 
-        self.posts, self.scripts, self.replies, self.links, self.lines = [], [], [], set(), []
+        self.scripts, self.replies, self.links, self.lines = [], [], set(), []
         mapping = _portal_mapping(project_id)
         # the portal was turned off, the brand paused or they aren't its client any more
         if (
@@ -121,26 +145,6 @@ class _Brand:
         ids = defaultdict(list)
         for log in logs:
             ids[log.entity_name].append(log.entity_identifier)
-
-        windows = []
-        for issue in (
-            visible_issues(project)
-            .filter(pk__in=ids[POST], zil_review__approved_at__isnull=True)
-            .select_related("state", "zil_review")
-            .order_by("target_date", "sequence_id")
-        ):
-            status = post_review_status(portal, issue, getattr(issue, "zil_review", None))
-            if status["reason"] == "published":
-                continue
-            self.posts.append(issue)
-            windows.append(status)
-            self.links.add((portal_url(f"{project.id}?post={issue.id}"), "Ver la publicación"))
-        if self.posts:
-            self.lines += [
-                f"Para revisar en el calendario de {self.name}:",
-                *_listed([issue.name for issue in self.posts]),
-                _terms(portal, windows, "publicación"),
-            ]
 
         self.scripts = list(
             ZilScript.objects.filter(pk__in=ids[SCRIPT], status=ZilScript.REVIEW, issue__deleted_at__isnull=True)
@@ -192,16 +196,12 @@ def compose_client(user, logs):
     if not brands:
         return None
 
-    posts, scripts, replies = (
-        sum(len(getattr(brand, what)) for brand in brands) for what in ("posts", "scripts", "replies")
-    )
-    to_review = [_count(posts, "publicación", "publicaciones")] if posts else []
-    to_review += [_count(scripts, "guion", "guiones")] if scripts else []
+    scripts, replies = (sum(len(getattr(brand, what)) for brand in brands) for what in ("scripts", "replies"))
     names = [brand.name for brand in brands]
     where = _and(names) if len(names) < 4 else f"{len(names)} marcas"
-    if to_review:
+    if scripts:
         answers = f", y {_count(replies, 'respuesta', 'respuestas')} del equipo" if replies else ""
-        subject = f"Tenés {_and(to_review)} para revisar en {where}{answers}"
+        subject = f"Tenés {_count(scripts, 'guion', 'guiones')} para revisar en {where}{answers}"
     else:
         subject = f"Te respondieron en {where}"
 
@@ -220,3 +220,96 @@ def compose_client(user, logs):
         "link": link,
         "signature": f"Equipo de {_and(names)}",
     }
+
+
+# --- the calendar of a month ----------------------------------------------------------------------
+
+
+def _prints(issues):
+    """{id: print} of what the client sees of each post: a different one is a change to tell them."""
+    from plane.utils.zil_publication_sheet import client_copy, client_files
+
+    ids = [issue.id for issue in issues]
+    of_ficha = client_files(ids)
+    files = defaultdict(list)
+    for issue_id, pk in FileAsset.objects.filter(
+        issue_id__in=ids,
+        entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+        is_uploaded=True,
+        is_deleted=False,
+    ).values_list("issue_id", "id"):
+        files[issue_id].append(str(pk))
+    for issue_id, url in IssueLink.objects.filter(issue_id__in=ids).values_list("issue_id", "url"):
+        files[issue_id].append(url)
+    prints = {}
+    for issue in issues:
+        copy = client_copy(issue)
+        shown = [
+            issue.name,
+            str(issue.target_date),
+            str(issue.target_time),
+            issue.description_html if copy is None else copy,
+            of_ficha[issue.id] if issue.id in of_ficha else sorted(files[issue.id]),
+        ]
+        prints[str(issue.id)] = hashlib.sha256(json.dumps(shown, sort_keys=True, default=str).encode()).hexdigest()
+    return prints
+
+
+def tell_month(mapping, month):
+    """Email the brand's clients about the calendar of `month` (its first day): that it is ready the first
+    time, what changed since they were last told the others. Returns who it went to; nobody when no client
+    signed in yet or nothing of that month is shared, and then it doesn't count as told."""
+    from plane.utils.agent_pipeline import notify
+    from plane.utils.zil_client_portal import _clients_of, portal_url, post_review_status, visible_issues
+
+    clients = _clients_of(mapping)
+    project = mapping.project
+    issues = list(
+        visible_issues(project)
+        .filter(target_date__year=month.year, target_date__month=month.month)
+        .select_related("state", "zil_review")
+        .order_by("target_date", "target_time", "sequence_id")
+    )
+    if not clients or not issues:
+        return []
+    key = f"{month:%Y-%m}"
+    prints = _prints(issues)
+    with transaction.atomic():
+        portal = ZilClientPortal.objects.select_for_update().get(project=project)
+        before = portal.told_months.get(key)
+        portal.told_months = {**portal.told_months, key: {"at": timezone.now().isoformat(), "posts": prints}}
+        portal.save(update_fields=["told_months", "updated_at"])
+
+    seen = before["posts"] if before else {}
+    new = [issue for issue in issues if str(issue.id) not in seen]
+    changed = [issue for issue in issues if seen.get(str(issue.id), prints[str(issue.id)]) != prints[str(issue.id)]]
+    calendar = f"el calendario de {MONTHS[month.month - 1]} de {_line(project.name)}"
+    lines = []
+    if before is None:
+        subject = f"Ya tenés {calendar} listo para revisar"
+        lines.append(f"Tiene {_count(len(issues), 'publicación', 'publicaciones')}. Entrá y contanos qué te parece.")
+    elif changed or new:
+        subject = f"Hay cambios en {calendar}" if changed else f"Hay publicaciones nuevas en {calendar}"
+        if changed:
+            lines += ["Lo que cambió:", *_listed([issue.name for issue in changed])]
+        if new:
+            lines += ["Lo que sumamos:", *_listed([issue.name for issue in new])]
+    else:
+        subject = f"Te esperamos en {calendar}"
+        lines.append("Entrá a verlo y contanos qué te parece.")
+    # what they can still do, only of the posts they haven't answered
+    windows = [post_review_status(portal, issue, getattr(issue, "zil_review", None)) for issue in new]
+    windows = [window for window in windows if window["open"] and not window["used"]]
+    if windows and (portal.change_rounds or portal.change_days):
+        lines.append(_terms(portal, windows, "publicación"))
+    for email in clients:
+        notify.send(
+            email,
+            subject,
+            subject,
+            ["Hola,", *lines],
+            "Ver el calendario",
+            portal_url(f"{project.id}?month={key}"),
+            signature=f"Equipo de {_line(project.name)}",
+        )
+    return clients

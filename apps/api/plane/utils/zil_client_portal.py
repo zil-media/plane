@@ -752,16 +752,6 @@ def notify_team_of_client_comment(issue, comment, author):
         )
 
 
-def notify_clients_published(project, issues, actor_id):
-    """The team shared posts with the client, or asks for their yes: it goes in the email of the batch."""
-    from plane.utils.zil_client_email import POST, tell_clients
-
-    mapping = _portal_mapping(project.id)
-    if mapping is None or not issues:
-        return
-    tell_clients(mapping, POST, [issue.id for issue in issues], actor_id)
-
-
 def assign_if_unassigned(issues, user):
     """The posts nobody is assigned to go to `user` (posts made from scripts start without one): the
     assignment is recorded like any other (the activity tells who took it). Existing assignees are
@@ -863,7 +853,8 @@ def open_missing_windows(project, user=None):
 def share_posts(portal, issue_ids, user):
     """Share the chosen items with the client, in whatever state they are and without moving them: each
     gets "Visible al cliente" and its time for changes starts now. What is already shared stays as it is.
-    Their clients hear of it in the email of the batch. Returns the newly shared items."""
+    No email: the clients hear of the month's calendar when the team notifies them (tell_month). Returns the
+    newly shared items."""
     project = portal.project
     fresh = []
     with transaction.atomic():
@@ -888,8 +879,6 @@ def share_posts(portal, issue_ids, user):
     issues = [issue for issue, _ in fresh]
     # only the posts shared now: sharing an old one again changes nothing about who has it
     assign_if_unassigned(issues, user)
-    if portal.enabled:
-        notify_clients_published(project, issues, user.id)
     return issues
 
 
@@ -949,13 +938,13 @@ def post_gaps(issue):
     return gaps
 
 
-# a client told of a post less than this ago isn't told again because it moves to "Aprobación cliente"
-JUST_TOLD = timedelta(minutes=1)
+# a post whose time for changes started less than this ago keeps it when it moves to "Aprobación cliente"
+JUST_OPENED = timedelta(minutes=1)
 
 
 def _asked_for_approval(issue_id, epoch, actor_id):
     """A post moved to "Aprobación cliente": the yes it had was of the time before. When the team moved
-    it and shares it, its time for changes starts now and the clients hear that it waits for them."""
+    it and shares it, its time for changes starts now."""
     from plane.utils.zil_publication_sheet import drop_approval
 
     moved = datetime.fromtimestamp(int(epoch) + 1, tz=dt_timezone.utc)
@@ -974,32 +963,29 @@ def _asked_for_approval(issue_id, epoch, actor_id):
     is_member = ProjectMember.objects.filter(project_id=issue.project_id, member_id=actor_id, is_active=True).exists()
     if not is_member:
         return
-    # (counted from the move, so the task running twice tells them once)
-    if ZilPostReview.objects.filter(issue_id=issue_id, started_at__lt=moved - JUST_TOLD).update(
+    # (counted from the move, so the task running twice starts it once)
+    ZilPostReview.objects.filter(issue_id=issue_id, started_at__lt=moved - JUST_OPENED).update(
         started_at=timezone.now(), updated_at=timezone.now()
-    ):
-        notify_clients_published(portal.project, [issue], actor_id)
+    )
 
 
 def ask_again(portal, issue, user):
-    """Send the client a post they had approved and that changed since: their approval is dropped, the
-    window for changes opens again (the rounds they used still count) and they get the email. Asking them
-    shares it, if the team had stopped. False when the project has no "Aprobación cliente" state."""
+    """Ask the client again about a post they had approved and that changed since: their approval is dropped
+    and the window for changes opens again (the rounds they used still count). Asking them shares it,
+    if the team had stopped. False when the project has no "Aprobación cliente" state."""
     from plane.utils.zil_publication_send import move_item
     from plane.utils.zil_publication_sheet import drop_approval
 
     state = review_state_of(portal.project)
     if state is None:
         return False
-    told = share_posts(portal, [issue.id], user)
+    share_posts(portal, [issue.id], user)
     with transaction.atomic():
         ZilPostReview.objects.filter(issue_id=issue.id).update(
             approved_at=None, approved_by=None, approved_from=None, started_at=timezone.now(), updated_at=timezone.now()
         )
         drop_approval(issue.id)
         move_item(issue, user, state_id=state.id)
-    if portal.enabled and not told:
-        notify_clients_published(portal.project, [issue], user.id)
     return True
 
 

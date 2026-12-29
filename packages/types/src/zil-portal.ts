@@ -240,9 +240,19 @@ export type TZilPublishablePost = {
   published_at: string | null;
 };
 
-/** What sharing several posts did: how many were new, and how each of those is now. */
+export type TZilPublishable = {
+  posts: TZilPublishablePost[];
+  /** emails that hear of a month's calendar */
+  clients: string[];
+  /** when they last were told of each month: {"2027-01": date} */
+  told: Record<string, string>;
+};
+
+/** What sharing several posts did: how many were new, how each of those is now, and how many clients got
+ * the email about the month's calendar. */
 export type TZilPublishResult = {
   published: number;
+  notified: number;
   posts: Record<string, Pick<TZilShareResult, "label_ids" | "assignee_ids">>;
 };
 
@@ -250,8 +260,6 @@ export type TZilPublishResult = {
 export type TZilSharePreview = {
   shared: boolean;
   portal_enabled: boolean;
-  /** emails that will hear of it */
-  clients: string[];
   /** what the post lacks (warnings, they never block) */
   gaps: ("media" | "copy" | "time")[];
   change_rounds: number;

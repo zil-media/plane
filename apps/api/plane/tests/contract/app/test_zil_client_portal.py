@@ -1013,7 +1013,8 @@ class TestReviewFixes:
         moved(create_user)  # the task ran twice
 
         assert not emails.called
-        assert client_news() == [("cliente@kfc.test", "client_post", issue.id)]
+        # their time starts; the email is of the whole calendar, when the team sends it
+        assert client_news() == []
         assert ZilPostReview.objects.get(issue=issue).started_at > long_ago + timedelta(days=39)
 
     @pytest.mark.django_db
@@ -1679,7 +1680,7 @@ class TestChangeRounds:
         assert str(create_user.id) in assigned[0]["requested_data"]
 
     @pytest.mark.django_db
-    def test_the_team_publishes_chosen_posts_and_the_client_hears_once(self, kfc, cliente, create_user, emails):
+    def test_the_team_publishes_chosen_posts_and_no_email_goes_out(self, kfc, cliente, create_user, emails):
         project = kfc.project
         ProjectMember.objects.update_or_create(
             project=project, member=create_user, defaults={"workspace_id": project.workspace_id, "role": 15}
@@ -1705,20 +1706,14 @@ class TestChangeRounds:
         assert listed["Reel"]["published_at"] is None
         assert out.name not in listed
         assert before.status_code == 404  # hidden until shared
-        assert published.json()["published"] == 2 and again.json() == {"published": 0, "posts": {}}
+        assert published.json()["published"] == 2 and again.json() == {"published": 0, "posts": {}, "notified": 0}
         # how each one is now, for the calendar behind
         label = str(Label.objects.get(project=project, name=VISIBLE_LABEL).id)
         assert {pk: post["label_ids"] for pk, post in published.json()["posts"].items()} == {
             str(reel.id): [label],
             str(carrusel.id): [label],
         }
-        # both wait for the email of the batch, once
-        assert not emails.called
-        assert {(who, pk) for who, _, pk in client_news()} == {
-            ("cliente@kfc.test", reel.id),
-            ("cliente@kfc.test", carrusel.id),
-        }
-        assert len(client_news()) == 2
+        assert not emails.called and client_news() == []
         seen = as_user(cliente).get(f"/api/public/portal/{project.id}/posts/").json()
         assert sorted(p["name"] for p in seen["to_review"]) == ["Carrusel", "Reel"]
         assert as_user(cliente).get(f"/api/public/portal/{project.id}/posts/{later.id}/").status_code == 404
@@ -1738,13 +1733,13 @@ class TestChangeRounds:
         elsewhere = as_user(create_user).post(url, {"issue_ids": [str(uuid4())]}, format="json")
         bad = [
             as_user(create_user).post(url, body, format="json").status_code
-            for body in ({}, {"issue_ids": []}, {"issue_ids": ["nope"]})
+            for body in ({}, {"issue_ids": []}, {"issue_ids": ["nope"]}, {"issue_ids": [], "notify": "enero"})
         ]
         ZilClientPortal.objects.filter(project=project).update(enabled=False)
         off = as_user(create_user).post(url, {"issue_ids": [str(hidden.id)]}, format="json")
 
-        assert elsewhere.json() == {"published": 0, "posts": {}}
-        assert bad == [400, 400, 400]
+        assert elsewhere.json() == {"published": 0, "posts": {}, "notified": 0}
+        assert bad == [400, 400, 400, 400]
         assert off.status_code == 409
 
     @pytest.mark.django_db
@@ -2483,7 +2478,7 @@ class TestShareWithClient:
         assert not [p for p in listed.json()["to_review"] if p["phase_group"] == "cancelled"]
 
     @pytest.mark.django_db
-    def test_sharing_keeps_the_state_and_emails_once_and_stopping_hides_it(self, kfc, cliente, create_user, emails):
+    def test_sharing_keeps_the_state_emails_nobody_and_stopping_hides_it(self, kfc, cliente, create_user, emails):
         project = kfc.project
         team_member(project, create_user)
         issue = self._post(project)
@@ -2498,8 +2493,7 @@ class TestShareWithClient:
         assert first.json()["assignee_ids"] == [str(create_user.id)]
         labels = [c for c in activity.call_args_list if "label_ids" in c.kwargs["requested_data"]]
         assert len(labels) == 1
-        assert not emails.called
-        assert client_news() == [("cliente@kfc.test", "client_post", issue.id)]
+        assert not emails.called and client_news() == []
         issue.refresh_from_db()
         assert issue.state.name == "Diseño"
         assert self._seen(cliente, project, issue).json()["review"]["open"] is True
@@ -2517,7 +2511,7 @@ class TestShareWithClient:
         with mock.patch(SEND_ACTIVITY):
             assert team.post(url, format="json").json()["shared"] is True
         assert self._seen(cliente, project, issue).json()["review"]["open"] is True
-        assert len(client_news()) == 2
+        assert not emails.called
 
     @pytest.mark.django_db
     def test_the_label_put_by_hand_shares_it_too_without_an_email(self, kfc, cliente, create_user, emails):
@@ -2535,20 +2529,18 @@ class TestShareWithClient:
         assert client_news() == []
 
     @pytest.mark.django_db
-    def test_the_preview_says_who_hears_of_it_and_what_the_post_lacks(self, kfc, cliente, create_user, emails):
+    def test_the_preview_says_what_the_post_lacks(self, kfc, cliente, create_user, emails):
         project = kfc.project
         team_member(project, create_user)
         bare = item(project, LONG_TITLE, published=False, visible=False)
         Issue.objects.filter(pk=bare.pk).update(description_html="", description_stripped=None)
         complete = self._post(project, target_time=datetime_time(19, 30))
         video(complete)
-        # a second client who never signed in is not emailed, so it is not listed either
-        push(kfc.workspace, [brand(KFC, "KFC", clients=["cliente@kfc.test", "nuevo@kfc.test"])])
 
         empty = as_user(create_user).get(self._url(project, bare)).json()
         full = as_user(create_user).get(self._url(project, complete)).json()
 
-        assert empty["shared"] is False and empty["clients"] == ["cliente@kfc.test"]
+        assert empty["shared"] is False
         assert empty["gaps"] == ["media", "copy", "time"]
         assert full["gaps"] == []
         assert (empty["change_rounds"], empty["change_days"]) == (1, 7)

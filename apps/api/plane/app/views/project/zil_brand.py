@@ -624,9 +624,11 @@ class ZilProjectPublishEndpoint(BaseAPIView):
     on the calendar).
 
     GET → {"posts": [...]}: the posts the client sees (`published_at`: since when) and the ones still in
-    the works that they don't, and whether each has a video or an image to show. POST {issue_ids} →
-    shares the chosen ones (the client sees them from then on, their window for changes opens, and the
-    clients hear of all of them in one email) → {"published": n, "posts": {id: {"label_ids", "assignee_ids"}}}.
+    the works that they don't, and whether each has a video or an image to show; "clients", the emails that hear
+    of a month's calendar, and "told", {"2027-01": when they last did}. POST {issue_ids, notify?: "2027-01"} →
+    shares the chosen ones (the client sees them from then on, their window for changes opens) and,
+    with `notify`, emails them about that month's calendar (alone, it only emails) → {"published": n, "posts":
+    {id: {"label_ids", "assignee_ids"}}, "notified": how many clients}.
     """
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
@@ -634,11 +636,12 @@ class ZilProjectPublishEndpoint(BaseAPIView):
         from django.db.models import Q
 
         from plane.db.models import Issue, ZilClientPortal, ZilPostReview
-        from plane.utils.zil_client_portal import has_copy, media_issue_ids, visible_issues
+        from plane.utils.zil_client_portal import _clients_of, has_copy, media_issue_ids, visible_issues
         from plane.utils.zil_scripts import approved_copies
 
         mapping = brand_mapping(slug, project_id)
-        if mapping is None or not ZilClientPortal.objects.filter(project_id=project_id).exists():
+        portal = ZilClientPortal.objects.filter(project_id=project_id).first()
+        if mapping is None or portal is None:
             return Response({"error": "Not a brand portal"}, status=status.HTTP_404_NOT_FOUND)
         shared = set(visible_issues(mapping.project).values_list("id", flat=True))
         issues = list(
@@ -669,15 +672,20 @@ class ZilProjectPublishEndpoint(BaseAPIView):
                         "published_at": published.get(issue.id, issue.updated_at) if issue.id in shared else None,
                     }
                     for issue in issues
-                ]
+                ],
+                "clients": sorted(_clients_of(mapping)),
+                "told": {month: told["at"] for month, told in portal.told_months.items()},
             },
             status=status.HTTP_200_OK,
         )
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id):
+        from datetime import datetime
+
         from plane.db.models import ZilClientPortal
-        from plane.utils.zil_client_portal import share_posts
+        from plane.utils.zil_client_email import tell_month
+        from plane.utils.zil_client_portal import is_paused, share_posts
 
         mapping = brand_mapping(slug, project_id)
         portal = ZilClientPortal.objects.filter(project_id=project_id).select_related("project__workspace").first()
@@ -685,16 +693,27 @@ class ZilProjectPublishEndpoint(BaseAPIView):
             return Response({"error": "Not a brand portal"}, status=status.HTTP_404_NOT_FOUND)
         if not portal.enabled:
             return Response({"error": "Turn the portal on first"}, status=status.HTTP_409_CONFLICT)
+        month = request.data.get("notify")
+        if month is not None:
+            try:
+                month = datetime.strptime(str(month), "%Y-%m").date()
+            except ValueError:
+                return Response({"notify": "Unknown month"}, status=status.HTTP_400_BAD_REQUEST)
         raw = request.data.get("issue_ids")
-        if not isinstance(raw, list) or not raw or len(raw) > 200:
+        if not isinstance(raw, list) or not (raw or month) or len(raw) > 200:
             return Response({"issue_ids": "Pick the posts to publish"}, status=status.HTTP_400_BAD_REQUEST)
         try:
             issue_ids = [uuid.UUID(str(value)) for value in raw]
         except ValueError:
             return Response({"issue_ids": "Unknown posts"}, status=status.HTTP_400_BAD_REQUEST)
-        fresh = share_posts(portal, issue_ids, request.user)
+        fresh = share_posts(portal, issue_ids, request.user) if issue_ids else []
+        notified = tell_month(mapping, month) if month and not is_paused(mapping.project, mapping) else []
         return Response(
-            {"published": len(fresh), "posts": {str(issue.id): _as_shared(issue) for issue in fresh}},
+            {
+                "published": len(fresh),
+                "posts": {str(issue.id): _as_shared(issue) for issue in fresh},
+                "notified": len(notified),
+            },
             status=status.HTTP_200_OK,
         )
 
@@ -703,9 +722,9 @@ class ZilProjectPostShareEndpoint(BaseAPIView):
     """Share one post with the client, or stop sharing it ("Compartir con el cliente" on the post). Its
     state has no say in it and doesn't change.
 
-    GET → {"shared", "portal_enabled", "clients", "gaps", "change_rounds", "change_days"}: `clients` are
-    the emails that will hear of it; `gaps` (media, copy, time) are what the post lacks, as warnings.
-    POST → shares it (the clients get one email; repeating it changes nothing and emails nobody).
+    GET → {"shared", "portal_enabled", "gaps", "change_rounds", "change_days"}: `gaps` (media, copy,
+    time) are what the post lacks, as warnings.
+    POST → shares it (no email: that is the whole calendar's; repeating it changes nothing).
     DELETE → the client stops seeing it, with no email. Both → {"shared", "label_ids", "assignee_ids"}.
     """
 
@@ -727,19 +746,18 @@ class ZilProjectPostShareEndpoint(BaseAPIView):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id, issue_id):
-        from plane.utils.zil_client_portal import _clients_of, is_visible, post_gaps
+        from plane.utils.zil_client_portal import is_visible, post_gaps
 
         context = self._context(slug, project_id, issue_id)
         if context is None:
             return Response({"error": "Not a brand post"}, status=status.HTTP_404_NOT_FOUND)
-        mapping, portal, issue = context
+        _, portal, issue = context
         shared = is_visible(issue)
         pending = portal.enabled and not shared
         return Response(
             {
                 "shared": shared,
                 "portal_enabled": portal.enabled,
-                "clients": sorted(_clients_of(mapping)) if pending else [],
                 "gaps": post_gaps(issue) if pending else [],
                 "change_rounds": portal.change_rounds,
                 "change_days": portal.change_days,
