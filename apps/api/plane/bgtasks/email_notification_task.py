@@ -7,6 +7,7 @@ and the one of each brand's client (plane.utils.zil_client_email)."""
 
 # Python imports
 import logging
+from datetime import timedelta
 
 # Third party imports
 from celery import shared_task
@@ -28,7 +29,7 @@ logger = logging.getLogger("plane.worker")
 DAY_SECONDS = 24 * 60 * 60
 # somebody mentioning a person in several items in a row is one email
 MENTION_WAIT = 5 * 60
-# the team shares posts one by one: what can't wait for the morning is one email too
+# the team shares posts one by one, less than a minute apart: a batch ends when they stop for this long
 CLIENT_WAIT = 10 * 60
 
 
@@ -56,6 +57,7 @@ def send_daily_emails():
         posts = {}
     for user_id in people.values_list("id", flat=True):
         send_daily_email.delay(str(user_id), posts.get(str(user_id)))
+    # what no try got through before
     for user_id in _for_clients().order_by().values_list("receiver_id", flat=True).distinct():
         send_client_email.delay(str(user_id))
 
@@ -64,16 +66,11 @@ def _for_clients():
     return EmailNotificationLog.objects.filter(entity=CLIENT, processed_at__isnull=True)
 
 
-def send_client_email_soon(user_id):
-    """In a few minutes, with whatever else is shared until then: one waiting is enough."""
-    if cache.add(f"zil-client-email-soon:{user_id}", "1", timeout=CLIENT_WAIT):
-        send_client_email.apply_async(args=[str(user_id)], countdown=CLIENT_WAIT)
-
-
 @shared_task(bind=True, max_retries=SUPPORT_MAIL_RETRIES)
 def send_client_email(self, user_id):
-    """Everything new for a brand's client, so what leaves early isn't told again in the morning."""
-    # the morning's and an urgent one at the same time would tell the same
+    """The batch the team just finished for a brand's client. Each thing they share asks for it, and only
+    the last one finds them done."""
+    # two at the same time would tell the same
     key = f"zil-client-email:{user_id}"
     if not cache.add(key, "1", timeout=MENTION_WAIT):
         return
@@ -83,6 +80,8 @@ def send_client_email(self, user_id):
         if user is None or not logs:
             return
         now = timezone.now()
+        if now - logs[-1].created_at < timedelta(seconds=CLIENT_WAIT):
+            return
         email = compose_client(user, logs)
         if email is not None:
             support_message(

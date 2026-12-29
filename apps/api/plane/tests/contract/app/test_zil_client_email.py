@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""One email a day per client, with everything new in all their brands; only what can't wait goes before."""
+"""One email per batch of the team to each client, with everything in it."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from unittest import mock
 
 import pytest
@@ -29,7 +29,7 @@ from plane.db.models import (
     ZilScript,
     ZilScriptBatch,
 )
-from plane.utils.zil_client_email import MAX_LISTED, cannot_wait, next_email_day
+from plane.utils.zil_client_email import MAX_LISTED
 from plane.utils.zil_client_portal import notify_clients_reply, share_posts
 from plane.utils.zil_publications import TZ
 from plane.utils.zil_scripts import notify_clients_scripts
@@ -65,14 +65,14 @@ def mailbox():
         yield soon
 
 
-def morning():
-    """What the daily job sends to the clients."""
+def quiet(minutes=11):
+    """The team stops for a while, and the tasks they left waiting run."""
+    pending = EmailNotificationLog.objects.filter(processed_at__isnull=True)
+    for log in pending:
+        EmailNotificationLog.objects.filter(pk=log.pk).update(created_at=log.created_at - timedelta(minutes=minutes))
     mail.outbox.clear()
-    with (
-        mock.patch("plane.bgtasks.email_notification_task.send_daily_email.delay"),
-        mock.patch("plane.bgtasks.email_notification_task.send_client_email.delay", side_effect=send_client_email),
-    ):
-        send_daily_emails()
+    for user_id in {str(log.receiver_id) for log in pending}:
+        send_client_email(user_id)
     return list(mail.outbox)
 
 
@@ -115,24 +115,27 @@ def scripts(mapping, user, *names, title="Enero"):
 
 @pytest.mark.contract
 @pytest.mark.django_db
-class TestOneADay:
-    def test_a_whole_day_of_the_team_is_one_email(self, kfc, cliente, create_user, mailbox):  # noqa: F811
+class TestOnePerBatch:
+    def test_a_batch_of_the_team_is_one_email(self, kfc, cliente, create_user, mailbox):  # noqa: F811
         first, second = post(kfc, "Reel 1"), post(kfc, "Reel 2")
         for issue in (first, second):  # one by one, as from each post's button
             share(kfc, create_user, issue)
         scripts(kfc, create_user, "Guion 1", "Guion 2")
         answer(first, create_user, "Listo, cambiamos la música")
 
-        assert mail.outbox == [] and not mailbox.called
-        [sent] = morning()
+        # each asks for the email, and none leaves while they are at it
+        assert mailbox.call_args_list == [mock.call(args=[str(cliente.id)], countdown=CLIENT_WAIT)] * 4
+        send_client_email(str(cliente.id))
+        assert mail.outbox == []
+        [sent] = quiet()
         assert sent.to == ["cliente@kfc.test"]
         assert sent.subject == "Tenés 2 publicaciones y 2 guiones para revisar en KFC, y 1 respuesta del equipo"
         for said in ("• Reel 1", "• Reel 2", "«Enero»", "• Guion 1", "«Reel 1»: Listo, cambiamos la música"):
             assert said in sent.body
         assert "1 ronda de cambios por publicación y tiempo hasta el" in sent.body
         assert "Equipo de KFC" in sent.alternatives[0][0]
-        # told: nothing for tomorrow's, and the job running twice sends nothing
-        assert morning() == []
+        # told once, however many tasks were waiting
+        assert quiet() == []
 
     def test_a_client_of_two_brands_gets_one(self, workspace, kfc, cliente, create_user):  # noqa: F811
         push(workspace, [brand(KFC, "KFC", ["cliente@kfc.test"]), brand(WENDYS, "Wendys", ["cliente@kfc.test"])])
@@ -140,7 +143,7 @@ class TestOneADay:
         wendys = mapping_of(WENDYS)
         share(kfc, create_user, post(kfc, "De KFC"))
         share(wendys, create_user, post(wendys, "De Wendys"))
-        [sent] = morning()
+        [sent] = quiet()
         assert sent.subject == "Tenés 2 publicaciones para revisar en KFC y Wendys"
         assert "De KFC" in sent.body and "De Wendys" in sent.body
         assert "/portal/" in sent.alternatives[0][0] and "?post=" not in sent.alternatives[0][0]
@@ -148,17 +151,17 @@ class TestOneADay:
     def test_only_one_thing_opens_that_thing(self, kfc, cliente, create_user):  # noqa: F811
         issue = post(kfc, "Reel")
         share(kfc, create_user, issue)
-        [sent] = morning()
+        [sent] = quiet()
         assert sent.subject == "Tenés 1 publicación para revisar en KFC"
         assert f"?post={issue.id}" in sent.alternatives[0][0]
 
         answer(issue, create_user, "Hola")
-        [sent] = morning()
+        [sent] = quiet()
         assert sent.subject == "Te respondieron en KFC"
 
     def test_a_long_list_says_how_many_more(self, kfc, cliente, create_user):  # noqa: F811
         share(kfc, create_user, *[post(kfc, f"Reel {n:02}") for n in range(MAX_LISTED + 3)])
-        [sent] = morning()
+        [sent] = quiet()
         assert "Y 3 más." in sent.body and f"Reel {MAX_LISTED + 1:02}" not in sent.body
 
     def test_what_changed_since_is_not_told(self, kfc, cliente, create_user):  # noqa: F811
@@ -173,69 +176,52 @@ class TestOneADay:
         [script] = scripts(kfc, create_user, "Ya revisado")
         ZilScript.objects.filter(pk=script.pk).update(status=ZilScript.APPROVED)
 
-        assert morning() == []
+        assert quiet() == []
         assert not EmailNotificationLog.objects.filter(processed_at__isnull=True).exists()
 
     def test_who_lost_the_portal_hears_nothing(self, kfc, cliente, create_user):  # noqa: F811
         share(kfc, create_user, post(kfc, "Reel"))
         ZilBrandClient.objects.filter(user=cliente).delete()
-        assert morning() == []
+        assert quiet() == []
 
         share(kfc, create_user, post(kfc, "Otro"))
         ZilClientPortal.objects.filter(project=kfc.project).update(enabled=False)
-        assert morning() == []
+        assert quiet() == []
 
     def test_the_teams_morning_email_leaves_the_clients_news_alone(self, kfc, cliente, create_user):  # noqa: F811
         share(kfc, create_user, post(kfc, "Reel"))
         send_daily_email(str(cliente.id))
         assert mail.outbox == []
-        assert len(morning()) == 1
+        assert len(quiet()) == 1
 
 
 @pytest.mark.contract
 @pytest.mark.django_db
-class TestUrgent:
-    def test_what_cannot_wait_leaves_in_minutes_once(self, kfc, cliente, create_user, mailbox):  # noqa: F811
-        today = timezone.now().astimezone(TZ).date()
-        share(kfc, create_user, post(kfc, "Tranquila"))
-        assert not mailbox.called
-        for name in ("Sale hoy", "Sale hoy también"):
-            share(kfc, create_user, post(kfc, name, target_date=today))
-        mailbox.assert_called_once_with(args=[str(cliente.id)], countdown=CLIENT_WAIT)
+class TestBatches:
+    def test_two_batches_in_a_day_are_two_emails(self, kfc, cliente, create_user):  # noqa: F811
+        share(kfc, create_user, post(kfc, "De la mañana"))
+        [first] = quiet()
+        share(kfc, create_user, post(kfc, "De la tarde"))
+        [second] = quiet()
+        assert "De la mañana" in first.body and "De la mañana" not in second.body
+        assert "De la tarde" in second.body
 
-        send_client_email(str(cliente.id))
-        [sent] = mail.outbox
-        # everything that waited goes with it, so the morning has nothing left to say
-        assert sent.subject == "Tenés 3 publicaciones para revisar en KFC"
-        assert morning() == []
+    def test_the_batch_ends_with_its_last_one(self, kfc, cliente, create_user):  # noqa: F811
+        share(kfc, create_user, post(kfc, "Primera"))
+        EmailNotificationLog.objects.update(created_at=timezone.now() - timedelta(minutes=9))
+        share(kfc, create_user, post(kfc, "Última"))
+        # the first one's task: they shared another a moment ago
+        assert quiet(minutes=2) == []
+        [sent] = quiet()
+        assert "Primera" in sent.body and "Última" in sent.body
 
-    def test_an_answer_or_a_post_already_out_is_never_urgent(self, kfc, cliente, create_user, mailbox):  # noqa: F811
-        today = timezone.now().astimezone(TZ).date()
-        share(kfc, create_user, post(kfc, "Salió", target_date=today, state_name="Publicado"))
-        answer(item(kfc.project, "Reel", target_date=today), create_user, "Hola")
-        assert not mailbox.called
-
-    @pytest.mark.parametrize(
-        ("now", "day"),
-        [
-            ("2026-12-29T08:59", "2026-12-29"),
-            ("2026-12-29T09:00", "2026-12-30"),
-            ("2027-01-01T18:00", "2027-01-04"),  # Friday: Monday's
-            ("2027-01-03T08:00", "2027-01-04"),
-        ],
-    )
-    def test_the_next_email(self, now, day):
-        assert str(next_email_day(datetime.fromisoformat(now).replace(tzinfo=TZ))) == day
-
-    def test_what_cannot_wait(self):
-        friday = datetime(2027, 1, 1, 18, tzinfo=TZ)
-        waits = {
-            day: not cannot_wait(friday, target_date=(friday + timedelta(days=day)).date()) for day in (-1, 0, 3, 4)
-        }
-        assert waits == {-1: True, 0: False, 3: False, 4: True}
-        assert cannot_wait(friday, deadline=(friday + timedelta(days=3)).isoformat())
-        assert not cannot_wait(friday, deadline=(friday + timedelta(days=4)).isoformat())
-        assert not cannot_wait(friday)
+    def test_the_morning_job_sends_what_got_stuck(self, kfc, cliente, create_user):  # noqa: F811
+        share(kfc, create_user, post(kfc, "Reel"))
+        EmailNotificationLog.objects.update(created_at=timezone.now() - timedelta(hours=5))
+        delay = "plane.bgtasks.email_notification_task.{}.delay"
+        with mock.patch(delay.format("send_daily_email")), mock.patch(delay.format("send_client_email")) as client:
+            send_daily_emails()
+        client.assert_called_once_with(str(cliente.id))
 
 
 @pytest.mark.contract
@@ -249,6 +235,7 @@ class TestDelivery:
     )
     def test_what_fails_is_not_lost(self, kfc, cliente, create_user, error, again):  # noqa: F811
         share(kfc, create_user, post(kfc, "Reel"))
+        EmailNotificationLog.objects.update(created_at=timezone.now() - timedelta(minutes=11))
         with (
             mock.patch("django.core.mail.EmailMultiAlternatives.send", side_effect=error),
             mock.patch.object(send_client_email, "retry", side_effect=self.Retried) as retry,
@@ -258,4 +245,4 @@ class TestDelivery:
             except self.Retried:
                 pass
         assert retry.called is again
-        assert len(morning()) == 1
+        assert len(quiet()) == 1

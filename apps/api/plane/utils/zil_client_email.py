@@ -2,17 +2,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""What a brand's client hears by email: one a day, with everything new in all their brands.
+"""What a brand's client hears by email: one per batch of the team, with everything in it.
 
-What the team shares, sends or answers is kept as an EmailNotificationLog and goes in the email of the
-next working morning (plane.bgtasks.email_notification_task). Only what would be late by then doesn't
-wait: a post that goes out, or whose time for changes ends, by that day. The email is written from how
+The team shares posts one after the other, seconds apart, and each used to be an email. What they share,
+send or answer is kept as an EmailNotificationLog, and one email with all of it leaves once they stop for a
+few minutes (plane.bgtasks.email_notification_task), whatever the brand it is of. It is written from how
 things are when it leaves, so what was hidden, approved or deleted in between isn't in it.
 """
 
 # Python imports
 from collections import defaultdict
-from datetime import datetime, time, timedelta
+from datetime import datetime
 
 # Module imports
 from plane.db.models import (
@@ -24,7 +24,6 @@ from plane.db.models import (
     ZilPageComment,
     ZilScript,
 )
-from plane.utils.zil_publications import TZ
 
 # EmailNotificationLog.entity of what is for a client; the team's is empty
 CLIENT = "client_portal"
@@ -34,35 +33,14 @@ SCRIPT = "client_script"  # the script
 REPLY = "client_reply"  # the comment
 PAGE_REPLY = "client_page_reply"  # the comment
 
-# when the daily email leaves, Monday to Friday ("zil-daily-email" in plane.celery)
-MORNING = time(9)
-
 MAX_LISTED = 30
 MAX_REPLIES = 10
 EXCERPT = 600
 
 
-def next_email_day(now):
-    """The day of the first daily email after `now`."""
-    here = now.astimezone(TZ)
-    day = here.date() if here.time() < MORNING else here.date() + timedelta(days=1)
-    while day.weekday() > 4:
-        day += timedelta(days=1)
-    return day
-
-
-def cannot_wait(now, target_date=None, deadline=None):
-    """Whether the next daily email would be too late for something that goes out on `target_date`, or
-    that the client can change until `deadline` (as review_status gives it)."""
-    day = next_email_day(now)
-    if target_date is not None and now.astimezone(TZ).date() <= target_date <= day:
-        return True
-    return deadline is not None and datetime.fromisoformat(deadline).astimezone(TZ).date() <= day
-
-
-def tell_clients(mapping, kind, ids, actor_id, urgent=False):
-    """Keep the news `ids` for the email of each of the brand's clients. `urgent`: it leaves in minutes."""
-    from plane.bgtasks.email_notification_task import send_client_email_soon
+def tell_clients(mapping, kind, ids, actor_id):
+    """The news `ids` go in the next email of each of the brand's clients, with the rest of the batch."""
+    from plane.bgtasks.email_notification_task import CLIENT_WAIT, send_client_email
     from plane.utils.zil_client_portal import client_accounts
 
     users = list(client_accounts(mapping).values_list("user_id", flat=True))
@@ -78,9 +56,8 @@ def tell_clients(mapping, kind, ids, actor_id, urgent=False):
         for user_id in users
         for pk in ids
     )
-    if urgent:
-        for user_id in users:
-            send_client_email_soon(user_id)
+    for user_id in users:
+        send_client_email.apply_async(args=[str(user_id)], countdown=CLIENT_WAIT)
 
 
 def _count(number, one, many):

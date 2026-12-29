@@ -216,7 +216,7 @@ class TestTeam:
 
         statuses = {s["id"]: s["status"] for s in response.data["scripts"]}
         assert statuses == {ready["id"]: "review", batch["scripts"][1]["id"]: "draft"}
-        # in their email of the day, not at once
+        # in the email of the batch, not at once
         assert not emails.called
         news = EmailNotificationLog.objects.get(entity="client_portal")
         assert (news.receiver.email, str(news.entity_identifier)) == ("cliente@kfc.test", ready["id"])

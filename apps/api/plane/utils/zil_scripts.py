@@ -34,7 +34,6 @@ from plane.db.models import (
     Notification,
     State,
     ZilBrandClient,
-    ZilClientPortal,
     ZilScript,
     ZilScriptBatch,
     ZilScriptVerdict,
@@ -856,17 +855,13 @@ def _write(script, content, code, script_date, seen, user, record, window):
 
 
 def notify_clients_scripts(project, scripts, actor_id):
-    """The team sent scripts: they go in the brand's clients' email of the day, or in minutes when one of
-    them would be late by then."""
-    from plane.utils.zil_client_email import SCRIPT, cannot_wait, tell_clients
+    """The team sent scripts: they go in the email of the batch to the brand's clients."""
+    from plane.utils.zil_client_email import SCRIPT, tell_clients
 
     mapping = _portal_mapping(project.id)
     if mapping is None or not scripts:
         return
-    portal = ZilClientPortal.objects.select_related("project__workspace").get(project=project)
-    now = timezone.now()
-    urgent = any(cannot_wait(now, s.issue.target_date, window(portal, s)["deadline"]) for s in scripts)
-    tell_clients(mapping, SCRIPT, [script.id for script in scripts], actor_id, urgent=urgent)
+    tell_clients(mapping, SCRIPT, [script.id for script in scripts], actor_id)
 
 
 def _name_untitled(batch, ids, user):

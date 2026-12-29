@@ -86,7 +86,7 @@ def emails():
 
 
 def client_news():
-    """What waits for the clients' email of the day: [(who, what kind, of what)]."""
+    """What waits for the email of the batch to the clients: [(who, what kind, of what)]."""
     waiting = EmailNotificationLog.objects.filter(entity="client_portal", processed_at__isnull=True)
     return [(log.receiver.email, log.entity_name, log.entity_identifier) for log in waiting.order_by("created_at")]
 
@@ -490,7 +490,7 @@ class TestComments:
             [mock.Mock(field="comment", issue_comment_id=answer.id)],
         )
 
-        # nothing at once: it goes in their email of the day
+        # nothing at once: it goes in the email of the batch
         assert not emails.called
         assert client_news() == [("cliente@kfc.test", "client_reply", answer.id)]
 
@@ -1712,7 +1712,7 @@ class TestChangeRounds:
             str(reel.id): [label],
             str(carrusel.id): [label],
         }
-        # both wait for the client's email of the day, once
+        # both wait for the email of the batch, once
         assert not emails.called
         assert {(who, pk) for who, _, pk in client_news()} == {
             ("cliente@kfc.test", reel.id),
