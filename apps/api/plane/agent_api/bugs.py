@@ -97,6 +97,10 @@ class IncidentSerializer(serializers.Serializer):
     detail = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
 
+class IncidentClearSerializer(serializers.Serializer):
+    run_url = serializers.URLField(required=False, allow_blank=True)
+
+
 def _valid(serializer_class, request):
     serializer = serializer_class(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -343,3 +347,30 @@ class AgentPipelineIncidentEndpoint(AgentBugBaseView):
 
         fire_bug_routine_task.delay(f"incidente de pipeline: {data['kind']}", str(bug.id), "urgent")
         return Response(bug_summary(bug), status=status.HTTP_201_CREATED)
+
+
+class AgentPipelineIncidentClearEndpoint(AgentBugBaseView):
+    """CI reports the pipeline unstuck (preview green again): the incident of that kind is over.
+
+    Without this the incident outlives the problem. If the guard blocked it, the bug stays open with
+    `blocked_at`, and the next incident of the same kind bumps THAT bug (same fingerprint) instead
+    of filing a new one: the routine fires, the claim answers 409 and the pipeline waits for a
+    person even though whatever broke it this time may be something the fixer can repair.
+    """
+
+    def put(self, request, kind):
+        data = _valid(IncidentClearSerializer, request)
+        note = "El pipeline volvió a verde" + (f": {data['run_url']}" if data.get("run_url") else ".")
+        cleared = 0
+        with transaction.atomic():
+            active = BugReport.objects.select_for_update().filter(
+                fingerprint=bug_ops.fingerprint_for(f"pipeline:{kind}"), status__in=bug_ops.ACTIVE_STATUSES
+            )
+            for bug in active:
+                bug.blocked_at = None
+                bug.blocked_reason = ""
+                bug.retry_at = None
+                cleared += resolve_bug(bug, request.user, admin_notes=note)
+        if cleared:
+            transaction.on_commit(_drain_queue)
+        return Response({"cleared": cleared})

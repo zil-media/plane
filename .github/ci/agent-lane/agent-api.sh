@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every call the lanes make to the Ops agent API, with one retry policy.
 #
-#   agent-api.sh <action> <id|-> <json-payload>
+#   agent-api.sh <action> <id|kind|-> <json-payload>
 #
 # Bug actions use AGENT_API_KEY, feature actions FEATURE_AGENT_API_KEY. 5xx/network errors are
 # retried; anything else (400, 404, 409) is a real state mismatch and is not.
@@ -18,6 +18,9 @@ case "$ACTION" in
         METHOD=PUT;  PATH_="/api/agent/bugs/${ID}/${ACTION}/"; KEY="${AGENT_API_KEY:?}" ;;
     incident)
         METHOD=POST; PATH_="/api/agent/bugs/pipeline-incident/"; KEY="${AGENT_API_KEY:?}" ;;
+    incident-clear)
+        # ID is the incident kind (preview-red, ...), not a bug id.
+        METHOD=PUT;  PATH_="/api/agent/bugs/pipeline-incident/${ID}/clear/"; KEY="${AGENT_API_KEY:?}" ;;
     build-status|merged)
         METHOD=PUT;  PATH_="/api/agent/features/${ID}/${ACTION}/"; KEY="${FEATURE_AGENT_API_KEY:?}" ;;
     *) echo "::error::unknown action: ${ACTION}"; exit 2 ;;

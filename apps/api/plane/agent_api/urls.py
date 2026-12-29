@@ -9,6 +9,7 @@ from .bugs import (
     AgentBugBulkEndpoint,
     AgentBugDetailEndpoint,
     AgentBugListEndpoint,
+    AgentPipelineIncidentClearEndpoint,
     AgentPipelineIncidentEndpoint,
 )
 from .features import (
@@ -20,6 +21,11 @@ from .features import (
 urlpatterns = [
     path("bugs/", AgentBugListEndpoint.as_view(), name="agent-bugs"),
     path("bugs/pipeline-incident/", AgentPipelineIncidentEndpoint.as_view(), name="agent-pipeline-incident"),
+    path(
+        "bugs/pipeline-incident/<slug:kind>/clear/",
+        AgentPipelineIncidentClearEndpoint.as_view(),
+        name="agent-pipeline-incident-clear",
+    ),
     path("bugs/bulk/<str:action>/", AgentBugBulkEndpoint.as_view(), name="agent-bugs-bulk"),
     path("bugs/<uuid:pk>/", AgentBugDetailEndpoint.as_view(), name="agent-bug-detail"),
     path("bugs/<uuid:pk>/<str:action>/", AgentBugActionEndpoint.as_view(), name="agent-bug-action"),

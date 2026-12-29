@@ -142,3 +142,28 @@ jobs:
           SUBJECT=$(git log -1 --format='%h %s' "${GITHUB_SHA}" | cut -c1-200)
           bash .github/ci/agent-lane/report-incident.sh preview-red preview \
             "The Preview CI bar fails on the tip of preview (${SUBJECT}). Every agent push gates against preview, so both lanes are stuck until it is green again."
+
+  # The other half of report-red: a green preview closes the incident, blocked or not. Without it a
+  # guard-blocked incident stays open, the next red preview bumps that same bug instead of filing a
+  # fresh one, the fixer's claim answers 409 and the pipeline waits for a person.
+  clear-red:
+    needs: [backend-lint, backend-tests, frontend]
+    if: success() && github.event_name == 'push'
+    # a deploy needs this run green (build-and-push.yml), and Ops may be down or older than this job:
+    # an incident left open must not hold back the build that would let it be closed
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    env:
+      AGENT_API_KEY: ${{ secrets.AGENT_API_KEY }}
+      API_URL: ${{ secrets.AGENT_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Close the preview-red incident
+        run: |
+          if [ -z "$AGENT_API_KEY" ] || [ -z "$API_URL" ]; then
+            echo "::warning::Agent secrets missing: a preview-red incident, if any, stays open."
+            exit 0
+          fi
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          bash .github/ci/agent-lane/agent-api.sh incident-clear preview-red \
+            "$(jq -n --arg run_url "$RUN_URL" '{run_url: $run_url}')"

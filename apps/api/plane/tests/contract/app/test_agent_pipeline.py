@@ -220,6 +220,25 @@ class TestBugAgentApi:
         assert first.data["severity"] == "bloqueante"
         assert tasks["fire_bug"].call_args.args[2] == "urgent"
 
+    @pytest.mark.django_db
+    def test_green_pipeline_closes_a_blocked_incident_so_the_next_one_is_claimable(self, bug_agent):
+        incident = "/api/agent/bugs/pipeline-incident/"
+        first = bug_agent.post(incident, {"kind": "preview-red", "branch": "preview"}, format="json").data
+        bug_agent.put(f"/api/agent/bugs/{first['id']}/blocked/", {"reason": "denylist"}, format="json")
+
+        cleared = bug_agent.put(f"{incident}preview-red/clear/", {}, format="json")
+        assert cleared.data == {"cleared": 1}
+        closed = BugReport.objects.get(id=first["id"])
+        assert closed.status == BugReport.Status.RESOLVED
+        assert closed.blocked_at is None
+
+        again = bug_agent.post(incident, {"kind": "preview-red", "branch": "preview"}, format="json").data
+        assert again["id"] != first["id"]
+        claim = bug_agent.put(f"/api/agent/bugs/{again['id']}/claim/", {}, format="json")
+        assert claim.status_code == status.HTTP_200_OK
+        assert bug_agent.put(f"{incident}preview-red/clear/", {}, format="json").data == {"cleared": 1}
+        assert bug_agent.put(f"{incident}preview-red/clear/", {}, format="json").data == {"cleared": 0}
+
 
 HANDOFF_ZIL_ENV = {"ZIL_BASE_URL": "http://zil.test", "ZIL_SERVICE_SECRET": "secret"}
 DIAGNOSIS = "server/controllers/opsClientsController.js:58 filtra sólo por la BU dueña"
