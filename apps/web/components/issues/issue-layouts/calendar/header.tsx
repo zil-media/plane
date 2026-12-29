@@ -15,6 +15,7 @@ import { ChevronLeftOutline, ChevronRightOutline } from "@makeplane/propel/icons
 import type { TSupportedFilterForUpdate } from "@plane/types";
 import { Row } from "@plane/blocks/layout";
 // components
+import { ZilShareMonthButton } from "@/components/zil-brand/share-month-button";
 import { ScheduleButton } from "@/components/zil-publications/schedule-button";
 // icons
 import { useCalendarView } from "@/hooks/store/use-calendar-view";
@@ -44,6 +45,8 @@ export const CalendarHeader = observer(function CalendarHeader(props: ICalendarH
   const calendarLayout = issuesFilterStore.issueFilters?.displayFilters?.calendar?.layout ?? "month";
 
   const { activeMonthDate, activeWeekDate } = issueCalendarView.calendarFilters;
+
+  const shownDate = calendarLayout === "month" ? activeMonthDate : activeWeekDate;
 
   const handlePrevious = () => {
     if (calendarLayout === "month") {
@@ -105,7 +108,7 @@ export const CalendarHeader = observer(function CalendarHeader(props: ICalendarH
   };
 
   return (
-    <Row className="mb-4 flex items-center justify-between gap-2">
+    <Row className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-1.5">
         <IconButton
           variant="ghost"
@@ -123,7 +126,8 @@ export const CalendarHeader = observer(function CalendarHeader(props: ICalendarH
         />
         <CalendarMonthsDropdown issuesFilterStore={issuesFilterStore} />
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <ZilShareMonthButton month={shownDate.getFullYear() * 12 + shownDate.getMonth()} />
         <ScheduleButton month={activeMonthDate.getFullYear() * 12 + activeMonthDate.getMonth()} />
         <Button variant="secondary" size="md" stretch="auto" label={t("common.today")} onClick={handleToday} />
         <CalendarOptionsDropdown issuesFilterStore={issuesFilterStore} updateFilters={updateFilters} />

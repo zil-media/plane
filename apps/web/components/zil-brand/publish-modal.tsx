@@ -15,6 +15,7 @@ import { Dialog, DialogContent } from "@makeplane/propel/components/dialog";
 import { CloseOutline } from "@makeplane/propel/icons";
 import { Loader } from "@plane/blocks/skeleton";
 import { setToast } from "@plane/blocks/toast";
+import type { TZilPublishResult } from "@plane/types";
 import { renderFormattedDate } from "@plane/utils";
 // services
 import { ZilBrandService } from "@/services/zil-brand.service";
@@ -25,25 +26,35 @@ type Props = {
   workspaceSlug: string;
   projectId: string;
   isOpen: boolean;
+  /** only the posts of this month (year * 12 + month), the one a calendar shows; all of them without it */
+  month?: number;
   /** what the client gets per post, for the note under the list */
   changeRounds: number;
   changeDays: number;
+  /** what changed in each post, for the page behind */
+  onPublished?: (posts: TZilPublishResult["posts"]) => void;
   onClose: () => void;
 };
 
 /**
- * "Publicar al cliente", a copy of Ops' transfer modal (cycles/transfer-issues-modal.tsx): the brand's
+ * "Compartir con el cliente", a copy of Ops' transfer modal (cycles/transfer-issues-modal.tsx): the brand's
  * posts in the works, in any state, the team ticks which to share now. The client sees them from then on,
- * gets one email, and their time for changes starts. Already shared ones show since when; a post without a video
+ * hears of all of them in one email, and their time for changes starts. Already shared ones show since when; a post without a video
  * or image says so.
  */
-export function ZilPublishModal({ workspaceSlug, projectId, isOpen, changeRounds, changeDays, onClose }: Props) {
+export function ZilPublishModal(props: Props) {
+  const { workspaceSlug, projectId, isOpen, month, changeRounds, changeDays, onPublished, onClose } = props;
   const { t } = useTranslation();
   const key = isOpen ? `ZIL_PUBLISH_${projectId}` : null;
   const { data, isLoading, mutate } = useSWR(key, () => zilBrandService.getPublishable(workspaceSlug, projectId));
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [publishing, setPublishing] = useState(false);
-  const posts = data?.posts ?? [];
+  const inMonth = (date: string | null) => {
+    if (month === undefined) return true;
+    const [year, monthOfYear] = (date ?? "").split("-").map(Number);
+    return year * 12 + monthOfYear - 1 === month;
+  };
+  const posts = (data?.posts ?? []).filter((post) => inMonth(post.target_date));
   // the ones that can still go out: already published ones stay ticked and locked
   const unpublished = posts.filter((post) => !post.published_at).map((post) => post.id);
   const allChosen = unpublished.length > 0 && unpublished.every((id) => chosen.has(id));
@@ -64,8 +75,9 @@ export function ZilPublishModal({ workspaceSlug, projectId, isOpen, changeRounds
   const publish = async () => {
     setPublishing(true);
     try {
-      const { published } = await zilBrandService.publishPosts(workspaceSlug, projectId, [...chosen]);
+      const { published, posts: changed } = await zilBrandService.publishPosts(workspaceSlug, projectId, [...chosen]);
       setToast({ type: "success", title: t("zil_brand.publish_done", { count: published }) });
+      onPublished?.(changed);
       await mutate();
       close();
     } catch {
@@ -85,7 +97,10 @@ export function ZilPublishModal({ workspaceSlug, projectId, isOpen, changeRounds
       <DialogContent size="md">
         <div className="flex flex-col gap-4 py-5">
           <div className="flex items-center justify-between px-5">
-            <h4 className="text-18 font-medium text-primary">{t("zil_brand.publish_title")}</h4>
+            <h4 className="text-18 font-medium text-primary">
+              {t("zil_brand.publish_title")}
+              {month !== undefined && ` · ${t(`zil_brand.board.month_${month % 12}`)} ${Math.floor(month / 12)}`}
+            </h4>
             <button type="button" onClick={close} aria-label={t("close")}>
               <CloseOutline className="h-4 w-4" />
             </button>

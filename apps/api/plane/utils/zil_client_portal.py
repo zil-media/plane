@@ -665,16 +665,19 @@ def _web_issue_url(project, issue):
     return f"{base}/{project.workspace.slug}/browse/{project.identifier}-{issue.sequence_id}/"
 
 
-def _clients_of(mapping):
-    return list(
-        ZilBrandClient.objects.filter(
-            brand_project=mapping,
-            kind=ZilBrandClient.CLIENT_KIND,
-            user__isnull=False,
-            user__is_active=True,
-            user__last_login_time__isnull=False,
-        ).values_list("email", flat=True)
+def client_accounts(mapping):
+    """The brand's clients who hear of things by email: those who signed in at least once."""
+    return ZilBrandClient.objects.filter(
+        brand_project=mapping,
+        kind=ZilBrandClient.CLIENT_KIND,
+        user__isnull=False,
+        user__is_active=True,
+        user__last_login_time__isnull=False,
     )
+
+
+def _clients_of(mapping):
+    return list(client_accounts(mapping).values_list("email", flat=True))
 
 
 def _portal_mapping(project_id):
@@ -749,42 +752,22 @@ def notify_team_of_client_comment(issue, comment, author):
         )
 
 
-def notify_clients_published(project, issues, portal):
-    """The team shared posts with the client, or asks for their yes: its clients get one email with all of them, the
-    rounds of changes they have and until when."""
-    from plane.utils.agent_pipeline import notify
+def notify_clients_published(project, issues, portal, actor_id):
+    """The team shared posts with the client, or asks for their yes: it goes in its clients' email of the
+    day, or in minutes when one of them would be late by then."""
+    from plane.utils.zil_client_email import POST, cannot_wait, tell_clients
 
     mapping = _portal_mapping(project.id)
     if mapping is None or not issues:
         return
-    days = portal.change_days
-    rounds = portal.change_rounds
-    terms = []
-    if rounds:
-        terms.append(f"{rounds} {'ronda' if rounds == 1 else 'rondas'} de cambios")
-    if days:
-        terms.append(f"{days} {'día hábil' if days == 1 else 'días hábiles'}")
-    link = portal_url(f"{project.id}" if len(issues) > 1 else f"{project.id}?post={issues[0].id}")
-    count = len(issues)
-    for email in _clients_of(mapping):
-        notify.send(
-            email,
-            f"Tenés {count} {'publicación' if count == 1 else 'publicaciones'} para revisar en {project.name}",
-            "Tenés publicaciones para revisar" if count > 1 else "Tenés una publicación para revisar",
-            [
-                "Hola,",
-                f"El equipo publicó en tu calendario de {project.name}:",
-                *[f"• {issue.name}" for issue in issues[:30]],
-                (
-                    f"Tenés {' y '.join(terms)} para pedir cambios."
-                    if terms
-                    else "Contanos qué te parece dejando tus cambios."
-                ),
-            ],
-            "Ver el calendario" if count > 1 else "Ver la publicación",
-            link,
-            signature=f"Equipo de {project.name}",
-        )
+    now = timezone.now()
+    reviews = {review.issue_id: review for review in ZilPostReview.objects.filter(issue__in=issues)}
+    urgent = any(
+        cannot_wait(now, issue.target_date, review_status(portal, reviews.get(issue.id), now)["deadline"])
+        for issue in issues
+        if simple_status(issue.state) != STATUS_PUBLISHED
+    )
+    tell_clients(mapping, POST, [issue.id for issue in issues], actor_id, urgent=urgent)
 
 
 def assign_if_unassigned(issues, user):
@@ -888,7 +871,7 @@ def open_missing_windows(project, user=None):
 def share_posts(portal, issue_ids, user):
     """Share the chosen items with the client, in whatever state they are and without moving them: each
     gets "Visible al cliente" and its time for changes starts now. What is already shared stays as it is.
-    Their clients get one email with all of them. Returns the newly shared items."""
+    It goes in their clients' email of the day. Returns the newly shared items."""
     project = portal.project
     fresh = []
     with transaction.atomic():
@@ -914,7 +897,7 @@ def share_posts(portal, issue_ids, user):
     # only the posts shared now: sharing an old one again changes nothing about who has it
     assign_if_unassigned(issues, user)
     if portal.enabled:
-        notify_clients_published(project, issues, portal)
+        notify_clients_published(project, issues, portal, user.id)
     return issues
 
 
@@ -1003,7 +986,7 @@ def _asked_for_approval(issue_id, epoch, actor_id):
     if ZilPostReview.objects.filter(issue_id=issue_id, started_at__lt=moved - JUST_TOLD).update(
         started_at=timezone.now(), updated_at=timezone.now()
     ):
-        notify_clients_published(portal.project, [issue], portal)
+        notify_clients_published(portal.project, [issue], portal, actor_id)
 
 
 def ask_again(portal, issue, user):
@@ -1024,33 +1007,18 @@ def ask_again(portal, issue, user):
         drop_approval(issue.id)
         move_item(issue, user, state_id=state.id)
     if portal.enabled and not told:
-        notify_clients_published(portal.project, [issue], portal)
+        notify_clients_published(portal.project, [issue], portal, user.id)
     return True
 
 
 def notify_clients_reply(issue, comment):
-    """The team answered with an external comment: the brand's clients get an email."""
-    from plane.utils.agent_pipeline import notify
+    """The team answered with an external comment: it goes in the brand's clients' email of the day."""
+    from plane.utils.zil_client_email import REPLY, tell_clients
 
     mapping = _portal_mapping(issue.project_id)
     if mapping is None or not is_visible(issue):
         return
-    project = mapping.project
-    link = portal_url(f"{project.id}?post={issue.id}")
-    for email in _clients_of(mapping):
-        notify.send(
-            email,
-            f"Te respondieron en {project.name}",
-            "El equipo te respondió",
-            [
-                "Hola,",
-                f"Hay una respuesta nueva en «{issue.name}»:",
-                comment_text(comment)[:600] or "(sin texto)",
-            ],
-            "Ver la respuesta",
-            link,
-            signature=f"Equipo de {project.name}",
-        )
+    tell_clients(mapping, REPLY, [comment.id], comment.actor_id)
 
 
 def _web_page_url(project, page):
@@ -1060,8 +1028,9 @@ def _web_page_url(project, page):
 
 def notify_page_comment(page, comment, author):
     """A comment on a "Cliente" folder page: from a client, the CMs and Responsable get an email; from
-    the team, the brand's clients do. Sent once the comment is saved."""
+    the team, it goes in the brand's clients' email of the day. Called once the comment is saved."""
     from plane.utils.agent_pipeline import notify
+    from plane.utils.zil_client_email import PAGE_REPLY, tell_clients
 
     project_id = comment.project_id
     mapping = _portal_mapping(project_id)
@@ -1083,17 +1052,7 @@ def notify_page_comment(page, comment, author):
                 _web_page_url(project, page),
             )
         return
-    link = portal_url(f"{project.id}?tab=documents&doc={page.id}")
-    for email in _clients_of(mapping):
-        notify.send(
-            email,
-            f"Te respondieron en {project.name}",
-            "El equipo te respondió",
-            ["Hola,", f"Hay una respuesta nueva en el documento «{page.name}»:", text],
-            "Ver la respuesta",
-            link,
-            signature=f"Equipo de {project.name}",
-        )
+    tell_clients(mapping, PAGE_REPLY, [comment.id], author.id)
 
 
 # --- rounds of changes ---------------------------------------------------------------------------

@@ -47,11 +47,9 @@ from plane.utils.zil_script_ai import carry_auto_title, fill_details, keep_fille
 from plane.utils.zil_client_portal import (
     FORMAT_LABELS,
     NETWORK_LABELS,
-    _clients_of,
     _portal_mapping,
     _team_to_notify,
     assign_if_unassigned,
-    portal_url,
     review_status,
 )
 
@@ -857,37 +855,18 @@ def _write(script, content, code, script_date, seen, user, record, window):
         keep_approval(script, before, user)
 
 
-def notify_clients_scripts(project, batch, count):
-    """The team sent scripts: the brand's clients get one email with the batch."""
-    from plane.utils.agent_pipeline import notify
+def notify_clients_scripts(project, scripts, actor_id):
+    """The team sent scripts: they go in the brand's clients' email of the day, or in minutes when one of
+    them would be late by then."""
+    from plane.utils.zil_client_email import SCRIPT, cannot_wait, tell_clients
 
     mapping = _portal_mapping(project.id)
-    if mapping is None or not count:
+    if mapping is None or not scripts:
         return
-    portal = ZilClientPortal.objects.filter(project=project).first()
-    terms = []
-    if portal and portal.change_rounds:
-        rounds = portal.change_rounds
-        terms.append(f"{rounds} {'ronda' if rounds == 1 else 'rondas'} de cambios por guion")
-    if portal and portal.change_days:
-        days = portal.change_days
-        terms.append(f"{days} {'día hábil' if days == 1 else 'días hábiles'}")
-    link = portal_url(f"{project.id}?scripts={batch.id}")
-    for email in _clients_of(mapping):
-        notify.send(
-            email,
-            f"Tenés {count} {'guion' if count == 1 else 'guiones'} para revisar en {project.name}",
-            "Tenés guiones para revisar",
-            [
-                "Hola,",
-                f"El equipo te mandó «{batch.title}» de {project.name}.",
-                "Los revisás de a uno: aprobás, pedís cambios sobre la frase puntual o descartás.",
-                f"Tenés {' y '.join(terms)}." if terms else "Contanos qué te parece cada uno.",
-            ],
-            "Revisar los guiones",
-            link,
-            signature=f"Equipo de {project.name}",
-        )
+    portal = ZilClientPortal.objects.select_related("project__workspace").get(project=project)
+    now = timezone.now()
+    urgent = any(cannot_wait(now, s.issue.target_date, window(portal, s)["deadline"]) for s in scripts)
+    tell_clients(mapping, SCRIPT, [script.id for script in scripts], actor_id, urgent=urgent)
 
 
 def _name_untitled(batch, ids, user):
@@ -934,7 +913,7 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
     _name_untitled(batch, ids, user)
     now = timezone.now()
     sent = 0
-    sent_issues = []
+    sent_scripts = []
     reviews = []
     with transaction.atomic():
         scripts = (
@@ -999,7 +978,7 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
                 else:
                     verdict.delete(soft=False)
             sent += 1
-            sent_issues.append(script.issue)
+            sent_scripts.append(script)
             if script.id in checks:
                 reviews.append(checks[script.id])
         # sent while the agent was still on them
@@ -1007,9 +986,9 @@ def send_scripts(batch, script_ids, user, seen=None, window=""):
         if to_fix and not sent and not any(count for reason, count in stayed.items() if reason != "to_fix"):
             raise ScriptError("The client's comments come first", code="comments_open")
     # the post the client will read about has someone in charge: whoever sent it, unless it has one
-    assign_if_unassigned(sent_issues, user)
+    assign_if_unassigned([script.issue for script in sent_scripts], user)
     if sent:
-        notify_clients_scripts(project, batch, sent)
+        notify_clients_scripts(project, sent_scripts, user.id)
     for asked in freed:
         rest_of(asked, project.id)
     return sent, stayed

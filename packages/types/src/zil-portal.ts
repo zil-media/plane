@@ -240,6 +240,12 @@ export type TZilPublishablePost = {
   published_at: string | null;
 };
 
+/** What sharing several posts did: how many were new, and how each of those is now. */
+export type TZilPublishResult = {
+  published: number;
+  posts: Record<string, Pick<TZilShareResult, "label_ids" | "assignee_ids">>;
+};
+
 /** What sharing a post with the client would do, for its dialog. */
 export type TZilSharePreview = {
   shared: boolean;

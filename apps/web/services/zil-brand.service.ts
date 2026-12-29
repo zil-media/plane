@@ -14,6 +14,7 @@ import type {
   TZilPortalSettings,
   TZilPostClientActivity,
   TZilPublishablePost,
+  TZilPublishResult,
   TZilSharePreview,
   TZilShareResult,
   TZilVideoAlerts,
@@ -265,7 +266,7 @@ export class ZilBrandService extends APIService {
       });
   }
 
-  /** The posts the client sees and the ones in the works they don't (for "Publicar al cliente"). */
+  /** The posts the client sees and the ones in the works they don't (for "Compartir con el cliente"). */
   async getPublishable(workspaceSlug: string, projectId: string): Promise<{ posts: TZilPublishablePost[] }> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/publish/`)
       .then((response) => response?.data)
@@ -274,8 +275,8 @@ export class ZilBrandService extends APIService {
       });
   }
 
-  /** Publish the chosen posts to the brand's clients (they get one email). */
-  async publishPosts(workspaceSlug: string, projectId: string, issueIds: string[]): Promise<{ published: number }> {
+  /** Share the chosen posts with the brand's clients (they go in one email). */
+  async publishPosts(workspaceSlug: string, projectId: string, issueIds: string[]): Promise<TZilPublishResult> {
     return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/publish/`, {
       issue_ids: issueIds,
     })

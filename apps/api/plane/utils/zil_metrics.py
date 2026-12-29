@@ -43,6 +43,7 @@ from plane.db.models import (
     UsageDay,
     WorkspaceMember,
 )
+from plane.utils.zil_client_email import CLIENT
 
 TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 STALE_DAYS = 14
@@ -566,9 +567,11 @@ def compute_workspace_metrics(workspace, since, until):
 
     human_notes = [n for n in work.notes if n["receiver_id"] in humans]
     read_notes = [n for n in human_notes if n["read_at"]]
-    emails = EmailNotificationLog.objects.filter(
-        entity_identifier__in=issue_ids, sent_at__gte=start, sent_at__lt=end
-    ).count()
+    emails = (
+        EmailNotificationLog.objects.filter(entity_identifier__in=issue_ids, sent_at__gte=start, sent_at__lt=end)
+        .exclude(entity=CLIENT)
+        .count()
+    )
 
     interactions = {
         "comments": len(window_comments),

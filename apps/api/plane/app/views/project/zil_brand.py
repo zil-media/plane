@@ -610,13 +610,23 @@ class ZilProjectPortalEndpoint(BaseAPIView):
         return Response(serialize_portal(mapping, portal), status=status.HTTP_200_OK)
 
 
+def _as_shared(issue):
+    """What sharing changes in an item (it may have assigned the sharer): the list shows it without a reload."""
+    from plane.db.models import IssueAssignee
+    from plane.utils.zil_client_portal import _label_ids
+
+    assignees = IssueAssignee.objects.filter(issue_id=issue.id).values_list("assignee_id", flat=True)
+    return {"label_ids": _label_ids(issue.id), "assignee_ids": [str(pk) for pk in assignees]}
+
+
 class ZilProjectPublishEndpoint(BaseAPIView):
-    """Share several posts with the brand's clients at once, from the Marca tab ("Publicar al cliente").
+    """Share several posts with the brand's clients at once ("Compartir con el cliente", on the Marca tab and
+    on the calendar).
 
     GET → {"posts": [...]}: the posts the client sees (`published_at`: since when) and the ones still in
     the works that they don't, and whether each has a video or an image to show. POST {issue_ids} →
     shares the chosen ones (the client sees them from then on, their window for changes opens, and the
-    clients get one email) → {"published": n}.
+    clients hear of all of them in one email) → {"published": n, "posts": {id: {"label_ids", "assignee_ids"}}}.
     """
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
@@ -683,7 +693,10 @@ class ZilProjectPublishEndpoint(BaseAPIView):
         except ValueError:
             return Response({"issue_ids": "Unknown posts"}, status=status.HTTP_400_BAD_REQUEST)
         fresh = share_posts(portal, issue_ids, request.user)
-        return Response({"published": len(fresh)}, status=status.HTTP_200_OK)
+        return Response(
+            {"published": len(fresh), "posts": {str(issue.id): _as_shared(issue) for issue in fresh}},
+            status=status.HTTP_200_OK,
+        )
 
 
 class ZilProjectPostShareEndpoint(BaseAPIView):
@@ -708,19 +721,9 @@ class ZilProjectPostShareEndpoint(BaseAPIView):
 
     @staticmethod
     def _answer(issue):
-        from plane.db.models import IssueAssignee
-        from plane.utils.zil_client_portal import _label_ids, is_visible
+        from plane.utils.zil_client_portal import is_visible
 
-        # sharing may have assigned the sharer: the list shows it without a reload
-        assignees = IssueAssignee.objects.filter(issue_id=issue.id).values_list("assignee_id", flat=True)
-        return Response(
-            {
-                "shared": is_visible(issue),
-                "label_ids": _label_ids(issue.id),
-                "assignee_ids": [str(pk) for pk in assignees],
-            },
-            status=status.HTTP_200_OK,
-        )
+        return Response({"shared": is_visible(issue), **_as_shared(issue)}, status=status.HTTP_200_OK)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id, issue_id):
