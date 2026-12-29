@@ -181,10 +181,14 @@ trabajo", "estado", "proyecto" no aparecen).
    ("Diseño", "Edición"…). **Compartir no depende del estado** (2026-12-29): lo que está marcado
    "Visible al cliente" se ve, en cualquier estado (también lo cancelado), y deja de verse con "Dejar de
    compartir". Mover el estado ni comparte ni frena; pasar una compartida a "Aprobación cliente" le pide
-   el OK al cliente (mail y su tiempo para cambios desde ese momento).
+   el OK al cliente (su tiempo para cambios corre desde ese momento, sin mail).
 5. **Avisos** desde la tarea de actividad (`dispatch_portal_events`), así salen sin importar por dónde
    se hizo el cambio (web, API, MCP): comentario de cliente → notificación y mail a CMs y Responsable;
-   comentario externo del equipo o paso a "Aprobación cliente" → mail a los clientes que ya entraron.
+   comentario externo del equipo → mail a los clientes que ya entraron.
+   **Al cliente, nunca un mail por publicación** (2026-12-29, `plane.utils.zil_client_email`): el equipo
+   comparte el mes desde el calendario y le avisa con «Notificar al cliente». La primera vez dice «Ya tenés el
+   calendario de enero listo para revisar»; sumar o corregir después no manda nada, salvo que lo marquen, y ese
+   mail dice qué cambió. Guiones y respuestas van en un mail por tanda, 10 minutos después de lo último.
 6. **Backfill:** cada marca recibe el contenido en su próximo roster; `manage.py
 zil_seed_brand_content` lo hace para todas de una vez. Los portales quedan apagados hasta que el
    equipo los activa en la hoja Marca (al activarlo se invita a cada cliente).

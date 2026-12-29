@@ -15,6 +15,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from plane.db.models import (
+    EmailNotificationLog,
     Issue,
     IssueAssignee,
     IssueComment,
@@ -215,8 +216,10 @@ class TestTeam:
 
         statuses = {s["id"]: s["status"] for s in response.data["scripts"]}
         assert statuses == {ready["id"]: "review", batch["scripts"][1]["id"]: "draft"}
-        to = [call.kwargs.get("to") or call.args[0] for call in emails.call_args_list]
-        assert len(emails.call_args_list) == 1 and "cliente@kfc.test" in str(to)
+        # in the email of the batch, not at once
+        assert not emails.called
+        news = EmailNotificationLog.objects.get(entity="client_portal")
+        assert (news.receiver.email, str(news.entity_identifier)) == ("cliente@kfc.test", ready["id"])
 
     @pytest.mark.django_db
     def test_with_the_portal_off_nothing_is_sent(self, workspace, kfc, cm):

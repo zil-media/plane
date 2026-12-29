@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { format, parseISO, startOfMonth } from "date-fns";
+import { format, isValid, parseISO, startOfMonth } from "date-fns";
 import { min, orderBy } from "lodash-es";
 import { observer } from "mobx-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -42,7 +42,12 @@ const PortalBrandPage = observer(function PortalBrandPage() {
   const documentId = searchParams.get("doc");
   const scriptsId = searchParams.get("scripts");
   const tab: TTab = searchParams.get("tab") === "documents" || documentId ? "documents" : "calendar";
-  const [month, setMonth] = useState(() => startOfMonth(new Date()));
+  // the month of the calendar an email is about
+  const [askedMonth] = useState(() => {
+    const asked = parseISO(`${searchParams.get("month") ?? ""}-01`);
+    return isValid(asked) ? asked : null;
+  });
+  const [month, setMonth] = useState(() => askedMonth ?? startOfMonth(new Date()));
   // the welcome tour: once on a client's first visit (skippable), and again from "Guía"
   const profile = useUserProfile();
   const [touring, setTouring] = useState(false);
@@ -76,7 +81,7 @@ const PortalBrandPage = observer(function PortalBrandPage() {
   // the calendar opens on the current month; if that one is empty but posts wait for review, it opens
   // on the month of the earliest of them instead. Only on the first response: after that the client
   // moves between months on their own.
-  const openedOnFirstResponse = useRef(false);
+  const openedOnFirstResponse = useRef(!!askedMonth);
   useEffect(() => {
     if (!posts || openedOnFirstResponse.current) return;
     openedOnFirstResponse.current = true;

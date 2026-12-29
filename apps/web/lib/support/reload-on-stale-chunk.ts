@@ -25,9 +25,11 @@ function lastReloadAt(): number {
 export function installStaleChunkReload() {
   if (installed || typeof window === "undefined") return;
   installed = true;
-  window.addEventListener("vite:preloadError", (event) => {
+  // Never preventDefault() here: Vite would then resolve the failed import with `undefined` instead
+  // of rejecting, and whoever awaits it (react-router's route modules, React.lazy) crashes reading
+  // that `undefined` while the reload is still on its way.
+  window.addEventListener("vite:preloadError", () => {
     if (Date.now() - lastReloadAt() < MIN_INTERVAL_MS) return;
-    event.preventDefault();
     try {
       window.sessionStorage.setItem(LAST_RELOAD_KEY, String(Date.now()));
     } catch {

@@ -13,7 +13,8 @@ import type {
   TZilClientAssetKind,
   TZilPortalSettings,
   TZilPostClientActivity,
-  TZilPublishablePost,
+  TZilPublishable,
+  TZilPublishResult,
   TZilSharePreview,
   TZilShareResult,
   TZilVideoAlerts,
@@ -265,8 +266,8 @@ export class ZilBrandService extends APIService {
       });
   }
 
-  /** The posts the client sees and the ones in the works they don't (for "Publicar al cliente"). */
-  async getPublishable(workspaceSlug: string, projectId: string): Promise<{ posts: TZilPublishablePost[] }> {
+  /** The posts the client sees and the ones in the works they don't (for "Compartir con el cliente"). */
+  async getPublishable(workspaceSlug: string, projectId: string): Promise<TZilPublishable> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/publish/`)
       .then((response) => response?.data)
       .catch((error) => {
@@ -274,10 +275,16 @@ export class ZilBrandService extends APIService {
       });
   }
 
-  /** Publish the chosen posts to the brand's clients (they get one email). */
-  async publishPosts(workspaceSlug: string, projectId: string, issueIds: string[]): Promise<{ published: number }> {
+  /** Share the chosen posts with the brand's clients, and email them about the calendar of `notify` ("2027-01"). */
+  async publishPosts(
+    workspaceSlug: string,
+    projectId: string,
+    issueIds: string[],
+    notify?: string
+  ): Promise<TZilPublishResult> {
     return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/publish/`, {
       issue_ids: issueIds,
+      notify,
     })
       .then((response) => response?.data)
       .catch((error) => {
@@ -285,7 +292,7 @@ export class ZilBrandService extends APIService {
       });
   }
 
-  /** Who would hear of this post if it were shared, and what it lacks. */
+  /** Whether this post is shared, and what it lacks. */
   async getSharePreview(workspaceSlug: string, projectId: string, issueId: string): Promise<TZilSharePreview> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/zil-portal/posts/${issueId}/share/`)
       .then((response) => response?.data)

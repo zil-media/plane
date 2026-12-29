@@ -23,7 +23,7 @@ type Pending = {
 
 /**
  * "¿Compartir con el cliente?": asked by a post's share button and its menu (hooks/use-zil-client-sharing).
- * Names who gets the email and warns, without blocking, about what the post lacks. Mounted once, in the
+ * Says that no email goes out for one post and warns, without blocking, about what it lacks. Mounted once, in the
  * workspace layout.
  */
 export function ZilShareWithClientDialog() {
@@ -80,11 +80,7 @@ export function ZilShareWithClientDialog() {
         preview && (
           <>
             <span className="block">{t("zil_brand.share_intro")}</span>
-            <span className="mt-2 block break-words">
-              {preview.clients.length > 0
-                ? t("zil_brand.share_clients", { clients: preview.clients.join(", ") })
-                : t("zil_brand.share_no_clients")}
-            </span>
+            <span className="mt-2 block">{t("zil_brand.share_no_mail")}</span>
             <span className="mt-2 block">
               {t("zil_brand.share_terms", { rounds: preview.change_rounds, days: preview.change_days })}
             </span>

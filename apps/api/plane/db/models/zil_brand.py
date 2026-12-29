@@ -329,6 +329,9 @@ class ZilClientPortal(BaseModel):
     script_approver = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    # the months whose calendar the clients were told of: {"2027-01": {"at": when, "posts": {id: print of
+    # what they saw}}}, to say what changed the next time (plane.utils.zil_client_email)
+    told_months = models.JSONField(default=dict, db_default=models.Value({}, models.JSONField()))
 
     class Meta:
         verbose_name = "Zil Client Portal"

@@ -17,7 +17,9 @@ let installed = false;
 const IGNORED = [
   /ResizeObserver loop/i,
   /Failed to fetch dynamically imported module/i,
+  /error loading dynamically imported module/i,
   /Importing a module script failed/i,
+  /Unable to preload CSS/i,
   /ChunkLoadError/i,
   // Firefox's parse-time message for a stale/mismatched route chunk served by a legacy
   // Workbox worker that hasn't unregistered itself yet (see retire-service-worker.ts) —
