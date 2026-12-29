@@ -11,6 +11,19 @@ const PNG_SIGNATURE = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52,
 ]);
 
+const CFB_SIGNATURE = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...Array<number>(504).fill(0)]);
+const AVI_SIGNATURE = new TextEncoder().encode("RIFF\0\0\0\0AVI LIST");
+// ASF header object followed by a stream properties object of the video media type
+const ASF_SIGNATURE = Uint8Array.from(
+  (
+    "3026b2758e66cf11a6d900aa0062ce6c1e00000000000000000000000102" +
+    "9107dcb7b7a9cf118ee600c00c2053654e00000000000000" +
+    "c0ef19bc4d5bcf11a8fd00805f5c442b" +
+    "00".repeat(64)
+  ).match(/../g) ?? [],
+  (hex) => parseInt(hex, 16)
+);
+
 describe("getFileMetaDataForUpload", () => {
   it.each([
     ["sample.txt", "plain text\n", "text/plain"],
@@ -20,6 +33,13 @@ describe("getFileMetaDataForUpload", () => {
     ["NOTES.MARKDOWN", "# Title", "text/markdown"],
     ["README", "Project readme\n", "text/plain"],
     ["empty.txt", "", "text/plain"],
+    ["logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>', "image/svg+xml"],
+    ["feed.xml", "<feed/>", "text/xml"],
+    ["styles.css", "a { color: red; }", "text/css"],
+    ["script.js", "const a = 1;", "text/javascript"],
+    ["dump.sql", "select 1;", "application/x-sql"],
+    ["scene.gltf", '{"asset": {"version": "2.0"}}', "model/gltf+json"],
+    ["model.obj", "v 0.0 0.0 0.0\n", "application/octet-stream"],
     ["unicode.txt", "héllo wörld ✓", "text/plain"],
   ])("detects %s as %s from its extension when the content is text", async (name, content, expected) => {
     const file = new File([content], name, { type: "" });
@@ -36,6 +56,23 @@ describe("getFileMetaDataForUpload", () => {
   it("prefers the content signature over the extension", async () => {
     const file = new File([PNG_SIGNATURE], "image.txt", { type: "text/plain" });
     expect((await getFileMetaDataForUpload(file)).type).toBe("image/png");
+  });
+
+  it.each([
+    ["brief.doc", CFB_SIGNATURE, "application/msword"],
+    ["BUDGET.XLS", CFB_SIGNATURE, "application/vnd.ms-excel"],
+    ["deck.ppt", CFB_SIGNATURE, "application/vnd.ms-powerpoint"],
+    ["diagram.vsd", CFB_SIGNATURE, "application/vnd.visio"],
+    ["clip.avi", AVI_SIGNATURE, "video/x-msvideo"],
+    ["clip.wmv", ASF_SIGNATURE, "video/x-ms-wmv"],
+  ])("reports %s under the MIME type the API accepts", async (name, bytes, expected) => {
+    const file = new File([bytes], name, { type: "" });
+    expect((await getFileMetaDataForUpload(file)).type).toBe(expected);
+  });
+
+  it("keeps the detected type of a container whose extension is not a known format", async () => {
+    const file = new File([CFB_SIGNATURE], "setup.msi", { type: "" });
+    expect((await getFileMetaDataForUpload(file)).type).toBe("application/x-cfb");
   });
 
   it.each([

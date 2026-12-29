@@ -63,6 +63,16 @@ export const generateFileUploadPayload = (signedURLResponse: TFileSignedURLRespo
 };
 
 /**
+ * @description Lowercased extension of a filename, or empty string when it has none
+ * @param {string} filename
+ * @returns {string}
+ */
+const getFileExtension = (filename: string): string => {
+  const parts = filename.split(".");
+  return parts.length > 1 ? (parts.pop()?.toLowerCase() ?? "") : "";
+};
+
+/**
  * @description Detect MIME type from file signature using file-type library
  * @param {File} file
  * @returns {Promise<string>} detected MIME type or empty string if unknown
@@ -81,12 +91,40 @@ const detectMimeTypeFromSignature = async (file: File): Promise<string> => {
   }
 };
 
+const ASF_MIME_TYPES_BY_EXTENSION = new Map<string, string>([["wmv", "video/x-ms-wmv"]]);
+
+/**
+ * Signatures that file-type reports under a container or alternative name the API does not list,
+ * mapped by extension to the MIME type the API accepts for that format (ATTACHMENT_MIME_TYPES)
+ */
+const API_MIME_TYPES_BY_SIGNATURE = new Map<string, Map<string, string>>([
+  [
+    "application/x-cfb",
+    new Map([
+      ["doc", "application/msword"],
+      ["xls", "application/vnd.ms-excel"],
+      ["ppt", "application/vnd.ms-powerpoint"],
+      ["vsd", "application/vnd.visio"],
+    ]),
+  ],
+  ["video/vnd.avi", new Map([["avi", "video/x-msvideo"]])],
+  ["video/x-ms-asf", ASF_MIME_TYPES_BY_EXTENSION],
+  ["application/vnd.ms-asf", ASF_MIME_TYPES_BY_EXTENSION],
+]);
+
 const TEXT_MIME_TYPES_BY_EXTENSION = new Map<string, string>([
   ["txt", "text/plain"],
   ["csv", "text/csv"],
   ["json", "application/json"],
   ["md", "text/markdown"],
   ["markdown", "text/markdown"],
+  ["svg", "image/svg+xml"],
+  ["xml", "text/xml"],
+  ["css", "text/css"],
+  ["js", "text/javascript"],
+  ["sql", "application/x-sql"],
+  ["gltf", "model/gltf+json"],
+  ["obj", "application/octet-stream"],
 ]);
 
 const TEXT_CONTROL_BYTES = new Set([0x09, 0x0a, 0x0c, 0x0d]);
@@ -111,8 +149,7 @@ const isPlainTextContent = async (file: File): Promise<boolean> => {
  * @returns {Promise<string>} MIME type, or empty string when the file is not a recognised text file
  */
 const detectTextMimeType = async (file: File): Promise<string> => {
-  const parts = file.name.split(".");
-  const extension = parts.length > 1 ? (parts.pop()?.toLowerCase() ?? "") : "";
+  const extension = getFileExtension(file.name);
   const mimeType = extension ? (TEXT_MIME_TYPES_BY_EXTENSION.get(extension) ?? "") : "text/plain";
   if (!mimeType) return "";
   return (await isPlainTextContent(file)) ? mimeType : "";
@@ -134,7 +171,7 @@ const validateAndDetectFileType = async (file: File): Promise<string> => {
   try {
     const signatureType = await detectMimeTypeFromSignature(file);
     if (signatureType) {
-      return signatureType;
+      return API_MIME_TYPES_BY_SIGNATURE.get(signatureType)?.get(getFileExtension(file.name)) ?? signatureType;
     }
   } catch (_error) {
     console.warn("Error detecting file type from signature:", _error);
