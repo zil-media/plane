@@ -42,14 +42,17 @@ export const IssueZilClientSharing = observer(function IssueZilClientSharing(pro
   };
 
   return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="md"
-      stretch="auto"
-      label={shared ? t("zil_brand.hide_from_client") : t("zil_brand.show_to_client")}
-      onClick={() => void handleClick()}
-      disabled={loading}
-    />
+    // on a phone the header has no room for it: the post's menu has the same action
+    <div className="hidden sm:block">
+      <Button
+        type="button"
+        variant="secondary"
+        size="md"
+        stretch="auto"
+        label={shared ? t("zil_brand.hide_from_client") : t("zil_brand.show_to_client")}
+        onClick={() => void handleClick()}
+        disabled={loading}
+      />
+    </div>
   );
 });

@@ -32,12 +32,8 @@ export const useZilClientSharing = (issue: TIssue | undefined, workspaceSlug: st
   const { t } = useTranslation();
   const { mutate } = useSWRConfig();
   const { getProjectLabels } = useLabel();
-  const {
-    activity: { fetchActivities },
-  } = useIssueDetail();
-  const {
-    issues: { updateIssue },
-  } = useIssues(EIssuesStoreType.PROJECT);
+  const { activity } = useIssueDetail();
+  const { issues } = useIssues(EIssuesStoreType.PROJECT);
   const label = getProjectLabels(issue?.project_id)?.find((item) => item.name.trim().toLowerCase() === VISIBLE_LABEL);
   const shared = !!label && (issue?.label_ids ?? []).includes(label.id);
 
@@ -47,8 +43,8 @@ export const useZilClientSharing = (issue: TIssue | undefined, workspaceSlug: st
     const { id, project_id: projectId } = issue;
     // the server already changed it: show it, without sending it again
     const show = async ({ label_ids, assignee_ids }: TZilShareResult) => {
-      await updateIssue(workspaceSlug, projectId, id, { label_ids, assignee_ids }, false);
-      void fetchActivities(workspaceSlug, projectId, id);
+      await issues.updateIssue(workspaceSlug, projectId, id, { label_ids, assignee_ids }, false);
+      void activity.fetchActivities(workspaceSlug, projectId, id);
       void mutate(`ZIL_POST_CLIENT_ACTIVITY_${projectId}_${id}`);
     };
     try {

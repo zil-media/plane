@@ -2598,12 +2598,11 @@ class TestShareWithClient:
     def test_the_migration_starts_the_time_of_what_was_marked_and_never_sent(self, kfc):
         from importlib import import_module
 
-        from django.db import connection
-        from django.db.migrations.executor import MigrationExecutor
+        from django.apps import apps as current
+        from django.db.migrations.state import ProjectState
 
-        # the models as the migration gets them, not today's (they lack their managers)
-        node = ("db", "0163_zil_shared_posts_window")
-        apps = MigrationExecutor(connection).loader.project_state([node]).apps
+        # the models as a migration gets them, not today's (they lack their managers)
+        apps = ProjectState.from_apps(current).apps
         project = kfc.project
         marked = item(project, "Marcada", published=False)
         sent = item(project, "Enviada")
