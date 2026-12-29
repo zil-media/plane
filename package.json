@@ -34,6 +34,9 @@
     ],
     "*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}": [
       "pnpm exec oxlint --fix --deny-warnings"
+    ],
+    "*.py": [
+      "sh .husky/ruff-staged.sh"
     ]
   },
   "engines": {
