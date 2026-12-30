@@ -766,23 +766,27 @@ class IssueViewSet(BaseViewSet):
             return Response(status=status.HTTP_204_NO_CONTENT)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @allow_permission([ROLE.ADMIN], creator=True, model=Issue)
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER], creator=True, model=Issue)
     def destroy(self, request, slug, project_id, pk=None):
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
         held = refusal(family(issue.id), DELETE)
         if held:
             return Response(held, status=status.HTTP_409_CONFLICT)
 
-        # Only admins may delete work items they did not create, through the sub-work-item cascade too
-        is_admin = (
+        # Guests may not delete work items they did not create, through the sub-work-item cascade either
+        can_delete_any = (
             ProjectMember.objects.filter(
-                workspace__slug=slug, project_id=project_id, member=request.user, is_active=True, role=ROLE.ADMIN.value
+                workspace__slug=slug,
+                project_id=project_id,
+                member=request.user,
+                is_active=True,
+                role__in=[ROLE.ADMIN.value, ROLE.MEMBER.value],
             ).exists()
             or WorkspaceMember.objects.filter(
                 workspace__slug=slug, member=request.user, is_active=True, role=ROLE.ADMIN.value
             ).exists()
         )
-        if not is_admin:
+        if not can_delete_any:
             detach_sub_issues_not_created_by(issue.id, request.user.id)
 
         issue.delete()

@@ -9,7 +9,7 @@ def detach_sub_issues_not_created_by(issue_id, user_id):
     """Detach the sub-work items under ``issue_id`` that ``user_id`` did not create.
 
     Deleting a work item soft-deletes its whole sub-work-item tree. Members can re-parent any work
-    item, so a creator who is not a project admin could otherwise delete other people's work items by
+    item, so a creator who may only delete their own could otherwise delete other people's work items by
     nesting them under their own. A detached item keeps its own sub-work items.
     """
     seen = {issue_id}
