@@ -55,14 +55,14 @@ export const DeleteIssueModal = observer(function DeleteIssueModal(props: Props)
   const projectDetails = getProjectById(issue?.project_id);
   const isIssueCreator = issue?.created_by === currentUser?.id;
 
-  const canPerformProjectAdminActions = allowPermissions(
-    [EUserPermissions.ADMIN],
+  const canDeleteAnyIssue = allowPermissions(
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
     EUserPermissionsLevel.PROJECT,
     workspaceSlug?.toString(),
     projectDetails?.id
   );
 
-  const authorized = isIssueCreator || canPerformProjectAdminActions;
+  const authorized = isIssueCreator || canDeleteAnyIssue;
 
   const onClose = () => {
     setIsDeleting(false);

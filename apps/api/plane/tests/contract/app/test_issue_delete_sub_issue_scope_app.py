@@ -4,9 +4,9 @@
 
 """Deleting a work item only takes down the sub-work items its deleter may delete.
 
-Members can set the parent of any work item and may delete the ones they created, and deleting an
-item soft-deletes its whole sub-work-item tree. A member could therefore nest other people's work
-items under their own and delete them all with one DELETE.
+Project admins and members may delete any work item of the project. Guests, and creators going through
+the public API, may only delete the ones they created; deleting an item soft-deletes its whole
+sub-work-item tree, so other people's work items nested under theirs are detached instead.
 """
 
 from unittest import mock
@@ -77,8 +77,48 @@ def alive(issue):
 @pytest.mark.contract
 @pytest.mark.django_db
 class TestIssueDeleteSubIssueScope:
-    def test_member_delete_keeps_other_peoples_sub_issues(self, workspace, project, state):
-        attacker = make_user(workspace, project, role=15)
+    def test_member_deletes_an_item_someone_else_created(self, workspace, project, state):
+        member = make_user(workspace, project, role=15)
+        author = make_user(workspace, project, role=15)
+        parent = make_issue(project, state, author)
+        child = make_issue(project, state, author, parent=parent)
+
+        response = client_for(member).delete(delete_url(project, parent))
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert not alive(parent) and not alive(child)
+
+    def test_guest_cannot_delete_an_item_someone_else_created(self, workspace, project, state):
+        guest = make_user(workspace, project, role=5)
+        issue = make_issue(project, state, make_user(workspace, project, role=15))
+
+        response = client_for(guest).delete(delete_url(project, issue))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert alive(issue)
+
+    def test_member_of_another_project_cannot_delete(self, workspace, project, state):
+        other = Project.objects.create(name="Other", identifier="OTH", workspace=workspace)
+        outsider = make_user(workspace, other, role=15)
+        issue = make_issue(project, state, make_user(workspace, project, role=15))
+
+        response = client_for(outsider).delete(delete_url(project, issue))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert alive(issue)
+
+    def test_removed_member_cannot_delete(self, workspace, project, state):
+        removed = make_user(workspace, project, role=15)
+        ProjectMember.objects.filter(project=project, member=removed).update(is_active=False)
+        issue = make_issue(project, state, make_user(workspace, project, role=15))
+
+        response = client_for(removed).delete(delete_url(project, issue))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert alive(issue)
+
+    def test_guest_delete_keeps_other_peoples_sub_issues(self, workspace, project, state):
+        attacker = make_user(workspace, project, role=5)
         victim = make_user(workspace, project, role=15)
         mine = make_issue(project, state, attacker)
         own_child = make_issue(project, state, attacker, parent=mine)
