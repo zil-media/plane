@@ -203,7 +203,9 @@ export const updateToast = (id: string, props: SetToastProps): void => {
  * Returns `void` (not the promise) so call sites stay plain statements.
  */
 export const setPromiseToast = <TData>(promise: Promise<TData>, options: PromiseToastOptions<TData>): void => {
-  void toastManager.promise(promise, {
+  // The manager hands back a promise that rejects again after showing the error toast. Nobody else holds it, so
+  // without a catch every failure already on screen also surfaces as an unhandled rejection.
+  const shown = toastManager.promise(promise, {
     loading: {
       title: options.loading ?? DEFAULT_LOADING_TITLE,
       ...timeoutFor("loading"),
@@ -223,6 +225,7 @@ export const setPromiseToast = <TData>(promise: Promise<TData>, options: Promise
       data: toastDataFor("error", options.error.actionItems?.(error)),
     }),
   });
+  shown.catch(() => undefined);
 };
 
 /** Closes the toast with the given id. */

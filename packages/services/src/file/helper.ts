@@ -5,7 +5,7 @@
  */
 
 // external imports
-import { fileTypeFromBuffer } from "file-type";
+import { fileTypeFromBlob, fileTypeFromBuffer } from "file-type";
 // plane imports
 import type { TFileMetaDataLite, TFileSignedURLResponse } from "@plane/types";
 import { DANGEROUS_EXTENSIONS } from "@plane/constants";
@@ -91,6 +91,20 @@ const detectMimeTypeFromSignature = async (file: File): Promise<string> => {
   }
 };
 
+/**
+ * @description Detect MIME type reading past the first 4KB, for formats that keep what identifies them further in
+ * (a TIFF usually has its directory at the end). Reads the file in slices, never whole into memory
+ * @param {File} file
+ * @returns {Promise<string>} detected MIME type or empty string if unknown
+ */
+const detectMimeTypeFromWholeFile = async (file: File): Promise<string> => {
+  try {
+    return (await fileTypeFromBlob(file))?.mime ?? "";
+  } catch {
+    return "";
+  }
+};
+
 const ASF_MIME_TYPES_BY_EXTENSION = new Map<string, string>([["wmv", "video/x-ms-wmv"]]);
 
 /**
@@ -110,7 +124,38 @@ const API_MIME_TYPES_BY_SIGNATURE = new Map<string, Map<string, string>>([
   ["video/vnd.avi", new Map([["avi", "video/x-msvideo"]])],
   ["video/x-ms-asf", ASF_MIME_TYPES_BY_EXTENSION],
   ["application/vnd.ms-asf", ASF_MIME_TYPES_BY_EXTENSION],
+  [
+    "image/apng",
+    new Map([
+      ["png", "image/png"],
+      ["apng", "image/png"],
+    ]),
+  ],
+  [
+    "video/x-m4v",
+    new Map([
+      ["m4v", "video/mp4"],
+      ["mp4", "video/mp4"],
+    ]),
+  ],
+  ["audio/mp4", new Map([["m4a", "audio/x-m4a"]])],
+  [
+    "audio/ogg; codecs=opus",
+    new Map([
+      ["opus", "audio/ogg"],
+      ["ogg", "audio/ogg"],
+    ]),
+  ],
 ]);
+
+/**
+ * @description Name a detected type the way the API does
+ * @param {string} signatureType
+ * @param {File} file
+ * @returns {string}
+ */
+const toApiMimeType = (signatureType: string, file: File): string =>
+  API_MIME_TYPES_BY_SIGNATURE.get(signatureType)?.get(getFileExtension(file.name)) ?? signatureType;
 
 const TEXT_MIME_TYPES_BY_EXTENSION = new Map<string, string>([
   ["txt", "text/plain"],
@@ -156,7 +201,8 @@ const detectTextMimeType = async (file: File): Promise<string> => {
 };
 
 /**
- * @description Validate and detect the MIME type of a file using signature detection, then text detection
+ * @description Validate and detect the MIME type of a file using signature detection, then text detection,
+ * then signature detection over the whole file
  * Also performs basic security checks on filename
  * @param {File} file
  * @returns {Promise<string>} validated and detected MIME type
@@ -170,14 +216,15 @@ const validateAndDetectFileType = async (file: File): Promise<string> => {
 
   try {
     const signatureType = await detectMimeTypeFromSignature(file);
-    if (signatureType) {
-      return API_MIME_TYPES_BY_SIGNATURE.get(signatureType)?.get(getFileExtension(file.name)) ?? signatureType;
-    }
+    if (signatureType) return toApiMimeType(signatureType, file);
   } catch (_error) {
     console.warn("Error detecting file type from signature:", _error);
   }
 
-  return detectTextMimeType(file);
+  const textType = await detectTextMimeType(file);
+  if (textType) return textType;
+
+  return toApiMimeType(await detectMimeTypeFromWholeFile(file), file);
 };
 
 /**

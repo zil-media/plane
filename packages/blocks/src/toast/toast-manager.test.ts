@@ -241,6 +241,19 @@ describe("setPromiseToast", () => {
     expect(setPromiseToast(Promise.resolve(1), { success: { title: "ok" }, error: { title: "no" } })).toBeUndefined();
   });
 
+  it("catches the promise the manager hands back, so a shown failure is not reported as unhandled", async () => {
+    const upload = Promise.reject(new Error("Invalid file type."));
+    // like Base UI: a new promise that rejects again once the error toast is up
+    const handedBack = upload.then((data) => data);
+    const caught = vi.spyOn(handedBack, "catch");
+    promise.mockReturnValueOnce(handedBack);
+    setPromiseToast(upload, { success: { title: "ok" }, error: { title: "no" } });
+    expect(caught).toHaveBeenCalledTimes(1);
+    await expect(caught.mock.results[0].value).resolves.toBeUndefined();
+    // the caller's own promise still fails, so it can react to it
+    await expect(upload).rejects.toThrow("Invalid file type.");
+  });
+
   it("wires loading, success and error into the Propel promise options", () => {
     const value = Promise.resolve({ name: "Cycle" });
     setPromiseToast(value, {

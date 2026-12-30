@@ -24,6 +24,26 @@ const ASF_SIGNATURE = Uint8Array.from(
   (hex) => parseInt(hex, 16)
 );
 
+const isoMedia = (brand: string) => new TextEncoder().encode(`\0\0\0\x14ftyp${brand}\0\0\0\0${brand}`);
+const OPUS_SIGNATURE = new TextEncoder().encode(`OggS${"\0".repeat(24)}OpusHead`);
+const APNG_SIGNATURE = new Uint8Array([
+  ...PNG_SIGNATURE,
+  ...Array<number>(17).fill(0),
+  // acTL chunk: the image is animated
+  0,
+  0,
+  0,
+  8,
+  0x61,
+  0x63,
+  0x54,
+  0x4c,
+  ...Array<number>(12).fill(0),
+]);
+// little-endian header pointing to an (empty) directory at the end of the file, past the first 4KB
+const TIFF_WITH_DIRECTORY_AT_END = new Uint8Array(9006);
+TIFF_WITH_DIRECTORY_AT_END.set([0x49, 0x49, 0x2a, 0x00, 0x28, 0x23, 0x00, 0x00]);
+
 describe("getFileMetaDataForUpload", () => {
   it.each([
     ["sample.txt", "plain text\n", "text/plain"],
@@ -65,9 +85,20 @@ describe("getFileMetaDataForUpload", () => {
     ["diagram.vsd", CFB_SIGNATURE, "application/vnd.visio"],
     ["clip.avi", AVI_SIGNATURE, "video/x-msvideo"],
     ["clip.wmv", ASF_SIGNATURE, "video/x-ms-wmv"],
+    ["animated.png", APNG_SIGNATURE, "image/png"],
+    ["clip.m4v", isoMedia("M4V "), "video/mp4"],
+    ["clip.mp4", isoMedia("M4V "), "video/mp4"],
+    ["voice.m4a", isoMedia("F4A "), "audio/x-m4a"],
+    ["voice.opus", OPUS_SIGNATURE, "audio/ogg"],
+    ["voice.ogg", OPUS_SIGNATURE, "audio/ogg"],
   ])("reports %s under the MIME type the API accepts", async (name, bytes, expected) => {
     const file = new File([bytes], name, { type: "" });
     expect((await getFileMetaDataForUpload(file)).type).toBe(expected);
+  });
+
+  it("detects a TIFF whose directory is past the first 4KB", async () => {
+    const file = new File([TIFF_WITH_DIRECTORY_AT_END], "scan.tif", { type: "" });
+    expect((await getFileMetaDataForUpload(file)).type).toBe("image/tiff");
   });
 
   it("keeps the detected type of a container whose extension is not a known format", async () => {
