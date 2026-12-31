@@ -16,8 +16,7 @@ from django.utils import timezone
 from plane.bgtasks.email_notification_task import (
     CLIENT_WAIT,
     send_client_email,
-    send_daily_email,
-    send_daily_emails,
+    send_waiting_client_emails,
 )
 from plane.db.models import (
     EmailNotificationLog,
@@ -63,7 +62,6 @@ SOON = "plane.bgtasks.email_notification_task.send_client_email.apply_async"
 def mailbox():
     cache.clear()
     with (
-        mock.patch("plane.bgtasks.email_notification_task.day_of_each", return_value={}),
         mock.patch("plane.bgtasks.agent_pipeline_task.get_email_configuration", return_value=CONFIG),
         mock.patch("plane.utils.zil_client_portal.assign_if_unassigned"),
         mock.patch("plane.utils.zil_client_portal._log_labels"),
@@ -191,8 +189,8 @@ class TestTheMonth:
         assert mail_[3][cut + 1] == "• Sumada"
 
         # told: from now on, only what comes after counts
-        _, [again] = send()
-        assert again[1] == "Te esperamos en el calendario de enero de KFC"
+        answer_, sent = send()
+        assert (answer_["notified"], answer_["unchanged"], sent) == (0, True, [])
 
     def test_each_month_has_its_own_first_time(self, kfc, cliente, send):  # noqa: F811
         send(january(kfc, "Enero"))
@@ -291,12 +289,6 @@ class TestOnePerBatch:
         ZilBrandClient.objects.filter(user=cliente).delete()
         assert quiet() == []
 
-    def test_the_teams_morning_email_leaves_the_clients_news_alone(self, kfc, cliente, create_user):  # noqa: F811
-        scripts(kfc, create_user, "Guion")
-        send_daily_email(str(cliente.id))
-        assert mail.outbox == []
-        assert len(quiet()) == 1
-
     def test_two_batches_in_a_day_are_two_emails(self, kfc, cliente, create_user):  # noqa: F811
         scripts(kfc, create_user, "De la mañana")
         [first] = quiet()
@@ -317,9 +309,8 @@ class TestOnePerBatch:
     def test_the_morning_job_sends_what_got_stuck(self, kfc, cliente, create_user):  # noqa: F811
         scripts(kfc, create_user, "Guion")
         EmailNotificationLog.objects.update(created_at=timezone.now() - timedelta(hours=5))
-        delay = "plane.bgtasks.email_notification_task.{}.delay"
-        with mock.patch(delay.format("send_daily_email")), mock.patch(delay.format("send_client_email")) as client:
-            send_daily_emails()
+        with mock.patch("plane.bgtasks.email_notification_task.send_client_email.delay") as client:
+            send_waiting_client_emails()
         client.assert_called_once_with(str(cliente.id))
 
 

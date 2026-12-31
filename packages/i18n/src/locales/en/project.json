@@ -467,6 +467,7 @@
     "notify_submit": "Notify the client",
     "notify_done": "We emailed the client",
     "notify_nobody": "There was no one to notify",
+    "notify_unchanged": "Nothing changed since you last notified them, so no email was sent",
     "publish_empty": "No posts to share.",
     "publish_no_media": "No video or image",
     "publish_no_copy": "No copy",

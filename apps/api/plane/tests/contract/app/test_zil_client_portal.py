@@ -443,7 +443,7 @@ class TestComments:
         assert comments[0]["is_team"] and comments[1]["is_mine"]
 
     @pytest.mark.django_db
-    def test_a_client_comment_notifies_the_cms_in_ops_and_by_email(self, kfc, cliente, create_user, emails):
+    def test_a_client_comment_notifies_the_cms_in_ops_and_not_by_email(self, kfc, cliente, create_user, emails):
         project = kfc.project
         ops = ZilBrandOps.objects.create(zil_brand_id=KFC)
         ops.community_managers.add(create_user)
@@ -462,7 +462,7 @@ class TestComments:
 
         notice = Notification.objects.get(receiver=create_user)
         assert notice.entity_identifier == issue.id and "(cliente)" in notice.title
-        assert emails.call_args.args[0] == [create_user.email]
+        assert not emails.called
 
     @pytest.mark.django_db
     def test_the_teams_external_answer_and_a_post_to_review_email_the_client(self, kfc, cliente, create_user, emails):
@@ -583,7 +583,7 @@ class TestDocumentTreeAndComments:
         assert str(brief.id) and str(guion.id)
 
     @pytest.mark.django_db
-    def test_client_and_team_talk_on_a_document_and_each_side_hears_by_email(
+    def test_client_and_team_talk_on_a_document_and_each_side_hears(
         self, workspace, kfc, cliente, create_user, emails, django_capture_on_commit_callbacks
     ):
         project = kfc.project
@@ -596,7 +596,12 @@ class TestDocumentTreeAndComments:
 
         asked = as_user(cliente).post(portal_url, {"text": "¿Podemos cambiar la escena 2?"}, format="json")
         assert asked.status_code == 201
-        assert emails.call_args.args[0] == [create_user.email]
+        assert not emails.called
+        notice = Notification.objects.get(receiver=create_user)
+        assert "(cliente) comentó en «Guion»" in notice.title and "escena 2" in notice.message_stripped
+        assert notice.data["zil_page"]["path"].endswith(f"/pages/{guion.id}/?paneTab=client")
+        [listed] = as_user(create_user).get(f"/api/workspaces/{workspace.slug}/users/notifications/").json()
+        assert listed["id"] == str(notice.id)
 
         team_view = as_user(create_user).get(team_url).json()
         assert [c["comment_html"] for c in team_view] == ["<p>¿Podemos cambiar la escena 2?</p>"]
@@ -713,6 +718,11 @@ class TestInvites:
         )
         as_user(create_user).post(resend)
         first = emails.call_args.args[5].rsplit("/invite/", 1)[1]
+        emails.reset_mock()
+        # the same day it is the same one twice
+        again = as_user(create_user).post(resend)
+        assert again.status_code == 200 and again.json()["clients"][0]["just_invited"] and not emails.called
+        ZilBrandClient.objects.filter(pk=client_row.pk).update(invited_at=timezone.now() - timedelta(days=2))
         as_user(create_user).post(resend)
         second = emails.call_args.args[5].rsplit("/invite/", 1)[1]
 
@@ -1706,7 +1716,12 @@ class TestChangeRounds:
         assert listed["Reel"]["published_at"] is None
         assert out.name not in listed
         assert before.status_code == 404  # hidden until shared
-        assert published.json()["published"] == 2 and again.json() == {"published": 0, "posts": {}, "notified": 0}
+        assert published.json()["published"] == 2 and again.json() == {
+            "published": 0,
+            "posts": {},
+            "notified": 0,
+            "unchanged": False,
+        }
         # how each one is now, for the calendar behind
         label = str(Label.objects.get(project=project, name=VISIBLE_LABEL).id)
         assert {pk: post["label_ids"] for pk, post in published.json()["posts"].items()} == {
@@ -1738,7 +1753,7 @@ class TestChangeRounds:
         ZilClientPortal.objects.filter(project=project).update(enabled=False)
         off = as_user(create_user).post(url, {"issue_ids": [str(hidden.id)]}, format="json")
 
-        assert elsewhere.json() == {"published": 0, "posts": {}, "notified": 0}
+        assert elsewhere.json() == {"published": 0, "posts": {}, "notified": 0, "unchanged": False}
         assert bad == [400, 400, 400, 400]
         assert off.status_code == 409
 
@@ -1793,7 +1808,7 @@ class TestChangeRounds:
 
         notice = Notification.objects.get(receiver=create_user)
         assert "(ronda 1)" in notice.title and "Uno" in notice.message_stripped and "Dos" in notice.message_stripped
-        emails.assert_called_once()
+        assert not emails.called
 
     @pytest.mark.django_db
     def test_a_brand_without_cms_or_responsable_tells_the_projects_team(self, kfc, cliente, create_user, emails):
@@ -1817,7 +1832,7 @@ class TestChangeRounds:
         # the team hears it; the client (a project guest) never gets the team's notice
         assert Notification.objects.filter(receiver=create_user).count() == 1
         assert not Notification.objects.filter(receiver=cliente).exists()
-        emails.assert_called_once()
+        assert not emails.called
 
     @pytest.mark.django_db
     def test_the_teams_notice_keeps_the_second_apart_from_the_text(self, kfc, cliente, create_user, emails):
@@ -1831,21 +1846,17 @@ class TestChangeRounds:
         emails.reset_mock()
         data = json.loads(activity.call_args.kwargs["requested_data"])
 
-        with mock.patch("plane.utils.agent_pipeline.notify.send") as send:
-            dispatch_portal_events(
-                "comment.activity.created",
-                issue.id,
-                cliente.id,
-                [mock.Mock(field="comment", issue_comment_id=data["id"])],
-                project_id=project.id,
-                requested_data=activity.call_args.kwargs["requested_data"],
-            )
+        dispatch_portal_events(
+            "comment.activity.created",
+            issue.id,
+            cliente.id,
+            [mock.Mock(field="comment", issue_comment_id=data["id"])],
+            project_id=project.id,
+            requested_data=activity.call_args.kwargs["requested_data"],
+        )
 
-        # the stored plain text glues the paragraphs ("reel.mp4Subí"); the notice and its email don't
+        # the stored plain text glues the paragraphs ("reel.mp4Subí"); the notice doesn't
         assert Notification.objects.get(receiver=create_user).message_stripped == "0:08 · reel.mp4 Subí el logo"
-        lines = send.call_args.args[3]
-        assert "• 0:08 · reel.mp4 Subí el logo" in lines
-        assert any("Público" in line for line in lines)
 
     @pytest.mark.django_db
     def test_drafts_are_the_clients_own_until_sent(self, kfc, cliente, create_user):

@@ -44,13 +44,6 @@
       "heading": "Preferencje",
       "description": "Dostosuj sposób korzystania z aplikacji do swojego stylu pracy"
     },
-    "notifications": {
-      "heading": "Powiadomienia e-mail",
-      "description": "Jeden e-mail w każdy poranek dnia roboczego z Twoimi zadaniami, zaległościami i nowościami w obserwowanych elementach pracy. Wybierz, co ma zawierać. Wzmianki przychodzą od razu.",
-      "select_default_view": "Wybierz widok domyślny",
-      "compact": "Kompaktowy",
-      "full": "Pełny ekran"
-    },
     "security": {
       "heading": "Bezpieczeństwo"
     },
@@ -134,7 +127,6 @@
       "security": "Bezpieczeństwo",
       "activity": "Aktywność",
       "preferences": "Preferencje",
-      "notifications": "Powiadomienia",
       "api-tokens": "Osobiste tokeny dostępu",
       "connections": "Połączenia",
       "connect-claude": "Połącz z Claude"

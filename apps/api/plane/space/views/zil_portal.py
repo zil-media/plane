@@ -47,6 +47,7 @@ from plane.db.models import (
 )
 from plane.authentication.utils.password import is_password_strong
 from plane.settings.storage import S3Storage
+from plane.utils.zil_client_changes import tell_changes
 from plane.utils.zil_client_portal import (
     VISIBLE_LABEL,
     NETWORKS,
@@ -819,6 +820,7 @@ class PortalApproveEndpoint(PortalRoundBaseEndpoint):
             if held([issue.id], STATE):
                 # it is on its way: the team hears that the client wants it back
                 flag(issue.id, "client_undo")
+                tell_changes(issue, request.user, undo=True)
                 return Response({"error": "Already scheduled", "code": "scheduled"}, status=status.HTTP_409_CONFLICT)
             if issue.state_id != getattr(state_after_review(project), "id", None):
                 # the team moved it on since

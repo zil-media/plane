@@ -44,13 +44,6 @@
       "heading": "偏好設定",
       "description": "以您工作的方式自訂您的應用程式體驗"
     },
-    "notifications": {
-      "heading": "電子郵件通知",
-      "description": "每個工作日早上一封電子郵件，包含您的任務、尚未完成的事項以及您關注的工作事項的最新動態。選擇要包含的內容。提及會立即寄出。",
-      "select_default_view": "選擇預設檢視",
-      "compact": "緊湊",
-      "full": "全螢幕"
-    },
     "security": {
       "heading": "安全性"
     },
@@ -134,7 +127,6 @@
       "security": "安全性",
       "activity": "活動",
       "preferences": "偏好設定",
-      "notifications": "通知",
       "api-tokens": "個人存取權杖",
       "connections": "連接",
       "connect-claude": "連接 Claude"

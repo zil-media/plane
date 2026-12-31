@@ -230,7 +230,7 @@ def nothing_was_sent(error):
     return isinstance(error, RuntimeError) and str(error).startswith("relay HTTP 5")
 
 
-def support_message(to, subject, heading, paragraphs, cta_label=None, cta_url=None, signature=None):
+def support_message(to, subject, heading, paragraphs, cta_label=None, cta_url=None, signature=None, reply_to=None):
     """The email of one person, ready to send."""
     html_content = render_to_string(
         "emails/support/notice.html",
@@ -266,18 +266,20 @@ def support_message(to, subject, heading, paragraphs, cta_label=None, cta_url=No
         use_ssl=EMAIL_USE_SSL == "1",
     )
     message = EmailMultiAlternatives(
-        subject=subject, body="\n".join(lines), from_email=EMAIL_FROM, to=[to], connection=connection
+        subject=subject, body="\n".join(lines), from_email=EMAIL_FROM, to=[to], connection=connection, reply_to=reply_to
     )
     message.attach_alternative(html_content, "text/html")
     return message
 
 
 @shared_task(bind=True, max_retries=SUPPORT_MAIL_RETRIES)
-def send_support_email_task(self, to, subject, heading, paragraphs, cta_label=None, cta_url=None, signature=None):
+def send_support_email_task(
+    self, to, subject, heading, paragraphs, cta_label=None, cta_url=None, signature=None, reply_to=None
+):
     failed = []
     try:
         for recipient in to:
-            msg = support_message(recipient, subject, heading, paragraphs, cta_label, cta_url, signature)
+            msg = support_message(recipient, subject, heading, paragraphs, cta_label, cta_url, signature, reply_to)
             try:
                 msg.send()
             except Exception as e:
@@ -294,5 +296,6 @@ def send_support_email_task(self, to, subject, heading, paragraphs, cta_label=No
             log_exception(RuntimeError(f"support mail '{subject}' not delivered to {len(failed)} after retries"))
             return
         raise self.retry(
-            args=(failed, subject, heading, paragraphs, cta_label, cta_url), countdown=60 * (self.request.retries + 1)
+            args=(failed, subject, heading, paragraphs, cta_label, cta_url, signature, reply_to),
+            countdown=60 * (self.request.retries + 1),
         )

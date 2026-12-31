@@ -44,13 +44,6 @@
       "heading": "Preferințe",
       "description": "Personalizează experiența aplicației așa cum lucrezi"
     },
-    "notifications": {
-      "heading": "Notificări prin e-mail",
-      "description": "Un singur e-mail în fiecare dimineață lucrătoare cu sarcinile tale, ce a rămas nefinalizat și noutățile din elementele de lucru pe care le urmărești. Alege ce include. Mențiunile ajung imediat.",
-      "select_default_view": "Selectează vizualizarea implicită",
-      "compact": "Compact",
-      "full": "Ecran complet"
-    },
     "security": {
       "heading": "Securitate"
     },
@@ -134,7 +127,6 @@
       "security": "Securitate",
       "activity": "Activitate",
       "preferences": "Preferințe",
-      "notifications": "Notificări",
       "api-tokens": "Tokenuri de acces personale",
       "connections": "Conexiuni",
       "connect-claude": "Conectați Claude"

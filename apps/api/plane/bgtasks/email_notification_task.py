@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""The morning email of each person (plane.utils.zil_daily_email), Monday to Friday, and their mentions;
-and the one of each brand's client (plane.utils.zil_client_email)."""
+"""The emails that go out in batches: the ones for each brand's client (plane.utils.zil_client_email), and what
+a client asked to change in what goes out today or tomorrow (plane.utils.zil_client_changes)."""
 
 # Python imports
 import logging
@@ -20,44 +20,19 @@ from django.utils import timezone
 from plane.bgtasks.agent_pipeline_task import SUPPORT_MAIL_RETRIES, nothing_was_sent, support_message
 from plane.db.models import EmailNotificationLog, User
 from plane.utils.exception_logger import log_exception
+from plane.utils.zil_client_changes import compose_changes, is_time, waiting
 from plane.utils.zil_client_email import CLIENT, compose_client
-from plane.utils.zil_daily_email import LETTER, as_text, compose, compose_mentions
-from plane.utils.zil_publications import TZ, day_of_each
 
 logger = logging.getLogger("plane.worker")
 
-DAY_SECONDS = 24 * 60 * 60
-# somebody mentioning a person in several items in a row is one email
-MENTION_WAIT = 5 * 60
+LOCK_SECONDS = 5 * 60
 # the team shares posts one by one, less than a minute apart: a batch ends when they stop for this long
 CLIENT_WAIT = 10 * 60
 
 
-def _send(user, email):
-    message = support_message(
-        user.email, email["subject"], email["title"], as_text(email), email["button"], email["link"], "Zil Ops"
-    )
-    # for Zil to draw it (plane.settings.zil_email_backend)
-    message.zil_letter = {part: email[part] for part in LETTER}
-    message.send()
-
-
 @shared_task
-def send_daily_emails():
-    people = User.objects.filter(is_active=True, is_bot=False)
-    # nobody is going to read what was for the rest
-    EmailNotificationLog.objects.filter(processed_at__isnull=True).exclude(receiver__in=people).update(
-        processed_at=timezone.now()
-    )
-    try:
-        posts = day_of_each()
-    except Exception as e:
-        # Metricool's part failing doesn't leave anybody without their tasks
-        log_exception(e)
-        posts = {}
-    for user_id in people.values_list("id", flat=True):
-        send_daily_email.delay(str(user_id), posts.get(str(user_id)))
-    # what no try got through before
+def send_waiting_client_emails():
+    """What no try got through before."""
     for user_id in _for_clients().order_by().values_list("receiver_id", flat=True).distinct():
         send_client_email.delay(str(user_id))
 
@@ -72,7 +47,7 @@ def send_client_email(self, user_id):
     the last one finds them done."""
     # two at the same time would tell the same
     key = f"zil-client-email:{user_id}"
-    if not cache.add(key, "1", timeout=MENTION_WAIT):
+    if not cache.add(key, "1", timeout=LOCK_SECONDS):
         return
     try:
         user = User.objects.filter(pk=user_id, is_active=True, is_bot=False).first()
@@ -92,6 +67,7 @@ def send_client_email(self, user_id):
                 email["button"],
                 email["link"],
                 email["signature"],
+                email["reply_to"],
             ).send()
         EmailNotificationLog.objects.filter(pk__in=[log.pk for log in logs]).update(
             processed_at=now, sent_at=now if email is not None else None
@@ -106,61 +82,37 @@ def send_client_email(self, user_id):
         cache.delete(key)
 
 
-@shared_task(bind=True, max_retries=SUPPORT_MAIL_RETRIES)
-def send_daily_email(self, user_id, posts=None):
-    now = timezone.now()
-    today = now.astimezone(TZ).date()
-    # one a day, even if the job runs twice
-    key = f"zil-daily-email:{user_id}:{today}"
-    if not cache.add(key, "1", timeout=DAY_SECONDS):
+@shared_task
+def send_client_changes():
+    """Each brand's batch of urgent changes whose client is done, one email per person."""
+    # two rounds at the same time would tell the same
+    key = "zil-client-changes"
+    if not cache.add(key, "1", timeout=LOCK_SECONDS):
         return
     try:
-        user = User.objects.get(pk=user_id)
-        logs = list(
-            EmailNotificationLog.objects.filter(receiver=user, processed_at__isnull=True)
-            .exclude(entity=CLIENT)
-            .order_by("created_at")
-        )
-        email = compose(user, today, logs, posts)
+        now = timezone.now()
+        for logs in waiting().values():
+            if is_time(logs, now):
+                _send_changes(logs, now)
+    finally:
+        cache.delete(key)
+
+
+def _send_changes(logs, now):
+    user, email = logs[0].receiver, None
+    try:
+        email = compose_changes(user, logs, now) if user.is_active else None
         if email is not None:
-            _send(user, email)
+            support_message(
+                user.email, email["subject"], email["heading"], email["paragraphs"], email["button"], email["link"]
+            ).send()
     except Exception as e:
-        # the news stay unprocessed: if no try gets through, they go in the next morning's
-        if nothing_was_sent(e) and self.request.retries < SUPPORT_MAIL_RETRIES:
-            logger.warning("daily email not sent (%s), will retry", e)
-            cache.delete(key)
-            raise self.retry(countdown=60 * (self.request.retries + 1))
+        if nothing_was_sent(e):
+            # the next round tries again
+            logger.warning("client changes email not sent (%s), will retry", e)
+            return
         log_exception(e)
-        return
+        email = None
     EmailNotificationLog.objects.filter(pk__in=[log.pk for log in logs]).update(
         processed_at=now, sent_at=now if email is not None else None
     )
-
-
-@shared_task
-def send_mention_email(user_id):
-    """Everything they were mentioned in and don't know yet. What can't be sent goes in the morning email."""
-    # two that come due together would tell the same
-    key = f"zil-mention-email:{user_id}"
-    if not cache.add(key, "1", timeout=MENTION_WAIT):
-        return
-    try:
-        user = User.objects.filter(pk=user_id, is_active=True, is_bot=False).first()
-        logs = list(
-            EmailNotificationLog.objects.filter(
-                receiver_id=user_id, processed_at__isnull=True, data__issue_activity__field="mention"
-            ).order_by("created_at")
-        )
-        if user is None or not logs:
-            return
-        now = timezone.now()
-        email = compose_mentions(user, logs)
-        if email is not None:
-            _send(user, email)
-        EmailNotificationLog.objects.filter(pk__in=[log.pk for log in logs]).update(
-            processed_at=now, sent_at=now if email is not None else None
-        )
-    except Exception as e:
-        log_exception(e)
-    finally:
-        cache.delete(key)

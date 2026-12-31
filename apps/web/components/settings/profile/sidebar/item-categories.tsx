@@ -6,14 +6,7 @@
 
 import type React from "react";
 import type { IconGlyph } from "@makeplane/propel/components/icon";
-import {
-  KeyOutline,
-  LinkOutline,
-  LockOutline,
-  SettingsOutline,
-  SubscribeOutline,
-  UserOutline,
-} from "@makeplane/propel/icons";
+import { KeyOutline, LinkOutline, LockOutline, SettingsOutline, UserOutline } from "@makeplane/propel/icons";
 import { observer } from "mobx-react";
 import { useParams } from "react-router";
 // plane imports
@@ -35,7 +28,6 @@ const ICONS: Record<TProfileSettingsTabs, IconGlyph | React.FC<ISvgIcons>> = {
   general: UserOutline,
   security: LockOutline,
   preferences: SettingsOutline,
-  notifications: SubscribeOutline,
   "api-tokens": KeyOutline,
   "connect-claude": LinkOutline,
 };

@@ -61,10 +61,10 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
         }
       }
 
-      // a client's review of scripts: there is nothing to do on the post, the work is in the scripts tab
-      const scriptsPath = notification.data?.zil_scripts?.path;
-      if (scriptsPath) {
-        router.push(scriptsPath);
+      // a client's review of scripts (the work is in the scripts tab, not on the post) or comment on a page
+      const path = notification.data?.zil_scripts?.path ?? notification.data?.zil_page?.path;
+      if (path) {
+        router.push(path);
         return;
       }
 
@@ -134,7 +134,11 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
 
           <div className="relative flex items-center gap-3 text-caption-sm-regular text-secondary">
             <div className="line-clamp-1 w-full truncate overflow-hidden break-words whitespace-normal">
-              {notification?.data?.issue?.identifier}-{notification?.data?.issue?.sequence_id}&nbsp;
+              {!notification?.data?.zil_page && (
+                <>
+                  {notification?.data?.issue?.identifier}-{notification?.data?.issue?.sequence_id}&nbsp;
+                </>
+              )}
               {notification?.data?.issue?.name}
             </div>
             <div className="flex-shrink-0">

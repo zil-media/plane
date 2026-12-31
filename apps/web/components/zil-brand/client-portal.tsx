@@ -284,6 +284,7 @@ export const ZilClientPortalSection = observer(function ZilClientPortalSection(p
                   !portal.paused &&
                   client.has_account &&
                   client.status !== "active" &&
+                  !client.just_invited &&
                   !revoking.includes(client.email) && (
                     <Button
                       stretch="auto"

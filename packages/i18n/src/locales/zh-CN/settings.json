@@ -44,13 +44,6 @@
       "heading": "偏好设置",
       "description": "按照您的工作方式自定义您的应用体验"
     },
-    "notifications": {
-      "heading": "邮件通知",
-      "description": "每个工作日早上一封邮件，包含您的任务、尚未完成的事项以及您关注的工作项的最新动态。选择要包含的内容。提及会立即发送。",
-      "select_default_view": "选择默认视图",
-      "compact": "紧凑",
-      "full": "全屏"
-    },
     "security": {
       "heading": "安全"
     },
@@ -134,7 +127,6 @@
       "security": "安全",
       "activity": "活动",
       "preferences": "偏好设置",
-      "notifications": "通知",
       "api-tokens": "个人访问令牌",
       "connections": "连接",
       "connect-claude": "连接 Claude"

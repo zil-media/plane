@@ -13,6 +13,7 @@ from django.utils import timezone
 from rest_framework import status
 
 from plane.db.models import (
+    Workspace,
     Issue,
     IssueComment,
     Label,
@@ -34,7 +35,7 @@ from plane.db.models import (
 from plane.utils import zil_metricool, zil_publications
 from plane.utils.zil_brand_projects import apply_brand_roster
 from plane.utils.zil_metricool import MetricoolError
-from plane.utils.zil_publications import TZ, day_of_each, error_cause, match_accounts, watch
+from plane.utils.zil_publications import TZ, _tell, error_cause, match_accounts, watch
 
 KFC = "0123456789abcdef0123d001"
 WENDYS = "0123456789abcdef0123d002"
@@ -328,8 +329,7 @@ class TestAlerts:
         watch(NOON + timedelta(days=1, minutes=5))
         assert len(Alert.objects.filter(kind="failed", resolved_at__isnull=True)) == 2
         watch(NOON + timedelta(days=1, hours=3))
-        assert [subject for _, subject, _ in mails if "Nadie" not in subject] == [mails[0][1]]
-        assert len([subject for _, subject, _ in mails if "Nadie" in subject]) == 1
+        assert len(mails) == 1
 
     def test_the_connection_closes_when_something_goes_out_again(self, account, metricool, mails, cm):
         metricool.add("a", NOON - timedelta(hours=3), status="ERROR", detail="Instagram was disconnected")
@@ -415,22 +415,61 @@ class TestAlerts:
         watch(NOON)
         assert [to for to, *_ in mails] == ["cubre@zil.test"]
 
-    def test_nobody_taking_it_goes_to_the_admins_once(self, account, metricool, mails, cm, create_user):
+    def test_nobody_taking_it_bothers_nobody_else(self, account, metricool, mails, cm, create_user):
         metricool.add("a", NOON - timedelta(minutes=10), status="ERROR", detail="Fatal")
-        watch(NOON)
-        mails.clear()
-        for minutes in (60, 125, 130):
+        for minutes in (0, 60, 125, 130):
             watch(NOON + timedelta(minutes=minutes))
-        assert [to for to, *_ in mails] == [create_user.email]
-        assert mails[0][1].startswith("Nadie lo tomó")
+        assert [to for to, *_ in mails] == ["cm@zil.test"]
 
-    def test_taken_does_not_go_up(self, account, metricool, mails, cm):
+    def test_only_the_cm_hears_it_however_many_units_work_the_brand(
+        self, workspace, kfc, account, metricool, mails, cm, create_user
+    ):
+        Workspace.objects.filter(pk=workspace.pk).update(slug="meraki")
+        lead = person(workspace, "estratega@zil.test", kfc)
+        ZilBrandResponsible.objects.create(zil_brand_id=KFC, workspace=workspace, member=lead)
+        other = Workspace.objects.create(name="Zil", slug="zil", owner=create_user)
+        apply_brand_roster(other.id, [{"brandId": KFC, "name": "KFC"}], authoritative=True)
+        project = ZilBrandProject.objects.get(zil_brand_id=KFC, workspace=other).project
+        pm = person(other, "pm@zil.test", project)
+        ZilBrandResponsible.objects.create(zil_brand_id=KFC, workspace=other, member=pm)
         metricool.add("a", NOON - timedelta(minutes=10), status="ERROR", detail="Fatal")
         watch(NOON)
-        Alert.objects.update(taken_at=NOON, taken_by=cm)
+        assert [to for to, *_ in mails] == ["cm@zil.test"]
+
+        # without a CM, the strategist; the other unit's Responsable, never
+        ZilBrandOps.objects.get(zil_brand_id=KFC).community_managers.clear()
         mails.clear()
-        watch(NOON + timedelta(hours=3))
-        assert mails == []
+        metricool.add("b", NOON - timedelta(minutes=5), status="ERROR", detail="Fatal")
+        watch(NOON + timedelta(minutes=5))
+        assert [to for to, *_ in mails] == ["estratega@zil.test"]
+
+    def test_with_neither_it_is_only_seen_in_ops(self, workspace, kfc, account, metricool, mails):
+        person(workspace, "otro@zil.test", kfc)
+        metricool.add("a", NOON - timedelta(minutes=10), status="ERROR", detail="Fatal")
+        watch(NOON)
+        assert open_kinds() == ["failed"] and mails == []
+        assert Alert.objects.get().told_at is not None
+
+    @pytest.mark.parametrize(
+        ("kind", "told"),
+        [
+            (Alert.FAILED, True),
+            (Alert.NOT_PUBLISHED, True),
+            (Alert.MANUAL, True),
+            (Alert.CONNECTION, True),
+            (Alert.ACCOUNT_CHANGED, True),
+            (Alert.LATE, False),
+            (Alert.DRAFT, False),
+            (Alert.UNCONFIRMED, False),
+        ],
+    )
+    def test_only_what_can_not_wait_is_an_email(self, account, metricool, mails, cm, kind, told):
+        metricool.add("a", NOON + timedelta(days=5))
+        watch(NOON)
+        post = ZilMetricoolPost.objects.get()
+        Alert.objects.create(account=account, kind=kind, key="k", network="instagram", post=post, opened_at=NOON)
+        _tell(account, NOON)
+        assert bool(mails) is told
 
     def test_out_of_hours_it_says_urgent(self, account, metricool, mails, cm):
         night = NOON.replace(hour=22)
@@ -456,63 +495,6 @@ class TestAlerts:
         assert open_kinds() == []
         watch(NOON + timedelta(minutes=25))
         assert open_kinds() == ["service"]
-
-
-@pytest.mark.contract
-@pytest.mark.django_db
-class TestDayOfEach:
-    """What the morning email of each person says of their brands' posts."""
-
-    def test_each_person_has_their_day_and_the_rest_are_not_there(self, account, metricool, mails, cm, workspace):
-        person(workspace, "otro@zil.test")
-        metricool.add("a", NOON + timedelta(hours=1))
-        metricool.add("b", NOON + timedelta(days=1))
-        watch(NOON)
-        days = day_of_each(NOON)
-        assert list(days) == [str(cm.id)]
-        assert (days[str(cm.id)]["title"], days[str(cm.id)]["slug"]) == ("Lo que sale hoy", workspace.slug)
-        (brand,) = days[str(cm.id)]["brands"]
-        assert (brand["title"], brand["lines"]) == ("KFC", ["13:00 Reel"])
-        assert brand["url"].endswith("/publications")
-        assert days[str(cm.id)]["attention"] == []
-
-    def test_on_friday_it_looks_through_monday(self, account, metricool, mails, cm):
-        friday = datetime(2026, 12, 18, 9, 0, tzinfo=TZ)
-        for days in (0, 3, 4):
-            metricool.add(f"d{days}", friday + timedelta(days=days, hours=1))
-        watch(friday)
-        day = day_of_each(friday)[str(cm.id)]
-        assert day["title"] == "Lo que sale hasta el lunes"
-        assert day["brands"][0]["lines"] == ["18/12 10:00 Reel, 21/12 10:00 Reel. Guardia: sin Responsable asignado"]
-
-    def test_on_friday_it_says_who_is_on_duty(self, account, metricool, mails, cm, workspace, kfc):
-        friday = datetime(2026, 12, 18, 9, 0, tzinfo=TZ)
-        head, cover = person(workspace, "resp@zil.test", kfc), person(workspace, "cubre@zil.test", kfc)
-        ZilBrandResponsible.objects.create(zil_brand_id=KFC, workspace=workspace, member=head)
-        sunday = friday.date() + timedelta(days=2)
-        ZilBrandCover.objects.create(
-            zil_brand_id=KFC, member=head, cover=cover, starts_on=sunday, ends_on=sunday + timedelta(days=5)
-        )
-        metricool.add("a", friday + timedelta(hours=1))
-        watch(friday)
-        assert day_of_each(friday)[str(cm.id)]["brands"][0]["lines"][0].endswith(". Guardia: resp, cubre")
-
-    def test_what_needs_them_goes_apart_and_also_without_posts(self, account, metricool, mails, cm):
-        watch(NOON)
-        Alert.objects.create(account=account, kind=Alert.CONNECTION, network="instagram", opened_at=NOON)
-        day = day_of_each(NOON)[str(cm.id)]
-        assert day["brands"] == []
-        (brand,) = day["attention"]
-        assert (brand["title"], brand["lines"]) == (
-            "KFC",
-            ["Instagram está desconectado de Metricool o perdió un permiso."],
-        )
-
-    def test_it_says_when_metricool_could_not_be_read(self, account, metricool, mails, cm):
-        metricool.add("a", NOON + timedelta(hours=5))
-        watch(NOON)
-        day = day_of_each(NOON + timedelta(hours=3))[str(cm.id)]
-        assert day["attention"][0]["title"] == "Metricool"
 
 
 @pytest.mark.unit

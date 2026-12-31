@@ -44,13 +44,6 @@
       "heading": "Předvolby",
       "description": "Přizpůsobte si prostředí aplikace podle toho, jak pracujete"
     },
-    "notifications": {
-      "heading": "E-mailová oznámení",
-      "description": "Jeden e-mail každé pracovní ráno s vašimi úkoly, tím, co zůstalo nedokončené, a novinkami u sledovaných pracovních položek. Vyberte, co má obsahovat. Zmínky přicházejí hned.",
-      "select_default_view": "Vybrat výchozí zobrazení",
-      "compact": "Kompaktní",
-      "full": "Celá obrazovka"
-    },
     "security": {
       "heading": "Zabezpečení"
     },
@@ -134,7 +127,6 @@
       "security": "Zabezpečení",
       "activity": "Aktivita",
       "preferences": "Předvolby",
-      "notifications": "Oznámení",
       "api-tokens": "Osobní přístupové tokeny",
       "connections": "Spojení",
       "connect-claude": "Připojit Claude"

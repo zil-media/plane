@@ -148,6 +148,8 @@ export type TZilPortalClientAccess = {
   email: string;
   status: "active" | "invited" | "expired" | "never";
   has_account: boolean;
+  /** they got an invitation in the last day that still works */
+  just_invited: boolean;
   invited_at: string | null;
   last_login: string | null;
   /** the last time they were in the portal (a session lasts weeks, so not their last login) */
@@ -253,6 +255,8 @@ export type TZilPublishable = {
 export type TZilPublishResult = {
   published: number;
   notified: number;
+  /** nobody was emailed because the month is as they were last told */
+  unchanged: boolean;
   posts: Record<string, Pick<TZilShareResult, "label_ids" | "assignee_ids">>;
 };
 

@@ -98,7 +98,10 @@ export function ZilPublishModal(props: Props) {
       setToast(
         chosen.size > 0
           ? { type: "success", title: t("zil_brand.publish_done", { count: result.published }), message: notified }
-          : { type: "success", title: notified ?? t("zil_brand.notify_nobody") }
+          : {
+              type: "success",
+              title: notified ?? t(result.unchanged ? "zil_brand.notify_unchanged" : "zil_brand.notify_nobody"),
+            }
       );
       onPublished?.(result.posts);
       await mutate();

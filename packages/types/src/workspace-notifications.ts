@@ -30,6 +30,8 @@ export type TNotificationIssueLite = {
 export type TNotificationData = {
   /** a client's review of a brand's scripts: the card opens the "Guiones" tab on that script */
   zil_scripts?: { batch_id: string; script_id: string; path: string };
+  /** a client's comment on a page of the "Cliente" folder: the card opens that page */
+  zil_page?: { path: string };
   issue: TNotificationIssueLite | undefined;
   issue_activity: {
     id: string | undefined;

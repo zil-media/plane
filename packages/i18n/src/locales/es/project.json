@@ -467,6 +467,7 @@
     "notify_submit": "Notificar al cliente",
     "notify_done": "Le avisamos al cliente por mail",
     "notify_nobody": "No había a quién avisarle",
+    "notify_unchanged": "No cambió nada desde el último aviso, así que no se mandó ningún mail",
     "publish_empty": "No hay publicaciones para compartir.",
     "publish_no_media": "Sin video ni imagen",
     "publish_no_copy": "Sin copy",

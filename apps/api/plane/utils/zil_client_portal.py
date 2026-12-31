@@ -71,6 +71,8 @@ CLIENT_FOLDER = "Cliente"
 CLIENT_FOLDER_SOURCE = "zil_client_portal"
 CALENDAR_VIEW = "Calendario de contenidos"
 INVITE_DAYS = 7
+# a second invitation in this time is the same one twice in their inbox
+INVITE_AGAIN = timedelta(days=1)
 
 # after every DEFAULT_STATES entry (max sequence 65000), in workflow order
 CONTENT_STATES = [
@@ -514,6 +516,7 @@ def invite_client(client):
         "Ver mi calendario",
         link,
         signature=f"Equipo de {project.name}",
+        reply_to=reply_addresses(mapping),
     )
     return True
 
@@ -570,6 +573,11 @@ def use_invite(client):
         invite_token_hash="", updated_at=timezone.now()
     )
     return True
+
+
+def just_invited(client):
+    """Whether they got an invitation in the last day that still works: another one would only repeat it."""
+    return bool(client.invite_token_hash and client.invited_at and client.invited_at >= timezone.now() - INVITE_AGAIN)
 
 
 def access_status(client):
@@ -680,6 +688,18 @@ def _clients_of(mapping):
     return list(client_accounts(mapping).values_list("email", flat=True))
 
 
+def reply_addresses(*mappings):
+    """Where a client's answer to one of our emails goes: to whoever answers for their brands."""
+    from plane.utils.zil_publications import who_answers
+
+    now = timezone.now()
+    return list(
+        dict.fromkeys(
+            user.email for mapping in mappings for user, _ in who_answers(mapping.zil_brand_id, now, strategist=True)
+        )
+    )
+
+
 def _portal_mapping(project_id):
     """The brand mapping of a project whose portal is on and not paused, else None."""
     mapping = (
@@ -695,16 +715,13 @@ def _portal_mapping(project_id):
 
 
 def notify_team_of_client_comment(issue, comment, author):
-    """A client commented: the brand's CMs and Responsable get an in-app notice and an email."""
-    from plane.utils.agent_pipeline import notify
-
+    """A client commented: the brand's CMs and Responsable see it in their notifications."""
     mapping = _portal_mapping(issue.project_id)
     if mapping is None:
         return
     project = mapping.project
     name = (author.display_name or author.first_name or author.email).strip()
     title = f"{name} (cliente) comentó en {issue.name}"
-    url = _web_issue_url(project, issue)
     for user in _team_to_notify(mapping):
         Notification.objects.create(
             workspace_id=project.workspace_id,
@@ -736,19 +753,6 @@ def notify_team_of_client_comment(issue, comment, author):
                     "issue_comment": str(comment.id),
                 },
             },
-        )
-        notify.send(
-            user.email,
-            title,
-            f"Comentario del cliente en {project.name}",
-            [
-                notify.greeting(user),
-                f"{name} dejó un comentario en «{issue.name}»:",
-                comment_text(comment)[:600] or "(sin texto)",
-                "Respondele desde Zil Ops con un comentario Público (el globo, no el candado), así le llega.",
-            ],
-            "Ver la publicación",
-            url,
         )
 
 
@@ -999,15 +1003,10 @@ def notify_clients_reply(issue, comment):
     tell_clients(mapping, REPLY, [comment.id], comment.actor_id)
 
 
-def _web_page_url(project, page):
-    base = (settings.WEB_URL or settings.APP_BASE_URL or "").rstrip("/")
-    return f"{base}/{project.workspace.slug}/projects/{project.id}/pages/{page.id}/?paneTab=client"
-
-
 def notify_page_comment(page, comment, author):
-    """A comment on a "Cliente" folder page: from a client, the CMs and Responsable get an email; from
-    the team, it goes in the email of the batch to the brand's clients. Called once the comment is saved."""
-    from plane.utils.agent_pipeline import notify
+    """A comment on a "Cliente" folder page: from a client, the CMs and Responsable see it in their
+    notifications; from the team, it goes in the email of the batch to the brand's clients. Called once the
+    comment is saved."""
     from plane.utils.zil_client_email import PAGE_REPLY, tell_clients
 
     project_id = comment.project_id
@@ -1015,19 +1014,45 @@ def notify_page_comment(page, comment, author):
     if mapping is None:
         return
     project = mapping.project
-    text = comment_text(comment)[:600] or "(sin texto)"
     is_member = ProjectMember.objects.filter(project_id=project_id, member=author, is_active=True).exists()
     if not is_member:
         name = (author.display_name or author.first_name or author.email).strip()
-        title = f"{name} (cliente) comentó en «{page.name or 'Sin título'}»"
+        page_name = page.name or "Sin título"
         for user in _team_to_notify(mapping):
-            notify.send(
-                user.email,
-                title,
-                f"Comentario del cliente en {project.name}",
-                [notify.greeting(user), f"{name} dejó un comentario en el documento «{page.name}»:", text],
-                "Ver el documento",
-                _web_page_url(project, page),
+            Notification.objects.create(
+                workspace_id=project.workspace_id,
+                project_id=project.id,
+                entity_identifier=page.id,
+                # what the inbox lists; the card opens the page (zil_page)
+                entity_name="issue",
+                title=f"{name} (cliente) comentó en «{page_name}»",
+                message_html=comment.comment_html or "<p></p>",
+                message_stripped=comment_text(comment),
+                sender="in_app:issue_activities:comment",
+                triggered_by=author,
+                receiver=user,
+                data={
+                    "zil_page": {
+                        "path": f"/{project.workspace.slug}/projects/{project.id}/pages/{page.id}/?paneTab=client"
+                    },
+                    "issue": {
+                        "id": str(page.id),
+                        "name": page_name,
+                        "identifier": project.identifier,
+                        "sequence_id": None,
+                        "state_name": None,
+                        "state_group": None,
+                    },
+                    "issue_activity": {
+                        "id": str(comment.id),
+                        "verb": "created",
+                        "field": "comment",
+                        "actor": str(author.id),
+                        "new_value": comment.comment_html,
+                        "old_value": None,
+                        "issue_comment": str(comment.id),
+                    },
+                },
             )
         return
     tell_clients(mapping, PAGE_REPLY, [comment.id], author.id)
@@ -1110,8 +1135,9 @@ def post_review_status(portal, issue, review):
 
 
 def notify_team_of_client_round(issue, comments, author, round_number):
-    """A client sent a round of changes: one notice and one email for all of them."""
-    from plane.utils.agent_pipeline import notify
+    """A client sent a round of changes: one notice for all of them, and an email when the post goes out
+    today or tomorrow."""
+    from plane.utils.zil_client_changes import tell_changes
 
     mapping = _portal_mapping(issue.project_id)
     if mapping is None or not comments:
@@ -1119,7 +1145,6 @@ def notify_team_of_client_round(issue, comments, author, round_number):
     project = mapping.project
     name = (author.display_name or author.first_name or author.email).strip()
     title = f"{name} (cliente) pidió cambios en {issue.name} (ronda {round_number})"
-    url = _web_issue_url(project, issue)
     lines = [comment_text(comment)[:300] for comment in comments]
     first = comments[0]
     for user in _team_to_notify(mapping):
@@ -1154,20 +1179,7 @@ def notify_team_of_client_round(issue, comments, author, round_number):
                 },
             },
         )
-        notify.send(
-            user.email,
-            title,
-            f"Cambios del cliente en {project.name}",
-            [
-                notify.greeting(user),
-                f"{name} mandó {len(comments)} {'cambios' if len(comments) != 1 else 'cambio'} en «{issue.name}» "
-                f"(ronda {round_number}):",
-                *[f"• {line or '(sin texto)'}" for line in lines[:20]],
-                "Respondele desde Zil Ops con un comentario Público (el globo, no el candado), así le llega.",
-            ],
-            "Ver la publicación",
-            url,
-        )
+    tell_changes(issue, author, comments)
 
 
 def _json(raw):

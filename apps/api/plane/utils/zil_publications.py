@@ -17,7 +17,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from zoneinfo import ZoneInfo
 
@@ -25,12 +25,12 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.utils import timezone
 
 # Module imports
 from plane.app.permissions import ROLE
 from plane.db.models import (
+    ProjectMember,
     WorkspaceMember,
     ZilBrandCover,
     ZilBrandOps,
@@ -74,7 +74,6 @@ SOON = timedelta(hours=24)
 
 STALE = timedelta(minutes=20)
 UNREADABLE = timedelta(hours=3)
-ESCALATE_AFTER = timedelta(hours=2)
 
 # where an account's user is a name (Facebook, YouTube and LinkedIn give a number)
 NAMED_NETWORKS = ("instagram", "tiktok")
@@ -314,6 +313,17 @@ OURS = {
     Alert.BRAND_STOPPED,
 }
 
+# What does harm if it waits for somebody to open Ops: a post that didn't go out, one to publish by hand now,
+# and an account that isn't connected any more. The rest is seen in Programación.
+BY_EMAIL = {
+    Alert.FAILED,
+    Alert.NOT_PUBLISHED,
+    Alert.MANUAL,
+    Alert.BY_HAND,
+    Alert.CONNECTION,
+    Alert.ACCOUNT_CHANGED,
+}
+
 POST_PROBLEMS = {
     "failed": Alert.FAILED,
     "late": Alert.LATE,
@@ -438,33 +448,34 @@ def covers_today(zil_brand_id, now):
     return {row.member_id: row.cover for row in covers if row.cover_id in team}
 
 
-def brand_people(zil_brand_id, now):
-    """[(user, mapping)]: the CMs and Responsables of the brand in every unit, or who covers them."""
-    from plane.utils.zil_client_portal import _team_to_notify
+def who_answers(zil_brand_id, now, strategist=False):
+    """[(user, mapping)]: who an email about the brand is for, and the project it opens. Its CMs, or who
+    covers them; its Meraki Responsable (the strategist) as well when asked, or alone when it has no CM.
+    Nobody else, however many units work the brand: with neither, it is only seen in Ops."""
+    from plane.utils.zil_client_portal import portal_unit
 
+    mappings = sorted(brand_mappings(zil_brand_id), key=lambda row: portal_unit(row.workspace.slug) != "meraki")
     covers = covers_today(zil_brand_id, now)
-    people = {}
-    for mapping in brand_mappings(zil_brand_id):
-        for user in _team_to_notify(mapping):
-            user = covers.get(user.id, user)
-            people.setdefault(user.id, (user, mapping))
+    opens = {}
+    for mapping in mappings:
+        for member_id in ProjectMember.objects.filter(project_id=mapping.project_id, is_active=True).values_list(
+            "member_id", flat=True
+        ):
+            opens.setdefault(member_id, mapping)
+
+    def reachable(users):
+        users = [covers.get(user.id, user) for user in users]
+        return {user.id: (user, opens[user.id]) for user in users if user.id in opens}
+
+    ops = ZilBrandOps.objects.filter(zil_brand_id=zil_brand_id).first()
+    people = reachable(ops.community_managers.filter(is_active=True, is_bot=False)) if ops else {}
+    if strategist or not people:
+        meraki = [row.workspace_id for row in mappings if portal_unit(row.workspace.slug) == "meraki"]
+        rows = ZilBrandResponsible.objects.filter(
+            zil_brand_id=zil_brand_id, workspace_id__in=meraki, member__is_active=True
+        ).select_related("member")
+        people = {**reachable([row.member for row in rows]), **people}
     return list(people.values())
-
-
-def weekend_duty(zil_brand_id, friday):
-    """Who answers for the brand on Saturday and Sunday: its Responsables, or who covers them that day."""
-    responsibles = ZilBrandResponsible.objects.filter(zil_brand_id=zil_brand_id, member__is_active=True).select_related(
-        "member"
-    )
-    names = []
-    for days in (1, 2):
-        covers = covers_today(zil_brand_id, friday + timedelta(days=days))
-        for row in responsibles:
-            user = covers.get(row.member_id, row.member)
-            name = (user.display_name or user.first_name or user.email).strip()
-            if name not in names:
-                names.append(name)
-    return names
 
 
 def _admins(mappings):
@@ -641,7 +652,7 @@ def _out_of_hours(now):
     return local.weekday() >= 5 or not 9 <= local.hour < 18
 
 
-def _mail_alerts(people, brand_name, alerts, now, escalated=False):
+def _mail_alerts(people, brand_name, alerts, now):
     """One email per person with every alert of the brand that is new to them."""
     from plane.utils.agent_pipeline import notify
 
@@ -653,9 +664,7 @@ def _mail_alerts(people, brand_name, alerts, now, escalated=False):
         if count > 1
         else f"{brand_name}: {alert_lines(alerts[0])[0]}"
     )
-    if escalated:
-        subject = f"Nadie lo tomó todavía. {subject}"
-    elif _out_of_hours(now):
+    if _out_of_hours(now):
         subject = f"Urgente. {subject}"
     lines = [f"• {what} {todo}" for what, todo in map(alert_lines, alerts[:15])]
     if count > 15:
@@ -672,8 +681,8 @@ def _mail_alerts(people, brand_name, alerts, now, escalated=False):
 
 
 def _tell(account, now):
-    """Tell the brand's people of what they haven't heard yet. The posts that keep failing because of a
-    connection everyone already heard about go in the list, not in another email."""
+    """Email whoever answers for the brand what can't wait until they open Ops (BY_EMAIL), once. The posts that
+    keep failing because of a connection everyone already heard about go in the list, not in another email."""
     untold = list(
         Alert.objects.filter(account=account, resolved_at__isnull=True, told_at__isnull=True).select_related(
             "post", "publication"
@@ -691,40 +700,15 @@ def _tell(account, now):
         for alert in untold
         if alert.kind == Alert.FAILED and alert.cause == "connection" and alert.network in known
     }
-    news = [alert for alert in untold if alert.pk not in covered]
+    news = [alert for alert in untold if alert.kind in BY_EMAIL and alert.pk not in covered]
     if news:
-        _mail_alerts(brand_people(account.zil_brand_id, now), brand_name(account), news, now)
+        _mail_alerts(who_answers(account.zil_brand_id, now), brand_name(account), news, now)
     Alert.objects.filter(pk__in=[alert.pk for alert in untold]).update(told_at=now, updated_at=now)
-    # nor to the admins later on: the connection is what goes up
-    Alert.objects.filter(pk__in=covered).update(escalated_at=now, updated_at=now)
 
 
 def brand_name(account):
     mappings = brand_mappings(account.zil_brand_id)
     return mappings[0].project.name if mappings else account.name
-
-
-def escalate(now):
-    """What nobody took in two hours, or is about to be due, goes to the workspace's admins, once."""
-    waiting = defaultdict(list)
-    for alert in (
-        Alert.objects.filter(
-            account__isnull=False, resolved_at__isnull=True, taken_at__isnull=True, escalated_at__isnull=True
-        )
-        .filter(
-            Q(opened_at__lte=now - ESCALATE_AFTER)
-            | Q(
-                opened_at__lte=now - timedelta(minutes=10),
-                post__publish_at__gt=now,
-                post__publish_at__lte=now + timedelta(minutes=30),
-            )
-        )
-        .select_related("account", "post", "publication")
-    ):
-        waiting[alert.account].append(alert)
-    for account, alerts in waiting.items():
-        _mail_alerts(_admins(brand_mappings(account.zil_brand_id)), brand_name(account), alerts, now, escalated=True)
-        Alert.objects.filter(pk__in=[alert.pk for alert in alerts]).update(escalated_at=now, updated_at=now)
 
 
 # ---------------------------------------------------------------------------
@@ -768,7 +752,7 @@ def _notify(now):
     accounts = ZilMetricoolAccount.objects.filter(
         alerts__resolved_at__isnull=True, alerts__told_at__isnull=True, alerts__isnull=False
     ).distinct()
-    for tell in [_tell_service, *(partial(_tell, account) for account in accounts), escalate]:
+    for tell in [_tell_service, *(partial(_tell, account) for account in accounts)]:
         try:
             tell(now)
         except Exception:
@@ -968,72 +952,3 @@ def unlink_account(zil_brand_id):
         raise AccountInUse()
     for account in ZilMetricoolAccount.objects.filter(zil_brand_id=zil_brand_id):
         account.delete(soft=False)
-
-
-# ---------------------------------------------------------------------------
-# The posts of the day, for the morning email (plane.utils.zil_daily_email)
-# ---------------------------------------------------------------------------
-
-
-def _summary_end(today):
-    """Until when the summary looks: the day, or through Monday on a Friday."""
-    days = 4 if today.weekday() == 4 else 1
-    return datetime.combine(today + timedelta(days=days), time.min, tzinfo=TZ)
-
-
-def day_of_each(now=None):
-    """`{user id: {attention, title, brands, slug}}`: what needs each person and their posts of the day, an
-    item per brand (`{title, url, lines}`), for their morning email. On Fridays, through Monday and with who
-    is on duty. Who has nothing isn't there."""
-    now = now or timezone.now()
-    if not zil_metricool.metricool_enabled():
-        return {}
-    today = now.astimezone(TZ).date()
-    start, end = datetime.combine(today, time.min, tzinfo=TZ), _summary_end(today)
-    friday = today.weekday() == 4
-    per_person = defaultdict(list)
-    for account in ZilMetricoolAccount.objects.all():
-        posts = list(
-            ZilMetricoolPost.objects.filter(
-                account=account, removed_at__isnull=True, publish_at__gte=start, publish_at__lt=end
-            ).order_by("publish_at")
-        )
-        alerts = list(
-            Alert.objects.filter(account=account, resolved_at__isnull=True)
-            .select_related("post", "publication")
-            .order_by("opened_at")
-        )
-        if not posts and not alerts:
-            continue
-        name = brand_name(account)
-        attention = [alert_lines(alert)[0] for alert in alerts]
-        day = ""
-        if posts:
-            hours = [
-                post.publish_at.astimezone(TZ).strftime("%d/%m %H:%M " if friday else "%H:%M ")
-                + KIND_NAMES.get(post.kind, "Publicación")
-                for post in posts[:12]
-            ]
-            if len(posts) > 12:
-                hours.append(f"y {len(posts) - 12} más")
-            day = ", ".join(hours)
-            if friday:
-                day += f". Guardia: {', '.join(weekend_duty(account.zil_brand_id, now)) or 'sin Responsable asignado'}"
-        for user, mapping in brand_people(account.zil_brand_id, now):
-            url = _web(f"{mapping.workspace.slug}/projects/{mapping.project_id}/publications")
-            per_person[user].append((mapping, {"title": name, "url": url}, attention, day))
-    beat = last_beat()
-    late = beat is None or now - beat > STALE
-    days = {}
-    for user, brands in per_person.items():
-        attention = [{**brand, "lines": alerts} for _, brand, alerts, _ in brands if alerts]
-        if late:
-            stale = "Ops no lo está pudiendo leer, así que lo de las marcas puede estar desactualizado."
-            attention.insert(0, {"title": "Metricool", "lines": [stale]})
-        days[str(user.id)] = {
-            "attention": attention,
-            "title": "Lo que sale hasta el lunes" if friday else "Lo que sale hoy",
-            "brands": [{**brand, "lines": [day]} for _, brand, _, day in brands if day],
-            "slug": brands[0][0].workspace.slug,
-        }
-    return days

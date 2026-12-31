@@ -3,7 +3,7 @@
 # See the LICENSE file for details.
 
 """notifications: project guests on a project with guest_view_all_features off only get
-notifications, email logs and mention subscriptions for work items they created."""
+notifications and mention subscriptions for work items they created."""
 
 import json
 from unittest.mock import patch
@@ -16,7 +16,6 @@ from django.db import connection
 from plane.app.serializers import IssueActivitySerializer
 from plane.bgtasks.notification_task import notifications
 from plane.db.models import (
-    EmailNotificationLog,
     Issue,
     IssueActivity,
     IssueComment,
@@ -135,13 +134,12 @@ def _describe(issue, actor, html):
 def _notified(user, issue):
     return {
         "notification": Notification.objects.filter(receiver=user, entity_identifier=issue.id).exists(),
-        "email": EmailNotificationLog.objects.filter(receiver=user, entity_identifier=issue.id).exists(),
         "subscribed": IssueSubscriber.objects.filter(subscriber=user, issue=issue).exists(),
     }
 
 
-NOTHING = {"notification": False, "email": False, "subscribed": False}
-EVERYTHING = {"notification": True, "email": True, "subscribed": True}
+NOTHING = {"notification": False, "subscribed": False}
+EVERYTHING = {"notification": True, "subscribed": True}
 
 
 def test_comment_mention_skips_guest_on_other_members_work_item(project, make_member):
@@ -168,7 +166,7 @@ def test_description_mention_skips_guest_on_other_members_work_item(project, mak
 
 
 @pytest.mark.parametrize("other_subscriber", [True, False])
-def test_description_mention_emails_only_the_mentioned_user(project, make_member, create_user, other_subscriber):
+def test_description_mention_tells_only_the_mentioned_user(project, make_member, create_user, other_subscriber):
     guest, member = make_member(GUEST), make_member(MEMBER)
     issue = _make_issue(project, create_user)
     if other_subscriber:
@@ -179,7 +177,7 @@ def test_description_mention_emails_only_the_mentioned_user(project, make_member
 
     # Foreign keys are deferred; check now so a receiver that isn't a user fails here, not at teardown
     connection.check_constraints()
-    receivers = set(EmailNotificationLog.objects.filter(entity_identifier=issue.id).values_list("receiver", flat=True))
+    receivers = set(Notification.objects.filter(entity_identifier=issue.id).values_list("receiver", flat=True))
     assert receivers == {member.id}
 
 
@@ -191,7 +189,7 @@ def test_existing_guest_subscription_gets_nothing_on_later_comment(project, make
 
     _comment(issue, create_user, "<p>A later update</p>")
 
-    assert _notified(guest, issue) == {"notification": False, "email": False, "subscribed": True}
+    assert _notified(guest, issue) == {"notification": False, "subscribed": True}
     assert _notified(member, issue) == EVERYTHING
 
 
@@ -202,7 +200,6 @@ def test_guest_notified_on_own_work_item(project, make_member, create_user):
     _comment(issue, create_user, f"<p>{_mention(guest)}</p>")
 
     assert Notification.objects.filter(receiver=guest, entity_identifier=issue.id).exists()
-    assert EmailNotificationLog.objects.filter(receiver=guest, entity_identifier=issue.id).exists()
 
 
 @pytest.mark.parametrize("role", [ADMIN, MEMBER])

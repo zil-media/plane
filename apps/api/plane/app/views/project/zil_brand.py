@@ -472,7 +472,7 @@ class ZilProjectBrandAssetDetailEndpoint(BaseAPIView):
 
 def serialize_portal(mapping, portal):
     """The "Portal del cliente" section of the Marca tab: on/off, its link and the client accounts."""
-    from plane.utils.zil_client_portal import access_status, is_paused, portal_url
+    from plane.utils.zil_client_portal import access_status, is_paused, just_invited, portal_url
     from plane.utils.zil_portal_activity import last_visits
     from plane.utils.zil_script_check import agent_of, approvers, reviewers_of
     from plane.utils.zil_script_comments import name_of
@@ -507,6 +507,7 @@ def serialize_portal(mapping, portal):
                 "id": str(client.id),
                 "email": client.email,
                 "status": access_status(client),
+                "just_invited": just_invited(client),
                 "has_account": client.user_id is not None,
                 "invited_at": client.invited_at,
                 "last_login": client.user.last_login_time if client.user_id else None,
@@ -685,7 +686,7 @@ class ZilProjectPublishEndpoint(BaseAPIView):
 
         from plane.db.models import ZilClientPortal
         from plane.utils.zil_client_email import tell_month
-        from plane.utils.zil_client_portal import is_paused, share_posts
+        from plane.utils.zil_client_portal import _clients_of, is_paused, share_posts
 
         mapping = brand_mapping(slug, project_id)
         portal = ZilClientPortal.objects.filter(project_id=project_id).select_related("project__workspace").first()
@@ -708,11 +709,15 @@ class ZilProjectPublishEndpoint(BaseAPIView):
             return Response({"issue_ids": "Unknown posts"}, status=status.HTTP_400_BAD_REQUEST)
         fresh = share_posts(portal, issue_ids, request.user) if issue_ids else []
         notified = tell_month(mapping, month) if month and not is_paused(mapping.project, mapping) else []
+        portal.refresh_from_db(fields=["told_months"])
+        # they had already been told of the month as it is
+        unchanged = bool(month and not notified and f"{month:%Y-%m}" in portal.told_months and _clients_of(mapping))
         return Response(
             {
                 "published": len(fresh),
                 "posts": {str(issue.id): _as_shared(issue) for issue in fresh},
                 "notified": len(notified),
+                "unchanged": unchanged,
             },
             status=status.HTTP_200_OK,
         )
@@ -837,7 +842,7 @@ class ZilProjectPortalInviteEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id, client_id):
         from plane.db.models import ZilClientPortal
-        from plane.utils.zil_client_portal import invite_client
+        from plane.utils.zil_client_portal import invite_client, just_invited
 
         mapping = brand_mapping(slug, project_id)
         if mapping is None:
@@ -847,7 +852,7 @@ class ZilProjectPortalInviteEndpoint(BaseAPIView):
         ).first()
         if client is None:
             return Response({"error": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        if not invite_client(client):
+        if not just_invited(client) and not invite_client(client):
             return Response(
                 {"error": "The portal is off or paused, or the client has no account"},
                 status=status.HTTP_400_BAD_REQUEST,

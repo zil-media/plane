@@ -43,6 +43,7 @@ from plane.utils.zil_publication_guard import CODE, DELETE, MESSAGES, MOVE, STAT
 from plane.utils.content_validator import ALLOWED_STYLE_PROPERTIES, ALLOWED_TAGS, ATTRIBUTES, SAFE_PROTOCOLS
 from plane.utils.zil_script_comments import comments_of, keep_client_comments, nth_of, waiting_for_fixes
 from plane.utils.zil_script_ai import carry_auto_title, fill_details, keep_filled_details, refresh_auto_title
+from plane.utils.zil_client_changes import tell_changes
 from plane.utils.zil_client_portal import (
     FORMAT_LABELS,
     NETWORK_LABELS,
@@ -1564,6 +1565,9 @@ def send_review(portal, batch, user):
         notify_team_of_script_review(
             batch, user, counts, target, next((c for c in comments if c.issue_id == target.issue_id), comments[0])
         )
+        for script in reviewed:
+            if verdicts[script.id].decision != "approved":
+                tell_changes(script.issue, user, [c for c in comments if c.issue_id == script.issue_id])
         if target.id in copies:
             said = [_review_text(script, copies[script.id]) for script in reviewed if script.id in copies]
             dispatch_script_review(user, target, copies[target.id].id, "\n\n".join(filter(None, said)))
@@ -1582,11 +1586,9 @@ def scripts_url(project, script=None):
 
 
 def notify_team_of_script_review(batch, author, counts, script, first):
-    """A client sent their review of a batch: one notice per person and one email for the whole
-    review. Both open the "Guiones" tab on `script` (the first that needs changes, else the first
-    reviewed), whose post and comment `first` the inbox card shows."""
-    from plane.utils.agent_pipeline import notify
-
+    """A client sent their review of a batch: one notice per person for the whole review. It opens the "Guiones"
+    tab on `script` (the first that needs changes, else the first reviewed), whose post and comment `first` the
+    inbox card shows."""
     mapping = _portal_mapping(batch.project_id)
     if mapping is None:
         return
@@ -1599,7 +1601,6 @@ def notify_team_of_script_review(batch, author, counts, script, first):
         f"{counts['discarded']} descartado{several['discarded']}"
     )
     title = f"{name} (cliente) revisó «{batch.title}»"
-    url = scripts_url(project, script)
     for user in _team_to_notify(mapping):
         Notification.objects.create(
             workspace_id=project.workspace_id,
@@ -1637,16 +1638,4 @@ def notify_team_of_script_review(batch, author, counts, script, first):
                     "issue_comment": str(first.id),
                 },
             },
-        )
-        notify.send(
-            user.email,
-            title,
-            f"Revisión de guiones en {project.name}",
-            [
-                notify.greeting(user),
-                f"{name} revisó «{batch.title}»: {summary}.",
-                "Los cambios llegan como comentarios en cada publicación, con la frase citada.",
-            ],
-            "Ver los guiones",
-            url,
         )

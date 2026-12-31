@@ -44,13 +44,6 @@
       "heading": "Tercihler",
       "description": "Uygulama deneyiminizi çalışma şeklinize göre özelleştirin"
     },
-    "notifications": {
-      "heading": "E-posta bildirimleri",
-      "description": "Hafta içi her sabah görevleriniz, bekleyen işler ve takip ettiğiniz iş öğelerindeki yenilikler tek bir e-postada. Neleri içereceğini seçin. Bahsetmeler hemen gelir.",
-      "select_default_view": "Varsayılan görünümü seç",
-      "compact": "Kompakt",
-      "full": "Tam ekran"
-    },
     "security": {
       "heading": "Güvenlik"
     },
@@ -134,7 +127,6 @@
       "security": "Güvenlik",
       "activity": "Aktivite",
       "preferences": "Tercihler",
-      "notifications": "Bildirimler",
       "api-tokens": "Kişisel Erişim Tokenları",
       "connections": "Bağlantılar",
       "connect-claude": "Claude'u bağla"

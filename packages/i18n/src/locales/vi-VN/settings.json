@@ -44,13 +44,6 @@
       "heading": "Tùy chọn",
       "description": "Tùy chỉnh trải nghiệm ứng dụng theo cách bạn làm việc"
     },
-    "notifications": {
-      "heading": "Thông báo qua email",
-      "description": "Một email duy nhất vào mỗi sáng ngày làm việc với công việc của bạn, những việc còn dang dở và tin mới của các mục công việc bạn theo dõi. Chọn nội dung bao gồm. Lượt nhắc đến được gửi ngay.",
-      "select_default_view": "Chọn chế độ xem mặc định",
-      "compact": "Gọn",
-      "full": "Toàn màn hình"
-    },
     "security": {
       "heading": "Bảo mật"
     },
@@ -134,7 +127,6 @@
       "security": "Bảo mật",
       "activity": "Hoạt động",
       "preferences": "Tùy chọn",
-      "notifications": "Thông báo",
       "api-tokens": "Mã truy cập cá nhân",
       "connections": "Kết nối",
       "connect-claude": "Kết nối Claude"

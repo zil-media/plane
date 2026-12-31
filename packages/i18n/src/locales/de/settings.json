@@ -44,13 +44,6 @@
       "heading": "Einstellungen",
       "description": "Passen Sie Ihre App-Erfahrung an Ihre Arbeitsweise an"
     },
-    "notifications": {
-      "heading": "E-Mail-Benachrichtigungen",
-      "description": "Eine E-Mail an jedem Werktagmorgen mit Ihren Aufgaben, dem, was offen geblieben ist, und Neuigkeiten zu den Arbeitselementen, denen Sie folgen. Wählen Sie, was sie enthält. Erwähnungen kommen sofort.",
-      "select_default_view": "Standardansicht auswählen",
-      "compact": "Kompakt",
-      "full": "Vollbild"
-    },
     "security": {
       "heading": "Sicherheit"
     },
@@ -134,7 +127,6 @@
       "security": "Sicherheit",
       "activity": "Aktivität",
       "preferences": "Einstellungen",
-      "notifications": "Benachrichtigungen",
       "api-tokens": "Persönliche Zugriffstoken",
       "connections": "Verbindungen",
       "connect-claude": "Claude verbinden"

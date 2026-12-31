@@ -138,6 +138,7 @@ class _Brand:
             ).exists()
         ):
             return
+        self.mapping = mapping
         project = mapping.project
         self.name = _line(project.name)
         self.link = portal_url(str(project.id))
@@ -186,7 +187,7 @@ class _Brand:
 
 def compose_client(user, logs):
     """The email of a client with everything in `logs` that is still so, or None when nothing is."""
-    from plane.utils.zil_client_portal import portal_url
+    from plane.utils.zil_client_portal import portal_url, reply_addresses
 
     by_project = defaultdict(list)
     for log in logs:
@@ -219,6 +220,7 @@ def compose_client(user, logs):
         "button": button,
         "link": link,
         "signature": f"Equipo de {_and(names)}",
+        "reply_to": reply_addresses(*(brand.mapping for brand in brands)),
     }
 
 
@@ -258,9 +260,15 @@ def _prints(issues):
 def tell_month(mapping, month):
     """Email the brand's clients about the calendar of `month` (its first day): that it is ready the first
     time, what changed since they were last told the others. Returns who it went to; nobody when no client
-    signed in yet or nothing of that month is shared, and then it doesn't count as told."""
+    signed in yet, nothing of that month is shared (and then it doesn't count as told) or nothing changed."""
     from plane.utils.agent_pipeline import notify
-    from plane.utils.zil_client_portal import _clients_of, portal_url, post_review_status, visible_issues
+    from plane.utils.zil_client_portal import (
+        _clients_of,
+        portal_url,
+        post_review_status,
+        reply_addresses,
+        visible_issues,
+    )
 
     clients = _clients_of(mapping)
     project = mapping.project
@@ -274,13 +282,17 @@ def tell_month(mapping, month):
         return []
     key = f"{month:%Y-%m}"
     prints = _prints(issues)
+    seen = {}
     with transaction.atomic():
         portal = ZilClientPortal.objects.select_for_update().get(project=project)
         before = portal.told_months.get(key)
+        if before is not None:
+            seen = before["posts"]
+            if all(seen.get(pk) == shown for pk, shown in prints.items()):
+                return []
         portal.told_months = {**portal.told_months, key: {"at": timezone.now().isoformat(), "posts": prints}}
         portal.save(update_fields=["told_months", "updated_at"])
 
-    seen = before["posts"] if before else {}
     new = [issue for issue in issues if str(issue.id) not in seen]
     changed = [issue for issue in issues if seen.get(str(issue.id), prints[str(issue.id)]) != prints[str(issue.id)]]
     calendar = f"el calendario de {MONTHS[month.month - 1]} de {_line(project.name)}"
@@ -288,20 +300,18 @@ def tell_month(mapping, month):
     if before is None:
         subject = f"Ya tenés {calendar} listo para revisar"
         lines.append(f"Tiene {_count(len(issues), 'publicación', 'publicaciones')}. Entrá y contanos qué te parece.")
-    elif changed or new:
+    else:
         subject = f"Hay cambios en {calendar}" if changed else f"Hay publicaciones nuevas en {calendar}"
         if changed:
             lines += ["Lo que cambió:", *_listed([issue.name for issue in changed])]
         if new:
             lines += ["Lo que sumamos:", *_listed([issue.name for issue in new])]
-    else:
-        subject = f"Te esperamos en {calendar}"
-        lines.append("Entrá a verlo y contanos qué te parece.")
     # what they can still do, only of the posts they haven't answered
     windows = [post_review_status(portal, issue, getattr(issue, "zil_review", None)) for issue in new]
     windows = [window for window in windows if window["open"] and not window["used"]]
     if windows and (portal.change_rounds or portal.change_days):
         lines.append(_terms(portal, windows, "publicación"))
+    reply_to = reply_addresses(mapping)
     for email in clients:
         notify.send(
             email,
@@ -311,5 +321,6 @@ def tell_month(mapping, month):
             "Ver el calendario",
             portal_url(f"{project.id}?month={key}"),
             signature=f"Equipo de {_line(project.name)}",
+            reply_to=reply_to,
         )
     return clients

@@ -44,13 +44,6 @@
       "heading": "Préférences",
       "description": "Personnalisez votre expérience de l’application selon votre façon de travailler"
     },
-    "notifications": {
-      "heading": "Notifications par e-mail",
-      "description": "Un seul e-mail chaque matin de semaine avec vos tâches, ce qui est resté en attente et les nouveautés des éléments de travail que vous suivez. Choisissez ce qu’il contient. Les mentions arrivent tout de suite.",
-      "select_default_view": "Sélectionner la vue par défaut",
-      "compact": "Compact",
-      "full": "Plein écran"
-    },
     "security": {
       "heading": "Sécurité"
     },
@@ -134,7 +127,6 @@
       "security": "Sécurité",
       "activity": "Activité",
       "preferences": "Préférences",
-      "notifications": "Notifications",
       "api-tokens": "Jetons d’accès personnel",
       "connections": "Connexions",
       "connect-claude": "Connecter Claude"

@@ -118,9 +118,14 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.zil_publication_task.watch_publications",
         "schedule": crontab(minute="*/5"),
     },
-    # each person's morning: tasks, what was left pending, posts and news (UTC 12:00 = 9:00 in Argentina)
-    "zil-daily-email": {
-        "task": "plane.bgtasks.email_notification_task.send_daily_emails",
+    # what a brand's client asked to change in what goes out today or tomorrow, once they are done
+    "zil-client-changes": {
+        "task": "plane.bgtasks.email_notification_task.send_client_changes",
+        "schedule": crontab(minute="*/10"),
+    },
+    # the clients' emails no try got through (UTC 12:00 = 9:00 in Argentina)
+    "zil-waiting-client-emails": {
+        "task": "plane.bgtasks.email_notification_task.send_waiting_client_emails",
         "schedule": crontab(hour=12, minute=0, day_of_week="1-5"),
     },
 }

@@ -44,13 +44,6 @@
       "heading": "Preferences",
       "description": "Customize your app experience the way you work"
     },
-    "notifications": {
-      "heading": "Email notifications",
-      "description": "One email every weekday morning with your tasks, what was left pending and the news in the work items you follow. Choose what it includes. Mentions arrive right away.",
-      "select_default_view": "Select default view",
-      "compact": "Compact",
-      "full": "Full Screen"
-    },
     "security": {
       "heading": "Security"
     },
@@ -134,7 +127,6 @@
       "security": "Security",
       "activity": "Activity",
       "preferences": "Preferences",
-      "notifications": "Notifications",
       "api-tokens": "Personal Access Tokens",
       "connections": "Connections",
       "connect-claude": "Connect Claude"

@@ -43,13 +43,6 @@
       "heading": "Voorkeuren",
       "description": "Pas je app-ervaring aan zoals jij werkt"
     },
-    "notifications": {
-      "heading": "E-mailmeldingen",
-      "description": "Eén e-mail elke werkdagochtend met je taken, wat is blijven liggen en het nieuws over de werkitems die je volgt. Kies wat erin staat. Vermeldingen komen meteen.",
-      "select_default_view": "Selecteer standaardweergave",
-      "compact": "Compact",
-      "full": "Volledig scherm"
-    },
     "security": {
       "heading": "Beveiliging"
     },
@@ -101,7 +94,6 @@
       "security": "Beveiliging",
       "activity": "Activiteit",
       "preferences": "Voorkeuren",
-      "notifications": "Meldingen",
       "api-tokens": "Persoonlijke toegangstokens",
       "connections": "Verbindingen"
     },
