@@ -6,6 +6,7 @@
 
 import { useEffect } from "react";
 import { observer } from "mobx-react";
+import { Navigate } from "react-router";
 // plane imports
 import { PROFILE_SETTINGS_TABS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
@@ -46,7 +47,10 @@ function ProfileSettingsPage(props: Route.ComponentProps) {
     router.push(slug ? `/${slug}` : "/");
   }, [isRedirectedTab, userSettings, router]);
 
-  if (!currentUser || !isAValidTab || isRedirectedTab)
+  // one that is gone: older emails link to the one that chose what arrived by email
+  if (!isAValidTab) return <Navigate to="/settings/profile/preferences/" replace />;
+
+  if (!currentUser || isRedirectedTab)
     return (
       <div className="grid size-full place-items-center px-4">
         <LogoSpinner />
