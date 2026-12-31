@@ -308,10 +308,10 @@ Metricool no avisa a sistemas externos, así que Ops pregunta.
 
 ### 4.8 Avisos
 
-A los CMs y al Responsable de la marca, o a quien cubre, en Ops y por mail (`_team_to_notify`, sin depender
-de que el portal esté activo). Fuera de horario, a la guardia. Si a las 2 horas nadie lo tomó, o antes si está
-por vencer, sube a los admins. Un aviso por problema, no uno por publicación: si se cae una cuenta con 15
-programadas, llega uno.
+Todo se ve en Programación. Por mail va sólo lo que hace daño si espera a que alguien entre (`BY_EMAIL`): falló, hay
+que publicarla a mano ahora o se desconectó la cuenta. Le llega una vez al CM de la marca, o a quien lo cubre; sin CM,
+a la estratega de Meraki; sin ninguno de los dos, a nadie (`who_answers`). Un aviso por problema, no uno por
+publicación: si se cae una cuenta con 15 programadas, llega uno.
 
 Ops no tiene hoy avisos push al celular. El canal de la guardia es una decisión (11).
 
